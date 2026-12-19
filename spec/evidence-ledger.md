@@ -639,3 +639,33 @@ camera-and-interaction §7 相机飞行交付契约。
 差距在地形/水面/阴影/雾，飞行九镜头未验，
 单人自评待盲评。证据 validation/
 astra-worlds-20261219/。真 GPU UNVERIFIED，未打包。
+
+## 29. 2026-12-19 Astra Worlds 画廊 96 投稿逐个提炼（PARTIAL）
+用户给挑战站画廊 URL，要求逐个分析、挖掘
+理论、强化技能包。只读研究：元数据 96 条、
+封面 95 张；58 个带可玩链接世界的同源代码
+做隔离镜像静态文本分析（未运行任何外部
+代码），38 个纯视频投稿只有封面与描述。
+弃用的口径：原始关键词计数（three.js 库
+污染）、按类名调用点普查（压缩后失效）、
+界面文案普查（托管壳与框架运行时污染）。
+采用口径：结构事实（58 可玩/38 视频/9 单
+文件/46 含 three.js/32 自定义 GLSL/0 source
+map）、逐世界定性机制附证据名、96 条描述
+文案统计、95 张封面目视谱系。许可证：作品
+均未声明，只提炼抽象机制，生成件全部原创
+（教科书公式+自选起始带）。真增量入包：
+规格 1 份 astra-gallery-mechanisms；systems
+六件 locomotion-system / nav-system /
+audio-scape / quality-governor / camera-feel /
+stylize-system；detail 四件 leg-locomotion /
+gameplay-kernels / delivery-kernels /
+software-raster。状态：单测通过（运行取
+数，不存放）；独立评审待定；全部未实渲
+验证；audio-scape 只有信号统计证据、无
+听测；quality-governor 阈值为起始带、无
+真机数据。取证缺口：#37 源站 401，#55/
+#67/#71 平台沙箱、#53 引擎资源包、#93
+混淆+反调试，游戏内机制不可提炼。票数不
+作质量依据（96 个中位 1）。对世界生成效果
+的提升未做 held-out 对照，不宣称。

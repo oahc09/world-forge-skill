@@ -142,10 +142,15 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | draw 凑不下/剔除/透明穿插/滑步/帧账 | spec/engine-architecture.md、spec/perf-tiers.md §3/§7 | systems/scene-merge（场景级跨组/跨栋按材质签名合并+bake 顶点色，先分档后冻结）、systems/lod-system、detail/engine-kernels、detail/pipeline-kernels、detail/perf-budget |
 | 移动端 TBDR/带宽/分档降级 | spec/mobile-tbdr.md、spec/perf-tiers.md | detail/perf-budget、systems/lod-system、systems/post-system（分档） |
 | 动态壁纸/自然运动/循环/触摸反馈/帧序列 | spec/motion-system.md | systems/motion-system、detail/motion-beat |
-| 游戏系统/遭遇/反馈时序 | spec/game-systems.md | detail/motion-beat |
-| 镜头运动/滚动指挥/指针交互 | spec/camera-and-interaction.md | helpers/camera-table |
+| 游戏系统/遭遇/反馈时序 | spec/game-systems.md | detail/motion-beat、detail/gameplay-kernels（软装甲/充能门/时机条/光影解谜/输入位掩码，PARTIAL） |
+| 镜头运动/滚动指挥/指针交互 | spec/camera-and-interaction.md | helpers/camera-table、systems/camera-feel（跟随手感/防穿地/前馈取景/负空间取景，PARTIAL） |
 | UI 布局/动效/玻璃控件 | spec/ui-and-motion.md | detail/ui-restraint |
 | 2D 光照/sprite 法线生成/alpha 浮雕/面积光半影/RC·HRC | spec/lighting-2d.md（五问题分账/剖面法线/可见性 Tier 0-3/fluence 代数/G0-G7 Gate，GPU 传输与真机 PARTIAL/BLOCKED） | systems/lighting2d（纯 JS CPU oracle：三核归一化/EDT·JFA/RNM/解析可见率/wedge 并集/RC 传输+一跳 bounce/DAG 执行核/deferred 对照/HRC 内存估算，单测 tests/lighting2d.test.mjs） |
+| 载具/角色控制器/跳跃缓冲/漂移/轨道制赛车/赛道 AI/步态执行 | spec/astra-gallery-mechanisms.md §2–§3（PARTIAL 单测/未实渲） | systems/locomotion-system、systems/nav-system（流场/视线抄近路/刷怪表/纯追踪）、detail/leg-locomotion（足端轨迹/二连杆 IK/相位钟；四足相位表仍 detail/animal-gait） |
+| 程序化音景/环境音/脚步/引擎音/合成混响/双耳/混音预设 | spec/astra-gallery-mechanisms.md §4 | systems/audio-scape（冲流专用仍 systems/swash-audio） |
+| 运行时掉帧/自适应分辨率/低配判定/空闲停渲 | spec/astra-gallery-mechanisms.md §5 | systems/quality-governor（静态预算档仍 detail/perf-budget 与 spec/perf-tiers.md） |
+| 卡通/赛璐珞/插画/版画/描边/色阶化/高度色带 | spec/astra-gallery-mechanisms.md §7 | systems/stylize-system（风格语言一致仍 detail/style-unity） |
+| 世界包外壳/加载失败阶梯/降级链/回放/房间码/无 GPU 兜底 | spec/astra-gallery-mechanisms.md §8（契约本体见 spec/camera-and-interaction.md §7） | detail/delivery-kernels、detail/software-raster（兼作 Node 确定性参考图 oracle） |
 | 概念方向/主体预算/主体独立门/负空间构图 | spec/visual-design.md | —（流程段，无生成件） |
 | 画面差在哪不知/评审只给分/改参数碰运气/结论不知可否推广 | spec/visual-reverse-engineering.md（VRE 五阶段：目标分解/当前分解+诊断十模式/差异清单/假设实验/知识五级，段 9/10 执行方法） | systems/diagnostic-views、systems/surface-quality（曲面六项诊断） |
 | 外部视觉参考/采样抄靶/混合资产路线 | spec/visual-reference-library.md | tools/first-draft-gate.mjs target |
@@ -206,6 +211,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | spec/particles-and-post.md | 粒子分层/生命周期/软粒子 + 后处理链序与分档预算 |
 | spec/weather-system.md | 天气单一状态源:控制/派生/历史通道、太阳几何昼夜季节、降水接触、有限路径雾、锋面采样、闪电通道、湿面/积雪响应与分档预算（PARTIAL） |
 | spec/codevember-mechanisms.md | akella Codevember 30日逐个提炼:精确循环构造/烘焙容差/场驱动/视点限定成形/光传输分解/色带投票(PolyForm Noncommercial只学机制) |
+| spec/astra-gallery-mechanisms.md | Astra Worlds 画廊 96 投稿逐个提炼:控制与运动/导航感知/程序化音景/运行时自适应画质/镜头手感/NPR 链/交付契约与降级/玩法机制/渲染增量/文案封面(作品无许可证只学机制;生成件 PARTIAL 单测/未实渲) |
 | spec/mobile-tbdr.md | 移动 TBDR：tile 架构约束/带宽预算/分档降级 |
 | spec/explicit-api.md | 显式 API 映射：管线/同步/资源显式化纪律 |
 

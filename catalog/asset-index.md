@@ -129,6 +129,15 @@ helpers/ 函数件，materials/presets/ 材质预设（仅 water/water-curtain �
 |减面毁纹理/纹理足迹闪烁/压缩预算/提交排序/RT生命周期|detail/pipeline-kernels(GAMES106流水线核:保属性QEM UV偏差0.0071vs1.31/mip+aniso/BC1 33.6dB/排序切换-68%/frame graph alias)|
 |材质塑料/高粗糙发暗/掠射不亮/远处闪烁发平/白炉验收|detail/render-kernels(GAMES101+202渲染核:GGX D-G-F/多重散射补偿白炉0.307→1.0006/split-sum LUT/PCSS数学/SH/TAA resolve/specular AA)|
 |draw凑不下/剔除误杀/LOD popping/滑步/帧率相关轨迹|detail/engine-kernels(GAMES104引擎核:BVH SAH少19%/LOD屏幕误差/脏传播/姿态混合/固定步长逐位一致/空间哈希/LRU记账)|
+|载具/赛车/漂移/跳跃缓冲/角色控制/轨道制/平衡|systems/locomotion-system PARTIAL(跳跃缓冲+土狼时间+松键截断/坡沿起跳+着陆判分/倒立摆/自行车模型饱和轮胎力+手刹漂移辅助/多圆盘车体推出+偏航/弧长路面空间赛车/载具模式表/钢丝垂度/半惯性游泳/行星空中方程/飞盘进动,规格spec/astra-gallery-mechanisms.md §2,单测tests/locomotion-system.test.mjs,未实渲验证未独立评审;步态执行detail/leg-locomotion)|
+|寻路/流场/刷怪/波次/AI听觉/车队流/间隙场|systems/nav-system PARTIAL(掩码距离场/Dijkstra流场+八邻方向场/视线抄近路/车道流+领路角色/确定性刷怪表/波次人数缩放/噪声感知+遮挡截止/纯追踪+曲率限速/视野外回收,规格同上 §3,单测tests/nav-system.test.mjs,未实渲验证;四足相位表仍detail/animal-gait)|
+|环境音/脚步/引擎音/合成混响/双耳/音景预设/记谱|systems/audio-scape PARTIAL(噪声+RBJ biquad环境床/失谐垫底+分音钟声/共振峰嗓音/换挡引擎音/按材质脚步/街谷图像源混响IR/ITD+头影双耳/遮挡模型/通道×预设混音表/ASCII记谱调度,规格同上 §4,单测tests/audio-scape.test.mjs,只有信号统计证据、听感UNVERIFIED;近岸冲流专用仍systems/swash-audio)|
+|掉帧/自适应分辨率/低配机/空闲停渲|systems/quality-governor PARTIAL(像素预算scale≤√(budget/WH)/窗口统计非对称调速+驻留/低配判定与worker数/省流不预载/空闲跳帧,规格同上 §5,单测tests/quality-governor.test.mjs,阈值起始带无真机数据;静态预算档仍detail/perf-budget)|
+|跟随镜头/相机穿地/被山挡/UI挡主体/竖屏视野|systems/camera-feel PARTIAL(姿态三通道弹簧跟随/路样条速度前瞻/高度场二分防穿地/地形前馈取景+防抖/宽高比FOV/负空间取景/OBB净空/导演窗口,规格同上 §6,单测tests/camera-feel.test.mjs,未实渲验证;机位表仍helpers/camera-table,漂移手持仍systems/motion-system)|
+|卡通/赛璐珞/描边/色阶化/插画化/月光阴影|systems/stylize-system PARTIAL(Oklab往返/明度色度非对称量化+bayer抖动/高度色带/toon阶梯+key-fill双光带/阴影色偏保亮度/深度边缘掩膜/笔触调制/菲涅尔边光/先描边后量化链,规格同上 §7,单测tests/stylize-system.test.mjs,未实渲验证;风格语言一致仍detail/style-unity)|
+|世界包外壳/加载失败/降级/回放/房间码/深链|detail/delivery-kernels PARTIAL(分块清单+探测→下载→校验→启动状态机/失败阶梯/无歧义房间码/URL状态往返/路距量化回放+哈希/降级链/平台fact表校验/阶段文案,规格同上 §8,单测tests/delivery-kernels.test.mjs;契约本体spec/camera-and-interaction.md §7)|
+|无WebGL/软件渲染/CPU参考图|detail/software-raster PARTIAL(透视校正三角光栅+z-buffer+近平面裁剪+纹理采样+深度排序广告牌+雾,降级链末档兼Node确定性参考图oracle,正面=屏幕顺时针与three.js相反移植须翻绕序,规格同上 §8,单测tests/software-raster.test.mjs)|
+|玩法数值/Boss爆发/合作充能/时机条/光影解谜|detail/gameplay-kernels PARTIAL(反爆发软装甲/双环充能/弹跳时机条+误差评级/时间结构稀有度门/AoE紧迫度/太阳方向→阴影多边形→可走区/输入位掩码,规格同上 §9,单测tests/gameplay-kernels.test.mjs;战斗动作契约仍spec/game-systems.md)|
 
 ## 资产清单
 - materials/presets/water @bound（P1 降格:开箱双层近似,主推 systems/water-system/helpers/reflector）来源cand/material-hero+venice-A 水4.0/venice-A总3.60
@@ -260,6 +269,17 @@ helpers/ 函数件，materials/presets/ 材质预设（仅 water/water-curtain �
 - systems/morphology @approx PARTIAL 来源2026-12-18外部分析解析基元系统偏差落地(spec/structure-generation.md) morphology三级层级+五类relationships(附着精确/厚度连续/曲率连续仰角插值/空间分离保序松弛/共享流场相位)+CV非均匀采样(相关角距-宽度,0=规则解析版)+删结构(salience/random,后代随删,删除账),单测tests/morphology.test.mjs,花before/after同机位对照validation/morphology-20261218/cross(未随包,CPU软件光栅,真GPU UNVERIFIED),未独立盲评,剂量tuned未标定
 
 - systems/lighting2d @bound 来源2026-12-18 MAGE 2D光照研究v1.0蒸馏(spec/lighting-2d.md,11方案原理吸收原创实现,Laigter GPL/Unity/RC·HRC参考只学原理) 纯JS CPU oracle无THREE依赖:高度法线三核归一化+alpha距离剖面法线(圆剖面正则化)+RNM融合+法线逆转置变换+EDT精确/JFA近似对照+直接光衰减方向分账(Blinn/GGX两档)+面积光解析可见率+Tier0-3可见性原语+fluence(C,T)合并代数+RC布局/HRC内存下界估算+light list/layer分批/cache key,单测tests/lighting2d.test.mjs,视觉帧+bypass在包外research/mage-2d-lighting(未随包,CPU软件渲染),第二轮CPU深入:RC传输(remarch-occlusion漏光均值降至bilinear约1/3峰值不归零)+一跳bounce红墙泛红+wedge解析区间并集/antumbra/圆盘弦积分+RecipeGraph DAG dirty/cache+deferred MRT CPU对照(不透明等价/透明丢层量化)+held-out五材质移动光三帧(包外round2/),GPU传输/HRC/凹caster凸分解PARTIAL,MAGE审计/真机BLOCKED,未独立盲评
+
+- systems/locomotion-system @approx PARTIAL 来源2026-12-19 Astra Worlds画廊96投稿提炼(spec/astra-gallery-mechanisms.md §2;作品无许可证,只学机制、原创实现) 角色与载具控制纯函数核:跳跃缓冲/土狼时间/松键截断/坡沿起跳/着陆判分/倒立摆/自行车模型漂移/多圆盘车体/弧长路面空间赛车/载具模式表/钢丝垂度/游泳/行星空中方程/飞盘进动,单测tests/locomotion-system.test.mjs,未实渲验证,未独立评审
+- systems/nav-system @approx PARTIAL 来源2026-12-19 同上(§3) 导航感知群体核:距离场/流场/视线抄近路/车道流/领路角色/刷怪表/波次缩放/噪声感知/遮挡截止/纯追踪/曲率限速/视野外回收,单测tests/nav-system.test.mjs,未实渲验证,未独立评审
+- systems/audio-scape @approx PARTIAL 来源2026-12-19 同上(§4) 程序化音景核:噪声/biquad/环境床/垫底/分音钟声/共振峰嗓音/引擎音/按材质脚步/街谷混响IR/双耳/遮挡/通道×预设混音表/ASCII记谱,与systems/swash-audio分工(彼为冲流模拟驱动),单测tests/audio-scape.test.mjs,只有信号统计证据、无听测,听感UNVERIFIED
+- systems/quality-governor @approx PARTIAL 来源2026-12-19 同上(§5) 运行时自适应画质核:像素预算/非对称调速governor/低配判定与worker数/省流不预载/空闲跳帧,单测tests/quality-governor.test.mjs,阈值为起始带、无真机数据
+- systems/camera-feel @approx PARTIAL 来源2026-12-19 同上(§6) 镜头手感与取景核:姿态三通道跟随/路样条前瞻/高度场防穿地/地形前馈取景/宽高比FOV/负空间取景/OBB净空/导演窗口,单测tests/camera-feel.test.mjs,未实渲验证
+- systems/stylize-system @approx PARTIAL 来源2026-12-19 同上(§7) 风格化NPR链:Oklab往返/明度色度分离量化+抖动/高度色带/toon阶梯/阴影色偏/深度边缘/笔触/边光,单测tests/stylize-system.test.mjs,未实渲验证
+- detail/leg-locomotion @approx 来源2026-12-19 同上(§2) 步态执行层:位移驱动相位/足端轨迹/六足与二足相位表/二连杆IK/相位钟与包络/刚性摆动/滑步比/人群相位,四足相位表仍detail/animal-gait,单测tests/leg-locomotion.test.mjs
+- detail/delivery-kernels @approx PARTIAL 来源2026-12-19 同上(§8) 世界包交付核:分块清单/加载状态机/失败阶梯/房间码/URL状态往返/路距量化回放+哈希/降级链/fact表校验/阶段文案,单测tests/delivery-kernels.test.mjs
+- detail/software-raster @approx PARTIAL 来源2026-12-19 同上(§8) 软件光栅器:透视校正三角光栅/z-buffer/近平面裁剪/纹理采样/深度排序广告牌/雾,降级链末档兼Node确定性参考图oracle,单测tests/software-raster.test.mjs
+- detail/gameplay-kernels @approx PARTIAL 来源2026-12-19 同上(§9) 玩法数值核:反爆发软装甲/双环充能/时机条/稀有度门/AoE紧迫度/太阳阴影多边形/输入位掩码,单测tests/gameplay-kernels.test.mjs
 
 ## 已退役（archive/，不路由，原文与分数留档）
 - archive/materials/presets/metal @bound 来源cand/material-hero 材质4.0(金属4.2)
