@@ -1,0 +1,7 @@
+# forms/boat @approx 小艇/渔船/救生艇
+- 病灶(cape-lighthouse 独立评审 2.80):椭球船体+锥头读潜艇/火箭,不像救生艇。船形靠三件而非色块:平面图收分(艏半宽比 0.04、平艉 0.82、中段 1)、舷弧 sheer(艏上翘)、横剖面 V 形(龙骨收窄、舷侧外飘)。本件站位放样 29×15 网格+平艉封板+甲板条带+双舷缘压条管,可选舱房/桅杆。
+- 参数 `{length,beam,depth,seed,cabin,mast,hullColor}`;材质第二参 `{hull,deck,cabin,dark}` 由调用方传(router targetColor 保 hero 色),缺省 stdMat。原点水线附近船体中心,船头朝 +X,舷口约 y=depth、龙骨约 y=-depth,放置时按吃水抬升。
+- 纯函数核 `boatPlan/halfBeamRatio/sheerRatio/keelRatio/boatAudit`;审计:bowWidthRatio≤0.05、sternWidthRatio≥0.75、sheerRise>0.25、keelRise>0.8。单测 tests/boat.test.mjs。
+- 边界:无帆装索具/螺旋桨/舷外机细节,近景特写须叠加;舱房为盒体,窗带靠材质/贴片。独立评审待新题复现。
+- 水线接触+涂装分带(2026-12-17 estuary-ferry):`hullBandMultiplier(y01,t,s,seed)` 顶点色乘子分带(水下暗藻绿/boot-top 提亮 2.5x/舷侧板条明暗+锈痕/舷口暗带),与 hue 无关不改 hero 色;带位按可见舷侧标定——剖面 y01<.2 面朝下不可见,boot-top 须抬到 y01 .05-.34,放置时水面切 y01≈.17(船 group y=水面 y-.17*depth)。`waterlineContact(THREE,{...plan,waterY})` 贴船形轮廓断续泡沫环+外圈碎沫+接触影带(ShaderMaterial 须 DoubleSide,绕序朝下单面全剔除;include 须模板字符串换行)。放置纪律:水面占中带、陆地平面不得延至船下(搁草岸=lake-harbor 病灶)。单测 16/16。
+- 绝对色分带+倒影尾迹(2026-12-17 fjord-ferry):`paintMode:'absolute'` 时 `hullBandColor(y01,t,s,seed,palette)` 出线性绝对顶点色(暗红防污漆 y01<0/白 boot-top .03-.30/朱红舷侧 .35-.90/暗舷口带,带界 .05 窄过渡硬边),材质白底;乘子版在暗 hull 只读渐变,绝对版带距/边锐度由 `hullBandAudit` 审计(bootLum>.75/edgeSharpness>.55)。板条 seam 调制须弱(.90)否则读棋盘格,舷口暗带须 y01>.90 否则吃掉半个舷侧。`boatReflectionWake(THREE,{...plan,waterY,hullColor,reflectionDir,wakeRatio})`:倒影团横纹破碎+boot 亮闪、Kelvin V 臂半角 19.47°+艉后湍流+艏波,静泊 `wake:false`。尾迹须落在开阔水面且 alpha 起始 .78(浅水面 .52 不可读),倒影 alpha .34(>.45 读橙色涂抹)。单测 21/21。

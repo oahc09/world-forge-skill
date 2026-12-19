@@ -1,0 +1,228 @@
+# 验证通路（分层单一入口，2026-12-17 重构）
+
+> 病灶：验证件散落——5 个门工具、案例库 rerun、独立评审、定数台账
+> 各跑各的，门可绕过（declare 无解析器、stats 自报、图码不绑定、
+> 跳层不声明），结论口径靠人记。本文件把它们串成一条通路，
+> 单一入口 `tools/verify.mjs` 聚合既有门，不重写已验证门。
+> 三方对比的案例抓取/两臂生成/评审口径仍以
+> spec/validation-protocol.md 为准；评分判定法见 spec/score-loop.md；
+> 审计八项见 spec/audit-checklist.md；踩坑检查点见 spec/pitfalls.md。
+
+## 1. 分层通路（L0→L4，顺序不可跳，跳层须声明）
+
+适用性先由路由判定（spec/routing.md 启用阶段表）：研究型/工具层任务的画面段（灰模/渲染/像素门）为不适用，不是跳层；本通路 L0–L4 是技能包/产物验证层，与任务形态无关地适用。适用层跳过才走 --skip 声明并降 PARTIAL。
+
+| 层 | 输入 | 输出 | 判据 | FAIL 处置 | 成本档 |
+|---|---|---|---|---|---|
+| L0 静态 | 技能包源码/文档 | drift/lint 自检/语法冒烟/单测报告 | drift-check --strict PASS；adapters+tools 语法全过；单测全过（smoke 只 gates+verify，standard/full 全量） | 修漂移/修代码，不改口径 | 快速（秒级） |
+| L1 机械门 | 截图/declare/stats/density/scores | 负对照+门报告 | 负对照坏样本必被抓（门失效先报门坏，整层结论作废）；frame/pixel/density 门过（基线逐题 density 分母三开报，缺指标 PARTIAL）；declare 机读解析必填齐；stats 来源分级；candidates scorer schema；人工看图项占位（standard/full 无 --manual 记 UNVERIFIED） | 回生成段修画面/补 declare/补 density 指标，不调阈值过关 | 快速（负对照+基线门） |
+| L2 复跑对照 | 案例库 registry 选定集 | 新截图+双门+基线 MAD+图码绑定 | 入口存在、截图成功、双门过、绑定哈希记录；报告绑定本轮 runId+新 runs 目录+案例集精确匹配，旧报告不复用、子进程失败优先 FAIL、空选集 FAIL；基线预期/实查/无登记/文件缺失分开报；MAD 只作漂移信号须亲眼看图；超时 BLOCKED 不挂死 | BLOCKED 如实报并定位依赖/超时，不假装通过 | 标准（单题秒级–100s）/全量（303 题） |
+| L3 独立评审 | 候选帧+规格 或历史定数 | 五维分/Δ/胜场/达标比/地板维 | scorer 必须独立+盲评（author/单评/非盲 = PARTIAL）；提升三判据 Δ>0、胜场过半、无灾难退步 | 未证实提升写明根因，不挑题重算 | 标准（评审人力） |
+| L4 终判报告 | L0–L3 全部 items | report.json+report.md（schema v1） | 终判聚合规则见 §3；未验证/跳过逐条列；地板维单列不取平均掩盖 | 不达标如实报，不缩分母 | 快速 |
+
+哪层可跳：
+- **smoke 档合同** = L0（快速子集）+ L1 负对照 + L2 smoke 集；
+  L3 与人工看图项不在合同内，报告声明 SKIPPED 不降级——smoke
+  只验修复不验提升。显式传入的 --density/--lint/--shot/--manual
+  在 smoke 档也必跑，不因合同外静默丢弃。
+- **standard 档** = L0 全量 + L1（负对照+选定集基线 frame/pixel/
+  density 门+declare+人工项占位）+ L2 选定集 + L3（--scores
+  新鲜评审或 registry 历史配对定数，历史分必须标注非新鲜）；
+  L3 缺席、density 指标缺失、人工项未声明任一在场结论 PARTIAL。
+- **full 档** = standard + L2 全集（303 题）；L3 缺席 PARTIAL。
+- 主动跳层 `--skip L2 --skip-reason <理由>`：无理由拒跑（exit 2）；
+  有理由结论降 PARTIAL，跳过项进未验证清单。PARTIAL 不冒充 PASS，
+  SKIP 不计 PASS，缺指标不缩分母。
+
+## 2. 单一入口
+
+```bash
+# 修包后快速验修复（默认 smoke 集，缓存开）
+node tools/verify.mjs --level smoke
+# 标准层跑一集（全量单测+基线门+复跑+历史配对定数）
+node tools/verify.mjs --level standard --set heldout
+# 新鲜独立评审选优（scores 含 scorer{role,blind}）
+node tools/verify.mjs --level standard --set smoke --scores scores.json
+# 新场景帧门束（段7/8 机械化）：lint+frame/pixel/form+density+绑定+人工声明
+node tools/verify.mjs --level standard --set smoke \
+  --declare declare.json --stats stats.json --density metrics.json \
+  --lint scene.js --shot shot.png --entry index.html \
+  --bypass bypass.png --manual review.json
+# 单题 / 声明与统计与密度单查 / 图码绑定 / 负对照自检
+node tools/verify.mjs --level standard --case versus4/pacman-skill
+node tools/verify.mjs declare declare.md
+node tools/verify.mjs stats stats.json
+node tools/verify.mjs density metrics.json
+node tools/verify.mjs binding index.html shot.png --query v=over
+node tools/verify.mjs self-test
+```
+
+参数：`--set smoke|versus|heldout|mechanism|finished|system|history|all`、
+`--case <id>`、`--limit n`（截断选定集并在报告声明非全集）、
+`--case-lib <path>`（案例库在包外研究目录，默认探测
+`~/workspace/research/astra-theory-kb/case-library` 或环境变量
+`WORLDFORGE_CASE_LIB`；找不到 L2 记 BLOCKED，L0/L1 照常）、
+`--declare/--stats/--scores <file>`、`--density <metrics.json>`
+（单场景 metrics 或逐题映射 {cases:{caseId:metrics}}，显式传入
+必跑）、`--lint <file>[,<file>]`（可重复）、`--shot <shot.png>`
+（frame/pixel/form/target-advisory 门束，`--night/--mono` 透传
+pixel）、`--entry <index.html>`（与 --shot 成对图码绑定）、
+`--bypass <shot.png>`（与 --shot diff --expect-change 对照）、
+`--manual <review.json>`（人工看图声明，schema 见 §4.8）、
+`--jobs n`、`--cache|--no-cache`、
+`--skip Lx --skip-reason <text>`、`--dry-run`（L2 只查入口）、
+`--out <dir>`、`--json`。
+
+旧入口保留兼容：各门工具与案例库 `rerun.mjs` 独立可跑，
+verify 只聚合不替代；历史定数不被复跑覆盖。
+
+## 3. 报告 schema 与退出码
+
+报告落 `<case-lib>/runs/verify-<时间戳>/report.json+report.md`
+（无案例库时落当前目录）。schema `worldforge-verify/v1`：
+`level/set/case/verdict/totalMs/counts/items[]/floorDimBelow3/unverified[]`；
+每 item：`layer/name/status/detail/ms/evidence/value`，
+status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
+
+终判聚合：任一 FAIL → **FAIL**；否则任一 BLOCKED → **BLOCKED**；
+否则任一 UNVERIFIED 或主动跳层 → **PARTIAL**；否则有 WARN →
+**PASS_WITH_WARN**；否则 **PASS**。
+退出码：0 = PASS/PASS_WITH_WARN，1 = FAIL/PARTIAL，
+2 = BLOCKED/用法/IO。机械 PASS 不代替看图，自评不代替独立评审，
+真实 GPU 未实测一律 UNVERIFIED（SwiftShader 截图时间不是帧时间）。
+
+## 4. 堵绕过（全部进通路）
+
+1. **declare 解析器**（`verify.mjs declare`）：declare.md 散文数值带
+   与 declare.json 结构化双格式机读解析——hero 色（或 no-hero 理由）、
+   性能预算档、≥3 个数值靶为必填，缺一 FAIL，形体门/预算门无据
+   不许进下一段；ambient/阴影墙账、hero 占幅带缺失记 WARN。
+   历史 declare 先于机读规范：基线门层不可解析记 WARN 不追溯误杀，
+   新题显式 `--declare` 传入不可解析即 FAIL。推荐新题直接写
+   declare.json（heroColor/heroWidth/budgetTier/targets/ambient）。
+   方向三字段（conceptId/subjectBudget/assetRoute，spec/visual-design.md
+   §4）解析在场性：缺失记 WARN 不 FAIL（历史 declare 无此字段，
+   不追溯误杀；新题报告须声明），assetRoute 给了但非
+   procedural/hybrid 枚举记 FAIL，subjectBudget 五份额和偏离
+   100 超 ±1 记 WARN。
+2. **stats 来源分级**（`verify.mjs stats`）：provenance 为精确枚举
+   （renderer.info / rerun-harness / measured / 实测，或结构化
+   {kind:'measured',method,evidence}），子串声明（如 "not measured"）
+   一律拒绝；数值须有限非负、tier 须枚举。声明实测但无采集证据
+   （evidence）按未验证处理；无实测来源按自报处理，perf 数值只作
+   参考、结论 UNVERIFIED；实测以复跑时
+   页面 `window.__worldforgeStats` 读取为准（rerun 记 statsMeasured，
+   读不到记 UNVERIFIED，不拿自报文件冒充）。
+3. **candidates scorer schema**（first-draft-gate 既有，通路 L3 强制）：
+   五维（hook/composition/light/material/motion）须齐全、有限、
+   0–5，不适用维须预声明 notApplicableDims+notApplicableReason，
+   缺维/越界/未知维一律 PARTIAL；scorer 必须独立评审+盲评+稳定
+   id 去重（匿名重复不算双人），author/单评/非盲/缺 scorer/缺 id
+   一律 PARTIAL 永不 SELECTED；胜者 <3.5 一稿未成立。
+4. **图码绑定**（`verify.mjs binding` + rerun 每题记录）：
+   入口 html 与截图 sha256 + 参数（query/viewport/wait）合成指纹，
+   旧图冒充新代码可核对；入口哈希与 registry 登记不一致时
+   rerun 报 WARN「源码已变，基线对照降级」。
+5. **负对照进通路**：L1 先跑合成坏样本（纯黑帧、注释吞代码、
+   author scorer、缺必填 declare、自报/伪实测 stats、缺维+匿名
+   评审、负数 perf、density 稀疏/缺指标/异常指标、人工声明不
+   完整、lint 自检），坏样本抓不住 = 门坏，整层结论作废先修门。
+   不能 FAIL 的门不是门。
+6. **density-gate 进通路**（段8 三门齐）：standard/full 基线逐题
+   跑 density-gate，单独 item `density-gates:<set>` 报分母——
+   预期（选定集全集）/全指标实查/部分指标 PARTIAL/无声明指标
+   仅 edgeShare 实测 PARTIAL/无基线不可测/FAIL 分开计数，缺失
+   不缩分母、不计 PASS，终判随之 PARTIAL。指标来源逐字段可
+   指认：声明指标（parts/预算/gradientRatio/seamRatio/tris，
+   截图测不出）来源优先级 `--density` 逐题映射 > registry
+   `densityMetrics` 字段 > 案例目录 `density.json`；registry
+   现无该字段时如实记缺失，禁止编造预算指标凑 PASS，补齐路径
+   是给案例登记 densityMetrics 或传 --density 映射。edgeShare
+   由 pixel-assert 对基线图/--shot 实测并覆盖声明值（差 >0.02
+   记录在案），防自报冒充。`--density` 显式传入任何 level 必跑：
+   单场景 metrics 直接判，逐题映射覆盖选定集且未覆盖条目也
+   逐题跑不静默丢弃；文件缺失/不可解析 BLOCKED、形态无效
+   FAIL。`--shot` 无 --density 时 density 只测实测 edgeShare
+   一项记 PARTIAL。density-gate 支持 `--json` 机读输出，文本
+   模式向后兼容；`verify.mjs density <metrics.json>` 单查。
+7. **段7/8 新场景门束进通路**：`--lint` 显式文件必跑 lint
+   （perf 已随 --stats）；`--shot` 必跑 frame-gate+pixel-assert，
+   declare 在场且 hero 已声明时跑 form hero 实测（bbox/share 对
+   declare 带），target 固定带只作 advisory WARN（靶以 declare
+   为准，MISS 不 FAIL 也不冒充 PASS）；`--entry` 与 `--shot`
+   显式场景模式必须成对图码绑定，单给记 UNVERIFIED；
+   `--bypass` 与 `--shot` 跑 diff --expect-change，假机制
+   （同图/微差）FAIL。candidates 评分完整性在 L3 既有 schema
+   外加候选帧登记核：candidates[].frame 登记时查存在+哈希互异
+   （同图冒充变体 FAIL），未登记记 WARN 明示变体真不同未机械核。
+8. **人工项占位**：亲眼看帧、灰模剪影、构图审查、主体可读
+   不能机械化，不默认 PASS。standard/full 无声明时 item
+   `manual:visual-review` 记 UNVERIFIED（终判 PARTIAL）并列
+   报告字段要求；smoke 合同外记 SKIPPED 不降级。声明文件
+   `--manual review.json` schema：
+   `{reviewer, frames:[path|{path,sha256}], checks:{eyeball,
+   silhouette, composition, legibility: "pass"|"fail"}}`，
+   机械只验完整性（reviewer 非空、frames 至少一帧且路径存在
+   或 sha256 合法、四项齐全），缺项 UNVERIFIED、任一 fail 即
+   FAIL、齐全 pass 也只证明声明完整不证明判断正确。渲染质量链
+   逐项核、审计清单逐项报数值、keep/change 与回滚点同属人工
+   账，结论报告须逐条列，未做项结论只能 PARTIAL（见 §8）。
+
+## 5. 定数结构化与口径
+
+逐题定数在案例库 registry（`score/scoreSrc/scoreKind/dims/
+variantScores`），来源必须是可指认的独立评审记录（scores.json
+五维、blind-scores、report/log 逐题分），解析不到标 null + docs
+指路，不编造；自评、专项分、机制专项分不冒充总分；变体分记
+variantScores 不错配基线 id；集级定数（setScores）与逐题分开，
+达标比/胜场按 validation-protocol §6 口径，A/B 级提示词不混算
+不声明。L3 历史配对只用 bare/skill 同题逐题分算 Δ/胜场/灾难
+退步，并标注历史非新鲜。
+
+## 6. 性能：并行、超时、缓存
+
+- 并行：rerun `--jobs n`（默认 2）轻场景并行，重场景串行
+  （waitMs≥15000 或 heldout/system 集或已知重题）——重场景
+  SwiftShader 单题可达约 100s，并行负载曾致 ridge/glass 超时。
+- 超时分档：每题超时上限（轻/重分档），超时记 BLOCKED 继续
+  下一题，不挂死整集；verify 层总超时 standard 1h/full 4h。
+- 缓存：`--cache` 按绑定哈希（入口+query+viewport+wait+基线图+
+  门参数）跳过未变且上次 PASS 的案例，标 CACHED 并注明来源
+  时间；`--no-cache` 强制重跑。源码一变哈希即变，缓存自动失效。
+- 成本档参考：smoke（L0 快速+L1 负对照+L2 五题，缓存命中后
+  分钟内）、standard（一集复跑+全量单测）、full（303 题，
+  预留小时级，勿与重任务并行）。
+
+## 7. 验收（本通路自身）
+
+- 负对照：`verify.mjs self-test` 全过（18 项，含方向三字段三项）+ `tests/verify.test.mjs`
+  （declare 齐/缺、stats 自报/实测、binding、跳层无理由拒跑、
+  跳层声明降 PARTIAL、坏 level 拒跑、density 稀疏 FAIL/缺指标
+  PARTIAL/正常 PASS 不误杀、--density 显式必跑、基线 density
+  分母三开报、--shot/--lint/绑定/人工声明门束）+
+  `tests/gates.test.mjs` density-gate 直测（稀疏/缺失/部分/
+  异常/文本兼容）。
+- 实跑：smoke 档整跑 + standard 档至少一集，报告落 runs/；
+  drift-check --strict PASS、全量 tests 过。standard 档在
+  registry 未登记 densityMetrics 且无 --manual 声明时终判
+  PARTIAL 是预期口径（密度与人工两项未验证），不是回归。
+- 残差如实列：MAD 对动画题只是漂移信号须亲眼看图；逐题定数
+  未解析部分在各集报告里；真实 GPU UNVERIFIED。
+
+## 8. 靠自觉清单处置（SKILL 11 段+1.5/1.6 段对照）
+
+| 段 | 原靠自觉项 | 处置 |
+|---|---|---|
+| 1 路由 | 原型判定、四要素齐全 | 人工（查表判断）；verify 无输入可核，报告须声明原型与启用表，未声明结论 PARTIAL |
+| 1.5 视觉设计 | 概念案真不同、选优判者、输案留档 | 人工账：concepts 记录逐案六字段+量表分；declare 解析器核 conceptId/subjectBudget/assetRoute 在场（缺失 WARN，§4.1），真不同与潜力判断人工/独立评审 |
+| 1.6 主体结构研究 | 对象规格五组字段、身份清单、四关 verdict/judge | 人工账：subjectSpec 指认+对象规格逐组核对、四关帧在场与特效开关声明人工核（现解析器未核 subjectGates，不冒充机械化，spec/object-analysis.md §4）；形态/结构/材质判断亲眼 |
+| 2 declare | 数值靶/预算落盘 | 已机械：declare 解析器必填 FAIL（§4.1），方向三字段缺失 WARN；参考图采样抄靶仍人工定靶 |
+| 3 灰模形体（轮廓关+结构关） | 主角剪影/内外结构真实/配角非团块/纵深三层 | 半机械：--shot+declare 跑 form hero bbox/share 实测、灰模帧在场与开关声明人工核；剪影/结构判断进人工项 silhouette（§4.8） |
+| 4 多候选 | 变体真不同、量表预声明 | 半机械：candidates 帧登记时哈希互异核（§4.7），未登记 WARN；变体轴质量人工 |
+| 5 生成组装 | 产物可运行、混合体来源声明 | 案例靠 L2 复跑机械核；新场景可运行靠浏览器实跑（verify 外），来源声明人工账 |
+| 6 渲染质量链 | 逐项核布光/IBL/阴影/材质/后处理 | 人工账：报告逐项列，未做 PARTIAL；可测子项（form/target/pixel）已进 L1 |
+| 7 lint/perf | 交付前必跑 | 已机械：--lint 必跑、--stats perf+来源分级、lint 自检进负对照 |
+| 8 像素/帧门 | frame/pixel/density 全过+亲眼看帧 | 已机械三门（§4.6/4.7）；亲眼进人工项 eyeball/legibility 占位 |
+| 9 独立评审 | 五维质量+五维卓越评分、地板维、胜者成立 | 已机械 schema（scorer 独立盲评/五维齐全/地板维单列）；卓越量表（spec/score-loop.md §8）暂人工账随评审报告，评分判断本身独立评审人工 |
+| 10 只修 FAIL | keep/change、一轮一变量、回滚点、check/bypass | 半机械：--bypass diff 抓假机制；改动面与回滚点人工账，报告须列 |
+| 11 停机/报告 | 瓶颈归因、成本账、未验证清单 | 半机械：verify 报告自动列未验证/地板维/计数；归因与成本账人工，缺账结论 PARTIAL |

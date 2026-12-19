@@ -1,0 +1,2 @@
+// glass @bound 来源:cand/material-hero 独立评审:玻璃3.8
+export const glass=(THREE,color=0xa8d4de)=>new THREE.MeshPhysicalMaterial({color,metalness:0,roughness:.05,transparent:true,opacity:.42,clearcoat:1,clearcoatRoughness:.06,envMapIntensity:2.2,side:THREE.DoubleSide,depthWrite:false});export const glassEdge=(THREE,color=0x9fd8d2)=>new THREE.MeshPhysicalMaterial({color,roughness:.12,transparent:true,opacity:.75,envMapIntensity:1.8,emissive:0x1d4a46,emissiveIntensity:.35});

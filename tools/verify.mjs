@@ -1,0 +1,1307 @@
+#!/usr/bin/env node
+/**
+ * verify.mjs — 验证通路单一入口 (spec/verification-pipeline.md).
+ * 聚合既有门与案例库 rerun, 不重写已验证门.
+ *
+ *   node tools/verify.mjs --level smoke|standard|full
+ *       [--set smoke|versus|heldout|mechanism|finished|system|history|all]
+ *       [--case <id>] [--limit n] [--case-lib <path>] [--scores <file>]
+ *       [--declare <file>] [--stats <file>] [--density <metrics.json>]
+ *       [--lint <file>[,<file>...]] [--shot <shot.png> [--night]]
+ *       [--entry <index.html>] [--bypass <shot.png>] [--manual <review.json>]
+ *       [--jobs n] [--cache|--no-cache]
+ *       [--skip L2,L3 --skip-reason <text>] [--dry-run] [--out <dir>] [--json]
+ *   node tools/verify.mjs declare <declare.md|declare.json> [--json]
+ *   node tools/verify.mjs stats <stats.json> [--json]
+ *   node tools/verify.mjs density <metrics.json> [--json]
+ *   node tools/verify.mjs binding <entry.html> <shot.png> [--query q] [--json]
+ *   node tools/verify.mjs self-test [--json]
+ *
+ * 层级: L0 静态 / L1 机械门 / L2 复跑对照 / L3 独立评审 / L4 终判报告.
+ * 报告 schema v1: items[] 每项 status PASS/FAIL/WARN/BLOCKED/
+ * UNVERIFIED/SKIPPED/CACHED + 数值 + 证据路径 + 耗时.
+ * 退出码: 0 PASS 或 WARN, 1 FAIL 或 PARTIAL, 2 BLOCKED 或用法/IO.
+ * 跳层必须 --skip-reason 声明, 结论降 PARTIAL, 不冒充 PASS
+ * (smoke 档 L3/人工看图本不在合同内, 声明 SKIPPED 不降级;
+ * standard/full 人工项无 --manual 声明记 UNVERIFIED 占位).
+ * density-gate 进 L1: 基线逐题指标来源 = --density 映射 >
+ * registry densityMetrics > 案例目录 density.json > 基线图
+ * pixel-assert 实测 edgeShare (仅此一项可实测, 其余缺失记
+ * PARTIAL/UNVERIFIED 不缩分母, 不编造 parts/预算指标).
+ * 零依赖 Node. 案例库不在包内: --case-lib 或默认研究目录探测,
+ * 找不到时 L2 记 BLOCKED, L0/L1 照常.
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
+
+const TOOLS = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(TOOLS, '..');
+const argv = process.argv.slice(2);
+const has = k => argv.includes(k);
+const opt = (k, d = null) => {
+  const i = argv.indexOf(k);
+  return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d;
+};
+// 可重复/逗号分隔的多值参数 (如 --lint a.js --lint b.html,c.js)
+const multiOpt = k => {
+  const out = [];
+  argv.forEach((a, i) => {
+    if (a === k && argv[i + 1] && !argv[i + 1].startsWith('--'))
+      out.push(...argv[i + 1].split(',').filter(Boolean));
+  });
+  return out;
+};
+const sha = buf => createHash('sha256').update(buf).digest('hex').slice(0, 16);
+const now = () => Date.now();
+
+function runNode(args, timeoutMs = 300000) {
+  const t = now();
+  const r = spawnSync(process.execPath, args,
+    { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+  return {
+    code: r.status, ms: now() - t,
+    out: (r.stdout || '') + (r.stderr || ''),
+    timedOut: !!(r.error && r.error.code === 'ETIMEDOUT'),
+  };
+}
+function tail(text, n = 4) {
+  return String(text || '').trim().split('\n').slice(-n).join(' | ').slice(0, 600);
+}
+
+/* ---------- declare 解析器: 靶值/预算/hero 色机器可读校验 ---------- */
+// 接受 declare.md (散文+数值带) 与 declare.json (结构化, 优先).
+// 必填: heroColor 或 noHero 理由, 性能预算档, 至少 3 个数值靶.
+// 缺必填 = FAIL (形体门/预算门无据可依), 缺可选账 = WARN.
+export function parseDeclare(text, isJson) {
+  const d = { targets: {}, missing: [], warnings: [] };
+  if (isJson) {
+    let j;
+    try { j = JSON.parse(text); } catch (e) {
+      return { ok: false, missing: ['valid-json'], warnings: [String(e.message)], targets: {} };
+    }
+    d.heroColor = j.heroColor || j.hero?.color || null;
+    d.noHero = j.noHero || j.hero?.noHero || null;
+    d.heroWidth = j.heroWidth || j.hero?.width || null;
+    d.heroShare = j.heroShare || j.hero?.share || null;
+    d.budgetTier = j.budgetTier || j.budget?.tier || null;
+    d.budgetTris = j.budgetTris || j.budget?.tris || null;
+    d.budgetDraw = j.budgetDraw || j.budget?.drawCalls || null;
+    d.ambient = j.ambient ?? null;
+    d.shadowWall = j.shadowWall ?? null;
+    // 方向三字段 (1.5 段视觉设计, spec/visual-design.md §4)
+    d.conceptId = j.conceptId ?? j.concept?.id ?? null;
+    d.subjectBudget = j.subjectBudget ?? null;
+    d.assetRoute = j.assetRoute ?? null;
+    d.foregroundOk = j.foregroundOk ?? null;
+    Object.assign(d.targets, j.targets || {});
+    for (const k of ['meanLstar', 'neutral', 'hiSat', 'flat', 'darkBand', 'midBand'])
+      if (j[k] !== undefined) d.targets[k] = j[k];
+  } else {
+    const heroM = text.match(/(?:主角色|hero[-\s]?colou?r|hero\s*色)[^\n#]{0,24}#?([0-9a-fA-F]{6})\b/i)
+      || text.match(/\*\*([0-9a-fA-F]{6})\*\*/);
+    d.heroColor = heroM ? heroM[1].toLowerCase() : null;
+    d.noHero = /no-hero|无\s*hero|无主角/i.test(text) ? 'declared-in-text' : null;
+    const band = (re) => {
+      const m = text.match(re);
+      return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+    };
+    d.heroWidth = band(/bbox\s*宽带?\s*\**\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i)
+      || band(/hero[-\s]?width[^\d]{0,8}([\d.]+)\s*[–—-]\s*([\d.]+)/i);
+    d.heroShare = band(/share\s*(?:带|band)?\s*\**\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
+    const tier = text.match(/预算[^\n]{0,16}(mobile|desktop|hero)/i)
+      || text.match(/(mobile|desktop|hero)\s*(?:档|三角|tier)/i);
+    d.budgetTier = tier ? tier[1].toLowerCase() : null;
+    const tris = text.match(/三角\s*[≤<]?\s*([\d.]+)\s*M/i);
+    d.budgetTris = tris ? Math.round(parseFloat(tris[1]) * 1e6) : null;
+    const draw = text.match(/draw\s*(?:call)?s?\s*[≤<]?\s*(\d+)/i);
+    d.budgetDraw = draw ? parseInt(draw[1], 10) : null;
+    const amb = text.match(/ambient[^\d]{0,12}([\d.]+)\s*[–—-]\s*([\d.]+)/i);
+    d.ambient = amb ? [parseFloat(amb[1]), parseFloat(amb[2])] : null;
+    const sw = text.match(/阴影墙(?:占比)?[^\d]{0,10}([\d.]+)/);
+    d.shadowWall = sw ? parseFloat(sw[1]) : null;
+    const cid = text.match(/conceptId\s*[:：=]?\s*`?([\w.-]+)/i)
+      || text.match(/胜案\s*[:：]?\s*`?([A-Za-z][\w.-]*)/);
+    d.conceptId = cid ? cid[1] : null;
+    const sb = text.match(/subjectBudget[^\n]{0,40}?(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)/i)
+      || text.match(/主体(?:优先)?预算[^\n]{0,40}?(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)\s*[/、]\s*(\d+)/);
+    d.subjectBudget = sb ? sb.slice(1).map(Number) : null;
+    const ar = text.match(/assetRoute\s*[:：=]?\s*`?(procedural|hybrid)/i)
+      || text.match(/路线(?:声明)?\s*[:：]?\s*(纯程序化|混合资产)/);
+    d.assetRoute = ar ? ({ '纯程序化': 'procedural', '混合资产': 'hybrid' }[ar[1]] || ar[1].toLowerCase()) : null;
+    if (!d.assetRoute && /assetRoute\s*[:：=]?\s*`?[\w-]+/i.test(text))
+      d.assetRoute = 'invalid-enum';
+    const fg = text.match(/foregroundOk\s*[:：=]\s*([^\n]+)/i);
+    d.foregroundOk = fg ? fg[1].trim() : null;
+    const t = d.targets;
+    t.meanLstar = band(/meanLstar\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
+    t.neutral = band(/中性\s*([\d.]+)\s*[–—-]\s*([\d.]+)/);
+    t.hiSat = band(/hiSat\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
+    const flat = text.match(/平涂\s*[≤<]\s*([\d.]+)/);
+    t.flat = flat ? [0, parseFloat(flat[1])] : null;
+    const dark = text.match(/暗带\s*[≤<]\s*([\d.]+)/);
+    t.darkBand = dark ? [0, parseFloat(dark[1])] : null;
+    const mid = text.match(/中带\s*[≥>]\s*([\d.]+)/);
+    t.midBand = mid ? [parseFloat(mid[1]), 1] : null;
+    for (const k of Object.keys(t)) if (!t[k]) delete t[k];
+  }
+  if (!d.heroColor && !d.noHero) d.missing.push('heroColor-or-noHero');
+  if (d.heroColor && !/^[0-9a-f]{6}$/i.test(d.heroColor)) d.missing.push('heroColor-hex6');
+  if (!d.budgetTier && !d.budgetTris) d.missing.push('budgetTier-or-budgetTris');
+  if (Object.keys(d.targets).length < 3)
+    d.missing.push(`numericTargets>=3(got ${Object.keys(d.targets).length})`);
+  if (d.heroColor && !d.heroWidth && !d.heroShare)
+    d.warnings.push('hero 占幅带未声明 (form 门只能测存在不能对靶)');
+  // Numeric targets/bands must be finite and ordered; strings,
+  // NaN/Infinity (JSON null), reversed bands are not targets.
+  const bandOk = b => Array.isArray(b) && b.length === 2
+    && b.every(v => typeof v === 'number' && Number.isFinite(v)) && b[0] <= b[1];
+  for (const [k, v] of Object.entries(d.targets))
+    if (!bandOk(v) && !(typeof v === 'number' && Number.isFinite(v)))
+      d.missing.push(`target-${k}-invalid`);
+  for (const k of ['heroWidth', 'heroShare', 'ambient'])
+    if (d[k] !== null && d[k] !== undefined && !bandOk(d[k]))
+      d.missing.push(`${k}-invalid-band`);
+  if (d.budgetTier && !['mobile', 'desktop', 'hero'].includes(d.budgetTier))
+    d.missing.push('budgetTier-enum(mobile|desktop|hero)');
+  for (const k of ['budgetTris', 'budgetDraw'])
+    if (d[k] !== null && d[k] !== undefined
+        && (typeof d[k] !== 'number' || !Number.isFinite(d[k]) || d[k] <= 0))
+      d.missing.push(`${k}-invalid`);
+  // 方向三字段: 缺失 WARN (历史 declare 无此字段不追溯误杀),
+  // 给了但枚举/份额非法则 FAIL/WARN (spec/visual-design.md §4,
+  // spec/visual-reference-library.md §5).
+  if (d.assetRoute && !['procedural', 'hybrid'].includes(d.assetRoute))
+    d.missing.push('assetRoute-enum(procedural|hybrid)');
+  const sbArr = Array.isArray(d.subjectBudget) ? d.subjectBudget
+    : (d.subjectBudget && typeof d.subjectBudget === 'object'
+      ? ['subject', 'lightMaterial', 'environment', 'dynamic', 'decoration']
+        .map(k => d.subjectBudget[k]) : null);
+  if (sbArr) {
+    if (sbArr.length !== 5 || sbArr.some(v => typeof v !== 'number'
+        || !Number.isFinite(v) || v < 0 || v > 100))
+      d.missing.push('subjectBudget-invalid(5 shares 0-100)');
+    else if (Math.abs(sbArr.reduce((a, b) => a + b, 0) - 100) > 1)
+      d.warnings.push(`subjectBudget 五份额和=${sbArr.reduce((a, b) => a + b, 0)} 偏离 100 (visual-design §4)`);
+    d.subjectBudget = sbArr;
+  }
+  const dirMissing = ['conceptId', 'subjectBudget', 'assetRoute']
+    .filter(k => d[k] === null || d[k] === undefined);
+  if (dirMissing.length)
+    d.warnings.push(`方向三字段未声明: ${dirMissing.join('/')} (1.5 段视觉设计, visual-design §4; 历史 declare 不追溯)`);
+  if (d.ambient === null || d.ambient === undefined)
+    d.warnings.push('ambient/阴影墙账未声明 (first-draft §0 必跑项)');
+  d.ok = d.missing.length === 0;
+  return d;
+}
+
+/* ---------- declare 预算 × stats 实测交叉核 (硬门) ---------- */
+// Autonomous8 T3: declare tri<600k/draw<300, 实测 1.74M/604 仍
+// 交付。档位顶之外 declare 自设顶同样是顶: 两者同场时逐项对账,
+// 超 declare 顶 = FAIL 禁交付, 不许事后抬 declare 口径。declare
+// 未给数值顶 (只有档名) 时本核不判 (perf 档位顶已判), 如实标注。
+export function checkDeclareBudget(declare, stats) {
+  const fails = [], judged = [];
+  if (!declare || !stats) return { ok: true, fails, judged, note: 'declare/stats 未同场, 未交叉核' };
+  for (const [label, cap, actual] of [
+    ['tris', declare.budgetTris, stats.tris],
+    ['drawCalls', declare.budgetDraw, stats.drawCalls]]) {
+    if (typeof cap !== 'number' || typeof actual !== 'number') continue;
+    judged.push(label);
+    if (actual > cap)
+      fails.push(`${label} 实测 ${actual} > declare 预算 ${cap} (超支禁交付: 砍资产/LOD/合并, 不抬 declare)`);
+  }
+  return { ok: fails.length === 0, fails, judged,
+    note: judged.length ? `已对账 ${judged.join('/')}`
+      : 'declare 无数值预算顶, 仅 perf 档位顶判' };
+}
+
+/* ---------- stats 来源校验: 自报不冒充实测 ---------- */
+export function checkStats(j) {
+  const missing = [], errors = [];
+  if (!j || typeof j !== 'object' || Array.isArray(j))
+    return { ok: false, missing: ['stats-object'], errors: ['stats must be an object'],
+      provenance: null, kind: 'invalid', note: 'stats 不是对象' };
+  for (const k of ['tier', 'tris', 'drawCalls'])
+    if (j[k] === undefined) missing.push(k);
+  if (j.tier !== undefined && !['mobile', 'desktop', 'hero'].includes(j.tier))
+    errors.push(`tier must be mobile|desktop|hero, got ${JSON.stringify(j.tier)}`);
+  for (const k of ['tris', 'drawCalls', 'texMB'])
+    if (j[k] !== undefined
+        && (typeof j[k] !== 'number' || !Number.isFinite(j[k]) || j[k] < 0))
+      errors.push(`${k} must be a finite non-negative number, got ${JSON.stringify(j[k])}`);
+  // Provenance is an exact enum, never substring matching ('not
+  // measured' must not read as measured). Measured additionally
+  // binds collection evidence: structured provenance
+  // {kind:'measured', method:'renderer.info'|'rerun-harness',
+  //  evidence:'<path|hash|run-id>'} or top-level evidence field.
+  const prov = j.provenance ?? j.measuredBy ?? j.source ?? null;
+  const LEGACY_MEASURED = new Set([
+    'renderer.info', 'rerun-harness', 'measured', '实测',
+    'renderer.info measured via shot harness',
+    'renderer.info measured by rerun harness']);
+  const SELF = new Set(['self-reported', 'self', 'author', '自报', 'estimated', 'estimate']);
+  let declared = null, evidence = null;
+  if (prov && typeof prov === 'object') {
+    if (prov.kind === 'measured'
+        && ['renderer.info', 'rerun-harness'].includes(prov.method))
+      declared = 'measured';
+    else if (SELF.has(prov.kind)) declared = 'self-reported';
+    else errors.push(`provenance object invalid: need {kind:'measured',method:'renderer.info'|'rerun-harness',evidence} or kind self-reported`);
+    evidence = prov.evidence ?? null;
+  } else if (typeof prov === 'string') {
+    if (LEGACY_MEASURED.has(prov.trim().toLowerCase())) declared = 'measured';
+    else if (SELF.has(prov.trim().toLowerCase())) declared = 'self-reported';
+    else errors.push(`provenance not in enum: ${JSON.stringify(prov)} (substring claims rejected)`);
+  } else if (prov !== null) {
+    errors.push(`provenance must be enum string or structured object, got ${JSON.stringify(prov)}`);
+  }
+  evidence = evidence ?? j.evidence ?? j.measuredEvidence ?? null;
+  const hasEvidence = typeof evidence === 'string' && evidence.trim().length > 0;
+  const kind = errors.length ? 'invalid'
+    : declared === 'measured' && hasEvidence ? 'measured'
+    : declared === 'measured' ? 'measured-declared-no-evidence'
+    : 'self-reported';
+  return {
+    ok: missing.length === 0 && errors.length === 0,
+    missing, errors, provenance: prov, evidence: hasEvidence ? evidence : null,
+    kind,
+    note: kind === 'measured' ? '实测来源枚举+采集证据绑定'
+      : kind === 'measured-declared-no-evidence'
+        ? '声明实测但无采集证据 (evidence): 按未验证处理, perf 结论 UNVERIFIED'
+        : kind === 'invalid' ? `stats 无效: ${errors.join('; ')}`
+        : '无实测来源声明: 按自报处理, perf 结论 UNVERIFIED, 须 rerun statsMeasured 或 renderer.info 证据',
+  };
+}
+
+/* ---------- 图码绑定 ---------- */
+export function binding(entryPath, shotPath, params = {}) {
+  const entry = readFileSync(entryPath);
+  const shot = shotPath && existsSync(shotPath) ? readFileSync(shotPath) : null;
+  return {
+    entry: entryPath, entrySha256: sha(entry),
+    shot: shotPath || null, shotSha256: shot ? sha(shot) : null,
+    params, boundAt: new Date().toISOString(),
+    fingerprint: sha(Buffer.from(
+      sha(entry) + '|' + (shot ? sha(shot) : 'no-shot') + '|' + JSON.stringify(params))),
+  };
+}
+
+/* ---------- density-gate 聚合: 指标来源诚实, 缺失不缩分母 ---------- */
+// 指标分三类来源, 逐字段可指认: 声明指标 (registry densityMetrics /
+// 案例目录 density.json / --density 显式文件, parts 预算等场景计数
+// 只能来自声明, 截图测不出); 实测指标 (pixel-assert 对基线图/
+// --shot 实测 edgeShare, 覆盖声明值防自报冒充, 差值记录在案);
+// 缺失指标 (density-gate 记 SKIP -> PARTIAL, verify 记 UNVERIFIED).
+const DENSITY_KEYS = ['parts', 'edgeShare', 'subjectShare',
+  'gradientRatio', 'tris', 'trisCap', 'seamRatio'];
+export function isDensityMetrics(j) {
+  return !!j && typeof j === 'object' && !Array.isArray(j)
+    && DENSITY_KEYS.some(k => j[k] !== undefined);
+}
+// --density 文件两种形态: 单场景 metrics 对象, 或逐题映射
+// {cases:{<caseId>:metrics}} / 裸 {<caseId>:metrics}.
+export function parseDensityFile(j) {
+  // 空对象 = 全指标缺失, 按单场景 PARTIAL 处理, 不算形态无效
+  if (j && typeof j === 'object' && !Array.isArray(j)
+      && Object.keys(j).length === 0) return { kind: 'single', metrics: {} };
+  if (isDensityMetrics(j)) return { kind: 'single', metrics: j };
+  const map = j && typeof j === 'object' && !Array.isArray(j)
+    ? (j.cases && typeof j.cases === 'object' ? j.cases : j) : null;
+  if (map && Object.keys(map).length
+      && Object.values(map).every(v => isDensityMetrics(v)))
+    return { kind: 'map', cases: map };
+  return { kind: 'invalid' };
+}
+function runDensity(metrics) {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-density-'));
+  try {
+    const p = join(dir, 'metrics.json');
+    writeFileSync(p, JSON.stringify(metrics ?? {}));
+    const r = runNode([join(TOOLS, 'density-gate.mjs'), p, '--json'], 60000);
+    let parsed = null;
+    try { parsed = JSON.parse(r.out); } catch { /* 下方按 exit 兜底 */ }
+    const verdict = parsed?.verdict
+      || (r.code === 0 ? 'PASS' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+    return { verdict, code: r.code, ms: r.ms,
+      fails: parsed?.fails ?? null, warns: parsed?.warns ?? null,
+      skips: parsed?.skips ?? null, rows: parsed?.rows || [],
+      tail: parsed ? parsed.rows.filter(x => x.verdict !== 'PASS')
+        .map(x => `${x.verdict} ${x.name} ${x.detail}`).join('; ')
+        : tail(r.out) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+// density verdict -> verify item status (PARTIAL 无对应 status,
+// 记 UNVERIFIED 使终判降 PARTIAL, detail 保留 PARTIAL 字样)
+const densityStatus = v => v === 'PASS' ? 'PASS' : v === 'WARN' ? 'WARN'
+  : v === 'FAIL' ? 'FAIL' : v === 'BLOCKED' ? 'BLOCKED' : 'UNVERIFIED';
+// 实测 edgeShare 覆盖声明值; 返回合并指标 + 来源注记
+function mergeMeasuredEdge(declared, measuredEdge) {
+  const m = { ...(declared || {}) };
+  let note = null;
+  if (typeof measuredEdge === 'number' && Number.isFinite(measuredEdge)) {
+    if (typeof m.edgeShare === 'number'
+        && Math.abs(m.edgeShare - measuredEdge) > 0.02)
+      note = `edgeShare 声明 ${m.edgeShare} 与实测 ${measuredEdge} 差 >0.02, 以实测为准`;
+    m.edgeShare = measuredEdge;
+  }
+  return { metrics: m, note };
+}
+
+/* ---------- 人工项声明校验: 判断人工, 完整性机械 ---------- */
+// 亲眼看图/灰模剪影/构图/主体可读不能机械化; --manual review.json
+// 只机械校验声明完整性: reviewer、frames (路径存在或 sha256)、
+// checks 四项 pass/fail 齐全。缺项 UNVERIFIED, 任一 fail 即 FAIL,
+// 齐全 pass 也只证明「声明完整」, 不证明判断正确。
+export const MANUAL_CHECKS = ['eyeball', 'silhouette', 'composition', 'legibility'];
+export function validateManual(j) {
+  const missing = [], failed = [];
+  if (!j || typeof j !== 'object' || Array.isArray(j))
+    return { ok: false, missing: ['manual-object'], failed };
+  if (typeof j.reviewer !== 'string' || !j.reviewer.trim())
+    missing.push('reviewer');
+  const frames = Array.isArray(j.frames) ? j.frames : [];
+  if (!frames.length) missing.push('frames>=1');
+  for (const f of frames) {
+    const p = typeof f === 'string' ? f : f?.path;
+    const h = typeof f === 'object' ? f?.sha256 : null;
+    if (p && existsSync(p)) continue;
+    if (typeof h === 'string' && /^[0-9a-f]{64}$/i.test(h)) continue;
+    missing.push(`frame-unresolvable:${p || JSON.stringify(f)}`);
+  }
+  const checks = (j.checks && typeof j.checks === 'object') ? j.checks : {};
+  for (const k of MANUAL_CHECKS) {
+    const v = checks[k];
+    const verdict = typeof v === 'string' ? v : v?.verdict;
+    if (verdict === 'pass') continue;
+    if (verdict === 'fail') failed.push(k);
+    else missing.push(`checks.${k}(pass|fail)`);
+  }
+  return { ok: missing.length === 0 && failed.length === 0, missing, failed };
+}
+
+/* ---------- 负对照合成样本 (门失效先报门坏) ---------- */
+const CRC_TABLE = (() => {
+  const t = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function solidPng(w, h, rgb) {
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = y * (1 + w * 3) + 1 + x * 3;
+    raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2];
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))]);
+}
+
+function negativeControls() {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-verify-nc-'));
+  const items = [];
+  const add = (name, ok, detail) => items.push({
+    layer: 'L1', name: `negative-control:${name}`,
+    status: ok ? 'PASS' : 'FAIL',
+    detail: ok ? '坏样本被抓 (门有效)' : `门失效: ${detail}`,
+  });
+  try {
+    const black = join(dir, 'black.png');
+    writeFileSync(black, solidPng(320, 200, [0, 0, 0]));
+    let r = runNode([join(TOOLS, 'frame-gate.mjs'), black], 60000);
+    add('frame-gate-black', r.code !== 0, tail(r.out));
+    r = runNode([join(TOOLS, 'pixel-assert.mjs'), black], 60000);
+    add('pixel-assert-black', r.code !== 0, tail(r.out));
+    const badJs = join(dir, 'bad.js');
+    writeFileSync(badJs, 'let n=0; // 计数 n++;\nconsole.log(n);\n');
+    r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'lint', badJs], 60000);
+    add('lint-comment-swallow', r.code !== 0, tail(r.out));
+    const authorScores = join(dir, 'scores.json');
+    writeFileSync(authorScores, JSON.stringify({
+      scorer: { role: 'author', blind: false },
+      candidates: [
+        { id: 'A', scores: { hook: 4, composition: 4, light: 4, material: 4, motion: 4 } },
+        { id: 'B', scores: { hook: 3, composition: 3, light: 3, material: 3, motion: 3 } },
+        { id: 'C', scores: { hook: 3, composition: 3, light: 3, material: 3, motion: 3 } },
+      ],
+    }));
+    r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'candidates', authorScores], 60000);
+    add('candidates-author-scorer', r.code !== 0 && /PARTIAL/.test(r.out), tail(r.out));
+    const badDeclare = parseDeclare('# declare\n随便写写, 没有靶没有预算。', false);
+    add('declare-missing-required', !badDeclare.ok, JSON.stringify(badDeclare.missing));
+    const dirDeclare = parseDeclare(JSON.stringify({
+      heroColor: 'c0392b', heroWidth: [0.3, 0.6], budgetTier: 'desktop',
+      targets: { meanLstar: [0.48, 0.62], neutral: [0.15, 0.4], hiSat: [0.03, 0.15] },
+      ambient: [0.2, 0.4], conceptId: 'B',
+      subjectBudget: [50, 20, 15, 10, 5], assetRoute: 'procedural' }), true);
+    add('declare-direction-fields-ok',
+      dirDeclare.ok && !dirDeclare.warnings.some(w => w.includes('方向三字段')),
+      JSON.stringify(dirDeclare.warnings));
+    const badRoute = parseDeclare(JSON.stringify({
+      heroColor: 'c0392b', budgetTier: 'desktop',
+      targets: { meanLstar: [0.48, 0.62], neutral: [0.15, 0.4], hiSat: [0.03, 0.15] },
+      conceptId: 'A', subjectBudget: [50, 20, 15, 10, 5],
+      assetRoute: 'mixed' }), true);
+    add('declare-asset-route-enum', !badRoute.ok
+      && badRoute.missing.some(m => m.startsWith('assetRoute-enum')),
+      JSON.stringify(badRoute.missing));
+    const legacyDeclare = parseDeclare(JSON.stringify({
+      heroColor: 'c0392b', budgetTier: 'desktop',
+      targets: { meanLstar: [0.48, 0.62], neutral: [0.15, 0.4], hiSat: [0.03, 0.15] } }), true);
+    add('declare-direction-fields-legacy-warn',
+      legacyDeclare.ok
+        && legacyDeclare.warnings.some(w => w.includes('方向三字段')),
+      JSON.stringify(legacyDeclare.warnings));
+    const selfStats = checkStats({ tier: 'desktop', tris: 1, drawCalls: 1 });
+    add('stats-self-reported', selfStats.kind === 'self-reported', selfStats.kind);
+    const fakeStats = checkStats({ tier: 'desktop', tris: -1,
+      drawCalls: -3, provenance: 'not measured' });
+    add('stats-fake-measured-negative',
+      !fakeStats.ok && fakeStats.kind === 'invalid', JSON.stringify(fakeStats));
+    const noEv = checkStats({ tier: 'desktop', tris: 1, drawCalls: 1,
+      provenance: 'renderer.info' });
+    add('stats-measured-no-evidence',
+      noEv.kind === 'measured-declared-no-evidence', noEv.kind);
+    const missDim = join(dir, 'scores-missdim.json');
+    const dims4 = { hook: 5, composition: 5, light: 5, material: 5 };
+    writeFileSync(missDim, JSON.stringify({
+      scorer: [{ role: 'reviewer', blind: true },
+               { role: 'reviewer', blind: true }],
+      candidates: ['A', 'B', 'C'].map(id => ({ id, scores: dims4 })) }));
+    r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'candidates', missDim], 60000);
+    add('candidates-missing-dim-anon-reviewers',
+      r.code !== 0 && /PARTIAL/.test(r.out), tail(r.out));
+    const negPerf = join(dir, 'perf-neg.json');
+    writeFileSync(negPerf, JSON.stringify(
+      { tier: 'desktop', tris: -1, drawCalls: -3 }));
+    r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'perf', negPerf], 60000);
+    add('perf-negative-invalid', r.code !== 0 && /INVALID/.test(r.out), tail(r.out));
+    const sparse = runDensity({
+      parts: [{ name: 'hero', tier: 'hero', parts: 3, smallParts: 1,
+        budgetParts: 40, budgetSmall: 20 }],
+      edgeShare: 0.01, gradientRatio: 2, tris: 100, trisCap: 1000,
+      seamRatio: 0.001 });
+    add('density-sparse-fail', sparse.verdict === 'FAIL' && sparse.code !== 0,
+      JSON.stringify(sparse));
+    const noMetrics = runDensity({});
+    add('density-missing-metrics-partial',
+      noMetrics.verdict === 'PARTIAL' && noMetrics.code !== 0
+        && densityStatus(noMetrics.verdict) === 'UNVERIFIED',
+      JSON.stringify(noMetrics));
+    const badMetrics = runDensity({ edgeShare: 'high', tris: -5, trisCap: 0 });
+    add('density-invalid-metrics-fail',
+      badMetrics.verdict === 'FAIL' && badMetrics.code !== 0,
+      JSON.stringify(badMetrics));
+    const emptyManual = validateManual({});
+    add('manual-attestation-incomplete',
+      !emptyManual.ok && emptyManual.missing.length >= 3,
+      JSON.stringify(emptyManual));
+    r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'lint', '--self-test'], 120000);
+    add('lint-self-test', r.code === 0, tail(r.out));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return items;
+}
+
+/* ---------- 子命令 ---------- */
+const cmd = argv[0];
+if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
+    || cmd === 'density' || cmd === 'self-test') {
+  let result, code = 0;
+  if (cmd === 'declare') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) { console.error('usage: verify.mjs declare <file>'); process.exit(2); }
+    result = parseDeclare(readFileSync(p, 'utf8'), p.endsWith('.json'));
+    result.file = p;
+    code = result.ok ? 0 : 1;
+  } else if (cmd === 'stats') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) { console.error('usage: verify.mjs stats <file>'); process.exit(2); }
+    let j;
+    try { j = JSON.parse(readFileSync(p, 'utf8')); }
+    catch (e) { console.error(`stats JSON 不可解析: ${e.message}`); process.exit(2); }
+    result = checkStats(j);
+    result.file = p;
+    const perf = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'perf', p], 60000);
+    result.perfExit = perf.code;
+    result.perfTail = tail(perf.out);
+    code = !result.ok || perf.code !== 0 ? 1 : 0;
+  } else if (cmd === 'density') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) { console.error('usage: verify.mjs density <metrics.json>'); process.exit(2); }
+    let j;
+    try { j = JSON.parse(readFileSync(p, 'utf8')); }
+    catch (e) { console.error(`density JSON 不可解析: ${e.message}`); process.exit(2); }
+    const parsed = parseDensityFile(j);
+    if (parsed.kind === 'single') {
+      result = { ...runDensity(parsed.metrics), file: p };
+      code = result.verdict === 'PASS' || result.verdict === 'WARN' ? 0 : 1;
+    } else if (parsed.kind === 'map') {
+      const per = Object.entries(parsed.cases)
+        .map(([id, m]) => ({ id, ...runDensity(m) }));
+      result = { file: p, cases: per,
+        verdict: per.some(x => x.verdict === 'FAIL') ? 'FAIL'
+          : per.some(x => x.verdict === 'PARTIAL') ? 'PARTIAL'
+          : per.some(x => x.verdict === 'WARN') ? 'WARN' : 'PASS' };
+      code = result.verdict === 'PASS' || result.verdict === 'WARN' ? 0 : 1;
+    } else {
+      result = { file: p, verdict: 'INVALID',
+        note: '既非单场景 metrics (parts/edgeShare/...) 也非逐题映射 {cases:{id:metrics}}' };
+      code = 1;
+    }
+  } else if (cmd === 'binding') {
+    const [entry, shot] = [argv[1], argv[2]];
+    if (!entry || !existsSync(entry)) {
+      console.error('usage: verify.mjs binding <entry.html> <shot.png> [--query q]');
+      process.exit(2);
+    }
+    result = binding(resolve(entry), shot ? resolve(shot) : null,
+      { query: opt('--query', ''), viewport: opt('--viewport', '960x600') });
+    code = result.shotSha256 ? 0 : 1;
+  } else {
+    const items = negativeControls();
+    result = { items, pass: items.filter(i => i.status === 'PASS').length, total: items.length };
+    code = result.pass === result.total ? 0 : 1;
+  }
+  if (has('--json')) console.log(JSON.stringify(result, null, 1));
+  else console.log(JSON.stringify(result, null, 1));
+  process.exit(code);
+}
+
+/* ---------- 通路主跑 ---------- */
+const level = opt('--level', 'smoke');
+if (!['smoke', 'standard', 'full'].includes(level)) {
+  console.error('usage: verify.mjs --level smoke|standard|full [--set ...] (见文件头)');
+  process.exit(2);
+}
+const setName = opt('--set', level === 'full' ? 'all' : 'smoke');
+if (!['smoke', 'versus', 'heldout', 'mechanism', 'finished', 'system',
+      'history', 'all'].includes(setName)) {
+  console.error(`usage: --set 无效: ${setName}`); process.exit(2);
+}
+const limitRaw = opt('--limit');
+const limit = limitRaw === null ? null : Number(limitRaw);
+if (limit !== null && (!Number.isInteger(limit) || limit <= 0)) {
+  console.error(`usage: --limit 须正整数, got ${limitRaw}`); process.exit(2);
+}
+const jobsRaw = opt('--jobs');
+if (jobsRaw !== null && (!Number.isInteger(Number(jobsRaw)) || Number(jobsRaw) <= 0)) {
+  console.error(`usage: --jobs 须正整数, got ${jobsRaw}`); process.exit(2);
+}
+const skip = new Set((opt('--skip', '') || '').split(',').filter(Boolean));
+const skipReason = opt('--skip-reason', '');
+for (const l of skip)
+  if (!['L0', 'L1', 'L2', 'L3'].includes(l)) {
+    console.error(`usage: --skip 层无效: ${l} (L0|L1|L2|L3)`); process.exit(2);
+  }
+if (skip.size && !skipReason) {
+  console.error('--skip 必须带 --skip-reason 声明, 跳层不声明不许跑');
+  process.exit(2);
+}
+function findCaseLib() {
+  const explicit = opt('--case-lib') || process.env.WORLDFORGE_CASE_LIB;
+  if (explicit) return existsSync(join(explicit, 'registry.json')) ? resolve(explicit) : null;
+  const guess = join(homedir(), 'workspace/research/astra-theory-kb/case-library');
+  return existsSync(join(guess, 'registry.json')) ? guess : null;
+}
+const caseLib = findCaseLib();
+const items = [];
+const push = (layer, name, status, detail, extra = {}) =>
+  items.push({ layer, name, status, detail, ...extra });
+const t0 = now();
+
+/* L0 静态 */
+if (!skip.has('L0')) {
+  let r = runNode([join(TOOLS, 'drift-check.mjs'), '--strict'], 120000);
+  push('L0', 'drift-check --strict', r.code === 0 ? 'PASS' : 'FAIL',
+    tail(r.out), { ms: r.ms });
+  // import/语法冒烟: adapters + tools 全部 node --check
+  const jsFiles = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name === 'archive') continue;
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(js|mjs)$/.test(e.name)) jsFiles.push(p);
+    }
+  };
+  walk(join(ROOT, 'adapters')); walk(TOOLS);
+  const t = now();
+  const bad = jsFiles.filter(f => runNode(['--check', f], 30000).code !== 0);
+  push('L0', 'syntax-smoke adapters+tools', bad.length ? 'FAIL' : 'PASS',
+    `${jsFiles.length} 文件, 坏 ${bad.length}${bad.length ? ': ' + bad.join(',') : ''}`,
+    { ms: now() - t });
+  const testFiles = readdirSync(join(ROOT, 'tests'))
+    .filter(f => f.endsWith('.test.mjs')).sort();
+  const runTests = level === 'smoke'
+    ? testFiles.filter(f => ['gates.test.mjs', 'verify.test.mjs'].includes(f))
+    : testFiles;
+  for (const f of runTests) {
+    const rr = runNode([join(ROOT, 'tests', f)], 600000);
+    push('L0', `test:${f}`, rr.code === 0 ? 'PASS' : 'FAIL',
+      tail(rr.out, 2), { ms: rr.ms, evidence: join(ROOT, 'tests', f) });
+  }
+  if (level === 'smoke')
+    push('L0', 'tests:full-suite', 'SKIPPED',
+      `smoke 档只跑 gates+verify, 全量 ${testFiles.length} 份在 standard/full`);
+} else {
+  push('L0', 'L0', 'SKIPPED', `跳层声明: ${skipReason}`);
+}
+
+/* L1 机械门 */
+let registry = null;
+if (caseLib) {
+  try { registry = JSON.parse(readFileSync(join(caseLib, 'registry.json'), 'utf8')); }
+  catch { registry = null; }
+}
+let selExpected = 0, selMissingIds = [];
+function selectCases() {
+  if (!registry) return [];
+  if (opt('--case')) {
+    selExpected = 1;
+    const c = registry.cases.find(x => x.id === opt('--case'));
+    if (!c) selMissingIds = [opt('--case')];
+    return c ? [c] : [];
+  }
+  let sel;
+  if (setName === 'smoke') {
+    const ids = registry.sets?.smoke || [];
+    selExpected = ids.length;
+    sel = ids.map(id => registry.cases.find(c => c.id === id)).filter(Boolean);
+    selMissingIds = ids.filter(id => !registry.cases.some(c => c.id === id));
+  } else if (setName === 'all') {
+    sel = registry.cases.filter(c => c.status === 'rerunnable');
+    selExpected = sel.length;
+  } else {
+    sel = registry.cases.filter(c => c.set === setName && c.status === 'rerunnable');
+    selExpected = sel.length;
+  }
+  if (limit) { sel = sel.slice(0, limit); selExpected = sel.length; }
+  return sel;
+}
+const sel = selectCases();
+const selEmpty = !!registry && sel.length === 0;
+if (!skip.has('L1')) {
+  for (const it of negativeControls()) items.push(it);
+  let declareParsed = null;
+  // --density 显式传入必跑 (任何 level): 单场景 metrics 或逐题映射;
+  // 文件缺失/不可解析 BLOCKED, 形态无效 FAIL, 不静默忽略.
+  let explicitDensity = null;
+  const densityPath = opt('--density');
+  if (densityPath) {
+    if (!existsSync(densityPath)) {
+      push('L1', 'density-gate:explicit', 'BLOCKED',
+        `--density 文件不存在: ${densityPath}`);
+    } else {
+      let j = null;
+      try { j = JSON.parse(readFileSync(densityPath, 'utf8')); } catch { /* BLOCKED */ }
+      if (!j) push('L1', 'density-gate:explicit', 'BLOCKED',
+        '--density JSON 不可解析');
+      else {
+        explicitDensity = parseDensityFile(j);
+        if (explicitDensity.kind === 'invalid') {
+          push('L1', 'density-gate:explicit', 'FAIL',
+            '--density 形态无效: 须单场景 metrics (parts/edgeShare/gradientRatio/tris/trisCap/seamRatio) 或逐题映射 {cases:{<caseId>:metrics}}');
+          explicitDensity = null;
+        }
+      }
+    }
+  }
+  const declarePath = opt('--declare');
+  if (declarePath) {
+    if (!existsSync(declarePath)) {
+      push('L1', 'declare', 'BLOCKED', `declare 文件不存在: ${declarePath}`);
+    } else {
+      const d = parseDeclare(readFileSync(declarePath, 'utf8'),
+        declarePath.endsWith('.json'));
+      declareParsed = d;
+      push('L1', 'declare-parse', d.ok ? (d.warnings.length ? 'WARN' : 'PASS') : 'FAIL',
+        `hero=${d.heroColor || d.noHero} budget=${d.budgetTier || d.budgetTris} ` +
+        `targets=${Object.keys(d.targets).join(',')} missing=${d.missing.join(',') || '无'} ` +
+        `warnings=${d.warnings.join('; ') || '无'}`,
+        { evidence: resolve(declarePath), value: d });
+    }
+  }
+  const statsPath = opt('--stats');
+  if (statsPath) {
+    if (!existsSync(statsPath)) {
+      push('L1', 'stats', 'BLOCKED', `stats 文件不存在: ${statsPath}`);
+    } else {
+      let j = null;
+      try { j = JSON.parse(readFileSync(statsPath, 'utf8')); } catch { /* 下方 BLOCKED */ }
+      if (!j) push('L1', 'stats', 'BLOCKED', 'stats JSON 不可解析');
+      else {
+        const s = checkStats(j);
+        const perf = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'perf', statsPath], 60000);
+        push('L1', 'stats-provenance',
+          !s.ok ? 'FAIL' : s.kind === 'measured' ? 'PASS' : 'UNVERIFIED',
+          `${s.kind}; ${s.note}`, { evidence: resolve(statsPath), value: s });
+        push('L1', 'perf-budget', perf.code === 0 ? 'PASS' : 'FAIL',
+          tail(perf.out), { ms: perf.ms });
+        if (declareParsed) {
+          const cross = checkDeclareBudget(declareParsed, j);
+          push('L1', 'declare-budget-cross',
+            cross.judged.length ? (cross.ok ? 'PASS' : 'FAIL') : 'UNVERIFIED',
+            cross.fails.join('; ') || cross.note,
+            { evidence: resolve(statsPath), value: cross });
+        }
+      }
+    }
+  }
+  // 段7 lint 进通路: --lint 显式文件必跑 (perf 已随 --stats 进通路)
+  const lintFiles = multiOpt('--lint');
+  if (lintFiles.length) {
+    const missingLint = lintFiles.filter(f => !existsSync(f));
+    if (missingLint.length) {
+      push('L1', 'lint:explicit', 'BLOCKED',
+        `lint 文件不存在: ${missingLint.join(',')}`);
+    } else {
+      const r = runNode([join(TOOLS, 'first-draft-gate.mjs'),
+        'lint', ...lintFiles], 120000);
+      push('L1', 'lint:explicit', r.code === 0 ? 'PASS' : 'FAIL',
+        `${lintFiles.length} 文件; ${tail(r.out)}`, { ms: r.ms });
+    }
+  }
+  // 段8 新场景帧门束: --shot 必跑 frame/pixel (+declare 在场跑 form
+  // hero 实测; target 固定带只作 advisory WARN, 靶以 declare 为准);
+  // pixel 实测 edgeShare 喂 density, 无 --density 时 density 只测
+  // edgeShare 一项记 PARTIAL, 不假装密度全过.
+  const shotPath = opt('--shot');
+  const entryPath = opt('--entry');
+  let shotEdge = null;
+  if (shotPath) {
+    if (!existsSync(shotPath)) {
+      push('L1', 'shot-gates', 'BLOCKED', `--shot 文件不存在: ${shotPath}`);
+    } else {
+      const fr = runNode([join(TOOLS, 'frame-gate.mjs'), shotPath], 60000);
+      push('L1', 'frame-gate:shot',
+        fr.code === 0 ? 'PASS' : /WAIVED/.test(fr.out) ? 'WARN' : 'FAIL',
+        tail(fr.out), { ms: fr.ms, evidence: resolve(shotPath) });
+      const pxArgs = [join(TOOLS, 'pixel-assert.mjs'), shotPath, '--json'];
+      if (has('--night')) pxArgs.push('--night');
+      if (has('--mono')) pxArgs.push('--mono');
+      const px = runNode(pxArgs, 60000);
+      let pxJson = null;
+      try { pxJson = JSON.parse(px.out); } catch { /* 兜底 exit */ }
+      shotEdge = pxJson?.[0]?.metrics?.edgeShare ?? null;
+      push('L1', 'pixel-assert:shot', px.code === 0 ? 'PASS' : 'FAIL',
+        pxJson?.[0]
+          ? `edgeShare=${shotEdge} subject=${pxJson[0].metrics.subjectShare} ` +
+            `dark=${pxJson[0].metrics.darkShare} fails=${(pxJson[0].fails || []).join('; ') || '无'}`
+          : tail(px.out),
+        { ms: px.ms, evidence: resolve(shotPath) });
+      if (declareParsed && (declareParsed.heroColor || declareParsed.noHero)) {
+        const formArgs = [join(TOOLS, 'first-draft-gate.mjs'), 'form', shotPath];
+        if (declareParsed.heroColor)
+          formArgs.push('--hero-color', declareParsed.heroColor);
+        else formArgs.push('--no-hero', String(declareParsed.noHero));
+        if (declareParsed.heroWidth)
+          formArgs.push('--hero-width', declareParsed.heroWidth.join('-'));
+        if (declareParsed.heroShare)
+          formArgs.push('--hero-share', declareParsed.heroShare.join('-'));
+        if (declareParsed.foregroundOk)
+          formArgs.push('--foreground-ok', String(declareParsed.foregroundOk));
+        const fm = runNode(formArgs, 60000);
+        push('L1', 'form-gate:shot', fm.code === 0 ? 'PASS' : 'FAIL',
+          tail(fm.out, 6), { ms: fm.ms });
+      } else if (declareParsed) {
+        push('L1', 'form-gate:shot', 'UNVERIFIED',
+          'declare 无 heroColor/noHero: form 形体门未跑 (PARTIAL)');
+      }
+      const tg = runNode([join(TOOLS, 'first-draft-gate.mjs'),
+        'target', shotPath, '--advisory'], 60000);
+      push('L1', 'target-advisory:shot',
+        /target .* PASS/.test(tg.out) ? 'PASS' : 'WARN',
+        `固定带 advisory (declare 靶为准, MISS 不 FAIL): ${tail(tg.out, 3)}`,
+        { ms: tg.ms });
+    }
+  }
+  // 图码绑定: 显式场景模式 (给了 --shot 或 --entry) 必须成对绑定
+  if (shotPath || entryPath) {
+    if (shotPath && entryPath && existsSync(shotPath) && existsSync(entryPath)) {
+      const b = binding(resolve(entryPath), resolve(shotPath),
+        { query: opt('--query', ''), viewport: opt('--viewport', '960x600') });
+      push('L1', 'binding:shot', 'PASS',
+        `fingerprint=${b.fingerprint} entry=${b.entrySha256} shot=${b.shotSha256}`,
+        { value: b });
+    } else {
+      push('L1', 'binding:shot', 'UNVERIFIED',
+        `图码未绑定: --entry ${entryPath || '未给'} / --shot ${shotPath || '未给'} 须成对且存在 (PARTIAL)`);
+    }
+  }
+  // check/bypass 对照: --bypass 与 --shot 必须真有差异 (假机制抓手)
+  const bypassPath = opt('--bypass');
+  if (bypassPath) {
+    if (!shotPath || !existsSync(shotPath) || !existsSync(bypassPath)) {
+      push('L1', 'bypass-diff', 'BLOCKED',
+        '--bypass 须与存在的 --shot 成对');
+    } else {
+      const df = runNode([join(TOOLS, 'first-draft-gate.mjs'),
+        'diff', shotPath, bypassPath, '--expect-change'], 60000);
+      push('L1', 'bypass-diff', df.code === 0 ? 'PASS' : 'FAIL',
+        tail(df.out), { ms: df.ms });
+    }
+  }
+  // --density 单场景必跑; 与 --shot 并存时 edgeShare 以实测覆盖声明
+  if (explicitDensity?.kind === 'single') {
+    const { metrics, note } = mergeMeasuredEdge(
+      explicitDensity.metrics, shotEdge);
+    const d = runDensity(metrics);
+    push('L1', 'density-gate:explicit', densityStatus(d.verdict),
+      `${d.verdict} fails=${d.fails} warns=${d.warns} skips=${d.skips}` +
+      `${d.verdict === 'PARTIAL' ? ' (缺指标 PARTIAL, 不计 PASS)' : ''}` +
+      `${note ? '; ' + note : ''}${d.tail ? '; ' + d.tail : ''}`,
+      { ms: d.ms, evidence: resolve(densityPath), value: d });
+  } else if (shotPath && existsSync(shotPath)
+      && explicitDensity?.kind !== 'map') {
+    const d = runDensity(shotEdge === null ? {} : { edgeShare: shotEdge });
+    push('L1', 'density-gate:shot', densityStatus(d.verdict),
+      `${d.verdict} 仅 pixel 实测 edgeShare=${shotEdge}, parts/预算等声明指标缺失` +
+      ` (缺指标 PARTIAL, 须 --density 补齐才可 PASS); ${d.tail}`,
+      { ms: d.ms, value: d });
+  }
+  // 人工项占位: 亲眼看图/灰模剪影/构图/主体可读不能机械化.
+  // standard/full 无 --manual 声明记 UNVERIFIED (终判 PARTIAL),
+  // 不默认 PASS; smoke 合同不含人工项, SKIPPED 不降级.
+  const manualPath = opt('--manual');
+  if (manualPath) {
+    if (!existsSync(manualPath)) {
+      push('L1', 'manual:visual-review', 'BLOCKED',
+        `--manual 文件不存在: ${manualPath}`);
+    } else {
+      let j = null;
+      try { j = JSON.parse(readFileSync(manualPath, 'utf8')); } catch { /* BLOCKED */ }
+      if (!j) push('L1', 'manual:visual-review', 'BLOCKED',
+        '--manual JSON 不可解析');
+      else {
+        const v = validateManual(j);
+        push('L1', 'manual:visual-review',
+          v.failed.length ? 'FAIL' : v.missing.length ? 'UNVERIFIED' : 'PASS',
+          v.failed.length ? `人工判 FAIL: ${v.failed.join(',')}`
+            : v.missing.length
+              ? `人工声明不完整 PARTIAL, 缺: ${v.missing.join(',')}`
+              : `人工声明完整 (reviewer=${j.reviewer}, frames=${j.frames.length}, ` +
+                `${MANUAL_CHECKS.join('/')} 全 pass; 机械只验完整性, 判断本身人工)`,
+          { evidence: resolve(manualPath), value: v });
+      }
+    }
+  } else if (level === 'smoke') {
+    push('L1', 'manual:visual-review', 'SKIPPED',
+      'smoke 档合同不含人工看图项, 不降级; standard/full 须 --manual 声明或记 UNVERIFIED');
+  } else {
+    push('L1', 'manual:visual-review', 'UNVERIFIED',
+      '人工项未声明 PARTIAL: 亲眼看帧/灰模剪影/构图审查/主体可读须 --manual review.json ' +
+      '{reviewer,frames:[path|{path,sha256}],checks:{eyeball,silhouette,composition,legibility:pass|fail}}; 机械 PASS 不代替看图');
+  }
+  // standard/full: 对选定集基线图跑 frame/pixel/density 机械门 (不截图)
+  if (level !== 'smoke' && registry && selEmpty) {
+    push('L1', `baseline-gates:${setName}`, 'FAIL',
+      `空选集: 预期 ${selExpected} 题, 实际 0 题` +
+      (selMissingIds.length ? `, 缺失 id: ${selMissingIds.join(',')}` : '') +
+      ' (空集不许 PASS)');
+  } else if (level !== 'smoke' && registry && sel.length) {
+    const kb = resolve(caseLib, '..');
+    let checked = 0, failed = 0;
+    const fails = [], declareWarns = [];
+    const noBaseline = [], missingBaselineFile = [];
+    // density 分母: 预期=选定集全集; 全指标实查/部分指标/无声明
+    // 指标 (仅 edgeShare 实测)/无基线不可测 分开报, 缺失不缩分母.
+    const dens = { full: 0, partial: 0, noDeclared: 0, unmeasurable: 0,
+      failIds: [], warnIds: [], sources: {}, edgeNotes: [] };
+    for (const c of sel) {
+      // 声明指标来源优先级: --density 映射 > registry
+      // densityMetrics/density > 案例目录 density.json. registry
+      // 现无此字段时如实记缺失, 不编造 parts/预算.
+      let declared = null, source = null;
+      if (explicitDensity?.kind === 'map' && explicitDensity.cases[c.id]) {
+        declared = explicitDensity.cases[c.id]; source = '--density-map';
+      } else if (isDensityMetrics(c.densityMetrics || c.density
+          || c.rerun?.densityMetrics)) {
+        declared = c.densityMetrics || c.density || c.rerun.densityMetrics;
+        source = 'registry';
+      } else {
+        const caseDir = c.entry ? dirname(join(kb, c.entry))
+          : join(kb, 'validation', c.id);
+        const densFile = join(caseDir, 'density.json');
+        if (existsSync(densFile)) {
+          try {
+            const j = JSON.parse(readFileSync(densFile, 'utf8'));
+            if (isDensityMetrics(j)) { declared = j; source = 'case-density.json'; }
+          } catch { /* 不可解析按无声明指标记, 不冒充 */ }
+        }
+      }
+      if (!c.baselineShot || !existsSync(join(kb, c.baselineShot))) {
+        if (!c.baselineShot) noBaseline.push(c.id);
+        else missingBaselineFile.push(c.id);
+        // 无基线图: edgeShare 不可实测; 有声明指标仍跑 density
+        // (edgeShare 用声明值), 无声明记不可测进分母.
+        if (declared) {
+          const d = runDensity(declared);
+          dens.sources[source] = (dens.sources[source] || 0) + 1;
+          if (d.verdict === 'FAIL') dens.failIds.push(c.id);
+          else if (d.verdict === 'PARTIAL') dens.partial++;
+          else { dens.full++; if (d.verdict === 'WARN') dens.warnIds.push(c.id); }
+        } else dens.unmeasurable++;
+        continue;
+      }
+      const shot = join(kb, c.baselineShot);
+      checked++;
+      const gate = c.rerun?.gate || {};
+      const fr = runNode([join(TOOLS, 'frame-gate.mjs'), shot, ...(gate.frame || [])], 60000);
+      const px = runNode([join(TOOLS, 'pixel-assert.mjs'), shot,
+        ...(gate.pixel || ['--night']), '--json'], 60000);
+      if (fr.code !== 0 && !/WAIVED/.test(fr.out)) { failed++; fails.push(`${c.id}:frame`); }
+      if (px.code !== 0) { failed++; fails.push(`${c.id}:pixel`); }
+      let measuredEdge = null;
+      try { measuredEdge = JSON.parse(px.out)?.[0]?.metrics?.edgeShare ?? null; }
+      catch { /* pixel 输出不可解析: edgeShare 不可测, density 缺项 */ }
+      const { metrics, note } = mergeMeasuredEdge(declared, measuredEdge);
+      if (note) dens.edgeNotes.push(`${c.id}:${note}`);
+      const d = runDensity(metrics);
+      if (source) dens.sources[source] = (dens.sources[source] || 0) + 1;
+      if (d.verdict === 'FAIL') dens.failIds.push(`${c.id}(${d.tail})`);
+      else if (!declared) dens.noDeclared++;
+      else if (d.verdict === 'PARTIAL') dens.partial++;
+      else { dens.full++; if (d.verdict === 'WARN') dens.warnIds.push(c.id); }
+      // declare 在场则解析 (案例目录 declare.md); 历史 declare 格式
+      // 先于机读规范, 不可解析记 WARN 不误杀, 新题显式 --declare
+      // 传入时不可解析才 FAIL (堵绕过在新入口, 不追溯历史).
+      const decl = join(kb, 'validation', c.id, 'declare.md');
+      if (existsSync(decl)) {
+        const d = parseDeclare(readFileSync(decl, 'utf8'), false);
+        if (!d.ok) declareWarns.push(`${c.id}:declare-legacy(${d.missing.join(',')})`);
+      }
+    }
+    push('L1', `baseline-gates:${setName}`,
+      missingBaselineFile.length || failed ? 'FAIL'
+        : checked === 0 || noBaseline.length ? 'UNVERIFIED'
+        : declareWarns.length ? 'WARN' : 'PASS',
+      `预期 ${sel.length} 题, 基线图实查 ${checked} 题, 无基线登记 ${noBaseline.length}` +
+      `${noBaseline.length ? ' (' + noBaseline.slice(0, 8).join(',') + ')' : ''}` +
+      `, 基线文件缺失 ${missingBaselineFile.length}` +
+      `${missingBaselineFile.length ? ' (' + missingBaselineFile.slice(0, 8).join(',') + ')' : ''}` +
+      ` frame/pixel 门失败 ${failed}` +
+      `${fails.length ? ': ' + fails.slice(0, 12).join(', ') : ''}` +
+      `${declareWarns.length ? '; 历史 declare 不可机读 ' + declareWarns.length +
+        ' 题: ' + declareWarns.slice(0, 6).join(', ') : ''}`);
+    const densMissing = dens.partial + dens.noDeclared + dens.unmeasurable;
+    push('L1', `density-gates:${setName}`,
+      dens.failIds.length ? 'FAIL'
+        : densMissing ? 'UNVERIFIED'
+        : dens.warnIds.length ? 'WARN' : 'PASS',
+      `预期 ${sel.length} 题, 全指标实查 ${dens.full} 题, 部分指标 PARTIAL ${dens.partial} 题, ` +
+      `无声明指标仅 edgeShare 实测 PARTIAL ${dens.noDeclared} 题, 无基线不可测 ${dens.unmeasurable} 题, ` +
+      `density FAIL ${dens.failIds.length} 题` +
+      `${dens.failIds.length ? ': ' + dens.failIds.slice(0, 6).join(', ') : ''}` +
+      `${dens.warnIds.length ? '; WARN ' + dens.warnIds.slice(0, 6).join(', ') : ''}` +
+      `; 声明指标来源 ${JSON.stringify(dens.sources)} (registry 无 densityMetrics 字段时如实缺失, 不编造)` +
+      `${dens.edgeNotes.length ? '; ' + dens.edgeNotes.slice(0, 4).join('; ') : ''}`,
+      { value: dens });
+  }
+  // --density 映射中未被基线逐题覆盖的条目也必跑 (smoke 档/无
+  // registry/映射含未选定题), 不因选集而静默丢弃显式输入.
+  if (explicitDensity?.kind === 'map') {
+    const baselineRan = level !== 'smoke' && registry && sel.length;
+    const covered = baselineRan ? new Set(sel.map(c => c.id)) : new Set();
+    const extra = Object.entries(explicitDensity.cases)
+      .filter(([id]) => !covered.has(id));
+    if (extra.length) {
+      const per = extra.map(([id, m]) => ({ id, ...runDensity(m) }));
+      const worst = per.some(x => x.verdict === 'FAIL') ? 'FAIL'
+        : per.some(x => x.verdict === 'PARTIAL') ? 'PARTIAL'
+        : per.some(x => x.verdict === 'WARN') ? 'WARN' : 'PASS';
+      push('L1', 'density-gate:explicit-map', densityStatus(worst),
+        `${worst} 显式映射 ${extra.length} 题未被基线覆盖已逐题跑: ` +
+        per.map(x => `${x.id}=${x.verdict}`).join(', '),
+        { evidence: resolve(densityPath), value: per });
+    }
+  }
+} else {
+  push('L1', 'L1', 'SKIPPED', `跳层声明: ${skipReason}`);
+}
+
+/* L2 复跑对照 */
+let rerunReport = null;
+if (!skip.has('L2')) {
+  if (!caseLib || !registry) {
+    push('L2', 'case-library', 'BLOCKED',
+      '案例库未找到 (包外研究目录): 传 --case-lib 或设 WORLDFORGE_CASE_LIB');
+  } else if (has('--dry-run')) {
+    const kb = resolve(caseLib, '..');
+    const missing = sel.filter(c => !c.entry || !existsSync(join(kb, c.entry)));
+    push('L2', `rerun-dry-run:${setName}`,
+      selEmpty || missing.length || selMissingIds.length ? 'FAIL' : 'PASS',
+      `预期 ${selExpected} 题, 选定 ${sel.length} 题, 缺失 id ${selMissingIds.length}` +
+      `${selMissingIds.length ? ' (' + selMissingIds.join(',') + ')' : ''}` +
+      `, 入口缺失 ${missing.length}` +
+      (limit ? ` (limit=${limit} 截断, 非全集)` : ''));
+  } else if (selEmpty || selMissingIds.length) {
+    push('L2', `rerun:${setName}`, 'FAIL',
+      `空选集/缺失 id 不复跑: 预期 ${selExpected} 题, 实际 ${sel.length} 题` +
+      (selMissingIds.length ? `, 缺失 id: ${selMissingIds.join(',')}` : ''));
+  } else {
+    // Bind this run: unique runId passed to rerun, snapshot of
+    // pre-existing runs/ dirs, and afterwards only a NEW report
+    // whose result ids exactly equal the selected case set counts.
+    // A stale report can never impersonate this run; a failed
+    // subprocess outranks any report.
+    const runId = randomUUID();
+    const runsDir = join(caseLib, 'runs');
+    const before = new Set(existsSync(runsDir) ? readdirSync(runsDir) : []);
+    const args = [join(caseLib, 'rerun.mjs'), '--run-id', runId];
+    if (opt('--case')) args.push('--case', opt('--case'));
+    else args.push('--set', setName);
+    if (opt('--jobs')) args.push('--jobs', opt('--jobs'));
+    if (has('--no-cache')) args.push('--no-cache');
+    else args.push('--cache');
+    if (opt('--query')) args.push('--query', opt('--query'));
+    if (limit) args.push('--limit', String(limit));
+    const timeout = level === 'full' ? 4 * 3600e3 : 3600e3;
+    const startedAt = now();
+    const r = runNode(args, timeout);
+    let latest = null;
+    if (existsSync(runsDir)) {
+      const fresh = readdirSync(runsDir)
+        .filter(d => !before.has(d))
+        .map(d => join(runsDir, d))
+        .filter(d => { try { return statSync(d).isDirectory(); } catch { return false; } })
+        .filter(d => existsSync(join(d, 'report.json'))
+          && statSync(join(d, 'report.json')).mtimeMs >= startedAt - 2000)
+        .sort((a, b) => statSync(join(b, 'report.json')).mtimeMs
+          - statSync(join(a, 'report.json')).mtimeMs);
+      if (fresh.length) latest = join(fresh[0], 'report.json');
+    }
+    if (latest) {
+      try { rerunReport = JSON.parse(readFileSync(latest, 'utf8')); }
+      catch { rerunReport = null; }
+    }
+    const bindErrors = [];
+    if (!latest) bindErrors.push('本轮无新报告 (旧报告不复用)');
+    else if (!rerunReport || !Array.isArray(rerunReport.results))
+      bindErrors.push('本轮报告不可解析或缺 results[]');
+    else {
+      const want = sel.map(c => c.id).sort();
+      const got = rerunReport.results.map(x => x?.id).sort();
+      if (JSON.stringify(want) !== JSON.stringify(got))
+        bindErrors.push(`报告案例集不匹配: 预期 [${want.join(',')}] 实际 [${got.join(',')}]`);
+      if (rerunReport.total !== sel.length)
+        bindErrors.push(`报告 total=${rerunReport.total} != 选定 ${sel.length}`);
+      const passCount = rerunReport.results
+        .filter(x => x.status === 'PASS' || x.status === 'CACHED').length;
+      const declaredPass = (rerunReport.pass || 0) + (rerunReport.cached || 0);
+      if (declaredPass !== passCount)
+        bindErrors.push(`报告 pass+cached=${declaredPass} != results 实数 ${passCount}`);
+      if (rerunReport.runId !== undefined && rerunReport.runId !== runId)
+        bindErrors.push('报告 runId 与本轮不匹配');
+    }
+    if (r.timedOut) {
+      push('L2', `rerun:${setName}`, 'BLOCKED',
+        `复跑超时 (${timeout / 1000}s 上限) runId=${runId}, 已完成部分见 runs/`,
+        { ms: r.ms, value: { runId } });
+    } else if (r.code !== 0) {
+      push('L2', `rerun:${setName}`, 'FAIL',
+        `rerun 子进程失败 exit=${r.code} runId=${runId} (失败优先于任何报告): ${tail(r.out)}`,
+        { ms: r.ms, evidence: latest || undefined, value: { runId } });
+    } else if (bindErrors.length) {
+      push('L2', `rerun:${setName}`, 'FAIL',
+        `复跑报告绑定失败 runId=${runId}: ${bindErrors.join('; ')}`,
+        { ms: r.ms, evidence: latest || undefined, value: { runId, bindErrors } });
+    } else {
+      const results = rerunReport.results;
+      const blocked = results.filter(x => x.status === 'BLOCKED').length;
+      const check = results.filter(x => x.status === 'CHECK').length;
+      const cached = results.filter(x => x.status === 'CACHED').length;
+      const failedCases = results
+        .filter(x => !['PASS', 'CACHED', 'CHECK', 'BLOCKED'].includes(x.status)).length;
+      push('L2', `rerun:${setName}`,
+        failedCases ? 'FAIL' : blocked ? 'BLOCKED' : check ? 'WARN' : 'PASS',
+        `${rerunReport.pass + cached}/${rerunReport.total} PASS/CACHED (pass ${rerunReport.pass}, cached ${cached}), CHECK ${check}, ` +
+        `BLOCKED ${blocked}, CACHED ${cached}, 异常状态 ${failedCases}; ` +
+        `runId=${runId} 报告绑定本轮新目录+案例集; MAD 大须亲眼看图, 真实 GPU UNVERIFIED`,
+        { ms: r.ms, evidence: latest,
+          value: { runId, pass: rerunReport.pass, total: rerunReport.total } });
+    }
+    if (limit)
+      push('L2', 'limit-note', 'WARN',
+        `--limit=${limit} 截断选定集, 本轮非全集 ${setName}, 结论不代表整集`);
+  }
+} else {
+  push('L2', 'L2', 'SKIPPED', `跳层声明: ${skipReason}`);
+}
+
+/* L3 独立评审 */
+if (!skip.has('L3')) {
+  const scoresPath = opt('--scores');
+  if (scoresPath) {
+    if (!existsSync(scoresPath)) {
+      push('L3', 'candidates', 'BLOCKED', `scores 文件不存在: ${scoresPath}`);
+    } else {
+      const r = runNode([join(TOOLS, 'first-draft-gate.mjs'),
+        'candidates', scoresPath], 60000);
+      push('L3', 'candidates-scorer-gate',
+        r.code === 0 ? 'PASS' : /PARTIAL/.test(r.out) ? 'UNVERIFIED' : 'FAIL',
+        tail(r.out), { ms: r.ms, evidence: resolve(scoresPath) });
+      // 候选帧登记机械核: candidates[].frame|shot|image 登记时查
+      // 存在+哈希互异 (变体同图冒充真不同可抓); 未登记记 WARN
+      // 明示变体真不同未机械核, 不默认成立.
+      let scoresJson = null;
+      try { scoresJson = JSON.parse(readFileSync(scoresPath, 'utf8')); }
+      catch { /* gate 已报 */ }
+      const candList = Array.isArray(scoresJson)
+        ? scoresJson : scoresJson?.candidates;
+      if (Array.isArray(candList) && candList.length) {
+        const frameOf = c => c?.frame || c?.shot || c?.image || null;
+        const withFrame = candList.filter(c => frameOf(c));
+        if (!withFrame.length) {
+          push('L3', 'candidates-frames', 'WARN',
+            '候选帧未登记 (candidates[].frame): 变体真不同/图码绑定未机械核, 仅评分完整性已核');
+        } else {
+          const base = dirname(resolve(scoresPath));
+          const hashes = [], problems = [];
+          for (const c of candList) {
+            const f = frameOf(c);
+            if (!f) { problems.push(`${c?.id ?? '?'}:无帧登记`); continue; }
+            const p = existsSync(f) ? f : join(base, f);
+            if (!existsSync(p)) { problems.push(`${c?.id ?? '?'}:帧不存在 ${f}`); continue; }
+            hashes.push(sha(readFileSync(p)));
+          }
+          const dup = hashes.length - new Set(hashes).size;
+          if (dup) problems.push(`候选帧哈希重复 ${dup} 处 (同图冒充变体)`);
+          push('L3', 'candidates-frames',
+            problems.length ? 'FAIL' : 'PASS',
+            problems.length ? problems.join('; ')
+              : `${hashes.length} 候选帧存在且哈希互异`);
+        }
+      }
+    }
+  } else if (registry) {
+    // 历史独立定数配对: 同题 bare vs skill 逐题分 (registry score)
+    const byTopic = new Map();
+    for (const c of registry.cases) {
+      if (c.score == null || !['bare', 'skill'].includes(c.arm)) continue;
+      if (setName !== 'all' && setName !== 'smoke' && c.set !== setName) continue;
+      const key = `${c.top}/${c.title}`;
+      if (!byTopic.has(key)) byTopic.set(key, {});
+      byTopic.get(key)[c.arm] = c;
+    }
+    const pairs = [...byTopic.values()].filter(p => p.bare && p.skill);
+    if (pairs.length) {
+      const delta = pairs.reduce((a, p) => a + (p.skill.score - p.bare.score), 0) / pairs.length;
+      const wins = pairs.filter(p => p.skill.score > p.bare.score).length;
+      const disaster = pairs.filter(p => p.bare.score - p.skill.score >= 0.5).length;
+      const setScore = registry.setScores?.[setName] || null;
+      push('L3', 'historical-paired-scores',
+        delta > 0 && wins > pairs.length / 2 && disaster === 0 ? 'PASS' : 'WARN',
+        `历史独立定数配对 ${pairs.length} 题: Δ=${delta.toFixed(2)} 胜场 ${wins}/${pairs.length} ` +
+        `灾难退步 ${disaster}` +
+        (setScore?.astra ? `; 集级达标比见 setScores.${setName}` : '') +
+        '; 历史分非本轮新鲜评审, 新鲜结论须 --scores 独立盲评',
+        { value: { pairs: pairs.length, delta: +delta.toFixed(3), wins, disaster } });
+    } else {
+      push('L3', 'independent-review', 'UNVERIFIED',
+        '无 --scores 且 registry 无该集 bare/skill 配对定数: 独立评审未跑');
+    }
+  } else {
+    push('L3', 'independent-review', 'UNVERIFIED',
+      '无 --scores 且案例库不可用: 独立评审未跑');
+  }
+} else {
+  push('L3', 'L3', 'SKIPPED',
+    level === 'smoke' && !skipReason
+      ? 'smoke 档合同不含 L3' : `跳层声明: ${skipReason}`);
+}
+if (level === 'smoke' && !opt('--scores') && !skip.has('L3')) {
+  // smoke 合同: L3 历史配对仅供参考, 不因 UNVERIFIED 降级;
+  // 但如实标注口径.
+  for (const it of items)
+    if (it.layer === 'L3' && it.status === 'UNVERIFIED') {
+      it.status = 'SKIPPED';
+      it.detail += ' (smoke 档合同不含 L3, 不降级)';
+    }
+}
+
+/* L4 终判 */
+const counts = {};
+for (const it of items) counts[it.status] = (counts[it.status] || 0) + 1;
+const partialSkip = [...skip].some(l => !(level === 'smoke' && l === 'L3'));
+let verdict, exitCode;
+if (counts.FAIL) { verdict = 'FAIL'; exitCode = 1; }
+else if (counts.BLOCKED) { verdict = 'BLOCKED'; exitCode = 2; }
+else if (counts.UNVERIFIED || partialSkip) { verdict = 'PARTIAL'; exitCode = 1; }
+else if (counts.WARN) { verdict = 'PASS_WITH_WARN'; exitCode = 0; }
+else { verdict = 'PASS'; exitCode = 0; }
+const floorDims = [];
+if (registry) {
+  for (const c of sel)
+    if (c.dims) for (const [k, v] of Object.entries(c.dims))
+      if (typeof v === 'number' && v < 3.0) floorDims.push(`${c.id}:${k}=${v}`);
+}
+const report = {
+  schema: 'worldforge-verify/v1',
+  stamp: new Date().toISOString(),
+  level, set: setName, case: opt('--case'), limit,
+  caseLib, verdict, exitCode,
+  totalMs: now() - t0, counts, items,
+  floorDimBelow3: floorDims.slice(0, 20),
+  unverified: items.filter(i => ['UNVERIFIED', 'BLOCKED', 'SKIPPED'].includes(i.status))
+    .map(i => `${i.layer} ${i.name}: ${i.detail}`),
+  note: '机械 PASS 不代替看图; 自评不代替独立评审; 真实 GPU UNVERIFIED (SwiftShader); 历史定数不被复跑覆盖',
+};
+const stamp = report.stamp.replace(/[:.]/g, '-').slice(0, 19);
+const outDir = opt('--out')
+  ? resolve(opt('--out'))
+  : caseLib ? join(caseLib, 'runs', `verify-${stamp}`)
+    : join(process.cwd(), `verify-${stamp}`);
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
+const md = [
+  `# 验证通路报告 ${stamp} level=${level} set=${setName}`,
+  '',
+  `终判 **${verdict}** (exit ${exitCode}), 耗时 ${(report.totalMs / 1000).toFixed(1)}s, ` +
+  `计数 ${JSON.stringify(counts)}。${report.note}`,
+  '',
+  '| 层 | 项 | 状态 | 耗时s | 详情 |',
+  '|---|---|---|---:|---|',
+  ...items.map(i => `| ${i.layer} | ${i.name} | ${i.status} | ` +
+    `${i.ms ? (i.ms / 1000).toFixed(1) : '-'} | ${String(i.detail).replace(/\|/g, '/')} |`),
+  '',
+  floorDims.length
+    ? `地板维 (<3.0): ${floorDims.slice(0, 20).join(', ')}`
+    : '地板维: 选定集无 dims 记录或无 <3.0 (无记录不等于达标)',
+  '',
+  '## 未验证/跳过清单',
+  ...(report.unverified.length ? report.unverified.map(u => `- ${u}`) : ['- 无']),
+].join('\n');
+writeFileSync(join(outDir, 'report.md'), md);
+if (has('--json')) console.log(JSON.stringify(report, null, 1));
+else {
+  console.log(md);
+  console.log('报告:', join(outDir, 'report.md'));
+}
+process.exit(exitCode);

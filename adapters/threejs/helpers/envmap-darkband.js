@@ -1,0 +1,5 @@
+// envmap-darkband @bound（P1 降格:棚拍窗条专用档,主推 systems/lighting makeEnvIBL）来源:cand/material-hero 独立评审:材质4.0关键件
+export function envTexture(THREE){const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');const gr=g.createLinearGradient(0,0,0,512);gr.addColorStop(0,'#7fa8d8');gr.addColorStop(.42,'#cfd9e8');gr.addColorStop(.55,'#f7c98a');gr.addColorStop(.62,'#8a6a4e');gr.addColorStop(1,'#2c2620');g.fillStyle=gr;g.fillRect(0,0,1024,512);for(let i=0;i<9;i++){const x=i*118+20;const wg=g.createLinearGradient(x,120,x,330);wg.addColorStop(0,'rgba(255,255,255,.98)');wg.addColorStop(1,'rgba(255,190,120,.75)');g.fillStyle=wg;g.fillRect(x,120,34,215);}g.fillStyle='rgba(20,26,38,.85)';for(let i=0;i<5;i++)g.fillRect(i*210+70,90,46,300);g.fillStyle='#fff0d2';g.beginPath();g.arc(760,250,42,0,7);g.fill();const t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.SRGBColorSpace;return t;}
+
+// 命名规范别名（2026-12-17）：新代码用 makeX，旧名 envTexture 保留兼容。
+export { envTexture as makeEnvTexture };

@@ -1,0 +1,5 @@
+// gradient-sky @bound（P1 降格:极简档,主推 systems/skybox）来源:cand/material-hero+fix5/starry-night 独立评审:starry-night总3.60全批最高
+export function gradientSky(THREE,sunDir=[-.62,.2,-.8]){return new THREE.Mesh(new THREE.SphereGeometry(90,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uSun:{value:new THREE.Vector3(...sunDir).normalize()}},vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 vP;uniform vec3 uSun;void main(){vec3 d=normalize(vP);float h=d.y;vec3 top=vec3(.10,.20,.42),mid=vec3(.38,.48,.68),hor=vec3(.96,.58,.30),low=vec3(.23,.20,.24);vec3 c=h>.25?mix(mid,top,smoothstep(.25,.75,h)):mix(hor,mid,smoothstep(-.02,.25,h));c=mix(low,c,smoothstep(-.35,-.02,h));float s=max(dot(d,uSun),0.);c+=vec3(1.,.55,.25)*pow(s,700.)*1.5+vec3(1.,.6,.3)*pow(s,10.)*.16;gl_FragColor=vec4(c,1.);}`}));}
+
+// 命名规范别名（2026-12-17）：新代码用 makeX，旧名 gradientSky 保留兼容。
+export { gradientSky as makeGradientSky };

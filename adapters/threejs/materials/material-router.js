@@ -1,0 +1,470 @@
+// materials/material-router @approx 物品-材质匹配系统:32类材质全库(自然10+建筑12+有机10)
+// 每类:PBR参数+程序化height/tint贴图+physical扩展+keywords路由。THREE注入,纯函数核可node单测。
+// tint约定:nature/built=绝对色sRGB[0,1](map时color设白);organic=线性乘子
+//   (albedo线性=color线性×tint)。合成一律在线性空间,写canvas前只编码一次sRGB
+//   (见baseColorPixelSrgb;THREE.Color分量是线性,直写sRGB canvas=双转换读红)。
+// 用法:matchMaterial('冰山')→'ice';makeMaterial(THREE,'ice',{seed,surfaceMeters:[w,h],color?})→MeshPhysicalMaterial
+//      color=线性染色乘子(非目标色,按目标色传会压暗);要目标色用 targetColor(sRGB 目标
+//      albedo 均值,反推乘子);配角压饱和用 desaturate 0..1;事前查 saturationAudit
+//      repeat 禁止凭感觉猜:给 surfaceMeters 按 TILE_METERS 反推(假换根因=repeat 与真实尺度脱钩);
+//      applyToScene(THREE,scene,'auto',{autoTile:true})按 mesh 名路由+bbox 尺寸自动 tile(保留emissive/transparent)
+import {NATURE} from './nature.js';
+import {BUILT} from './built.js';
+import {ORGANIC} from './organic.js';
+import {pbrSet} from '../systems/pbr-texture.js';
+
+export const CATALOG={};
+for(const [group,lib,mode] of [['nature',NATURE,'absolute'],['built',BUILT,'absolute'],['organic',ORGANIC,'multiply']])
+  for(const [name,e] of Object.entries(lib)) CATALOG[name]={...e,group,tintMode:mode};
+export const CATEGORIES=Object.keys(CATALOG);
+
+// tile 米制标定:一格贴图(1周期)覆盖的真实米数 [宽,高],来源=各 height 场内模数
+// (砖 4x8 块/周期≈1m、织物 40 根/周期、羽轴单根等)与 catalog 备注互校;起始预算,held-out 后回写。
+export const TILE_METERS={
+  sky:[120,60],grass:[2,2],ice:[6,6],snow:[4,4],water:[8,8],leaf:[0.5,0.5],
+  sand:[3,3],mud:[2.5,2.5],stone:[3,3],wood:[1.2,2.4],
+  wall:[2,2],brick:[1.2,1.2],tile:[1.5,1.5],concrete:[2.5,2.5],asphalt:[4,4],
+  marble:[2,2],metal:[0.6,0.6],rust:[1,1],glass:[1,1],plastic:[0.4,0.4],
+  rubber:[0.5,0.5],ceramic:[0.6,0.6],
+  fabric:[0.3,0.3],skin:[0.25,0.25],hair:[0.2,0.3],fur:[0.3,0.3],leather:[0.5,0.5],
+  paper:[0.3,0.4],feather:[0.15,0.3],bone:[0.3,0.3],shell:[0.2,0.2],wax:[0.3,0.3]};
+for(const [name,tm] of Object.entries(TILE_METERS)) if(CATALOG[name]) CATALOG[name].tileMeters=tm;
+
+// 表面米数→repeat:四舍五入到整数周期保平铺;下限1(小件整图),上限512防摩尔纹爆表
+// variant 可自带 tileMeters(如 fabric tent 面板 0.9m/幅),优先于类级标定
+export function repeatFor(name,surfaceMeters,opts={}){
+  const tm=opts.tileMeters||CATALOG[name]?.variants?.[opts.variant]?.tileMeters||CATALOG[name]?.tileMeters;
+  if(!tm) throw new Error('unknown material category: '+name);
+  if(!Array.isArray(surfaceMeters)||surfaceMeters.some(v=>!(v>0)))
+    throw new Error('surfaceMeters must be [widthM,heightM] positive');
+  const max=opts.maxRepeat??512;
+  return surfaceMeters.map((m,i)=>Math.min(max,Math.max(1,Math.round(m/tm[i]))));
+}
+
+// 可见性审计:height/tint 对比度采样。光滑设计类(玻璃/金属等)豁免,其余须肉眼可辨
+// (hStd>=0.04 或 tintStd>=0.02),否则=换了看不出来=假换。纯函数,node 可测。
+const SMOOTH_BY_DESIGN=new Set(['sky','glass','metal','plastic','ceramic','marble','wax','skin','water']);
+export function visibilityAudit(name,seed=0,n=48){
+  const names=name?[name]:CATEGORIES,rows=[];
+  for(const nm of names){
+    const e=CATALOG[nm];if(!e)throw new Error('unknown material category: '+nm);
+    const hs=[],ts=[];
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      hs.push(e.height(x/n,y/n,seed));const t=e.tint(x/n,y/n,seed);ts.push((t[0]+t[1]+t[2])/3);}
+    const sd=a=>{const mu=a.reduce((s,v)=>s+v,0)/a.length;
+      return Math.sqrt(a.reduce((s,v)=>s+(v-mu)*(v-mu),0)/a.length);};
+    const hStd=sd(hs),tintStd=sd(ts),smooth=SMOOTH_BY_DESIGN.has(nm);
+    rows.push({name:nm,hStd:+hStd.toFixed(4),tintStd:+tintStd.toFixed(4),
+      tileMeters:e.tileMeters,smoothByDesign:smooth,
+      ok:smooth||hStd>=0.04||tintStd>=0.02});
+  }
+  return name?rows[0]:rows;
+}
+
+// hero 色距预检(2026-12-17 umbrella-gate 教训): hero 唯一性不只防同色
+// 配角手写色, 材质库 absolute tint 本身就是饱和色(water 蓝/leaf 绿/
+// wood 橙), 与 hero 色距 < form 门容差(90)即并入 hero bbox。declare
+// 前对计划使用的材质类跑本函数: tint 采样像素落入容差占比 >2% 判冲突,
+// 处置=换 hero 色 / 该类染色压饱和 / 缩小容差并预声明。multiply 类
+// tint 是乘子非颜色, 跳过并标注(其 albedo 由 opts.color 定, 另行核对)。
+export function heroColorClearance(heroHex,{tol=90,categories=null,seed=0,n=48}={}){
+  const hex=String(heroHex).replace(/^#/,'');
+  const hero=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+  const names=categories||CATEGORIES,rows=[];
+  for(const nm of names){const e=CATALOG[nm];
+    if(!e)throw new Error('unknown material category: '+nm);
+    if(e.tintMode!=='absolute'){rows.push({name:nm,skipped:'multiply tint, check opts.color'});continue;}
+    let hit=0,minD=1e9;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const t=e.tint(x/n,y/n,seed);
+      const d=Math.hypot(t[0]*255-hero[0],t[1]*255-hero[1],t[2]*255-hero[2]);
+      if(d<minD)minD=d;if(d<=tol)hit++;}
+    const frac=hit/(n*n);
+    rows.push({name:nm,fracWithinTol:+frac.toFixed(4),minDist:Math.round(minD),
+      conflict:frac>0.02});}
+  return{hero:hex,tol,rows,conflicts:rows.filter(r=>r.conflict).map(r=>r.name)};
+}
+
+// 路由:文本→类别名。长关键词优先(冰山>冰),英文词边界,无命中null(不猜)
+export function matchMaterial(text){
+  if(!text) return null;
+  const t=String(text).toLowerCase();let best=null,bestLen=0;
+  for(const [name,e] of Object.entries(CATALOG)){
+    if(t===name) return name;
+    for(const kw of e.keywords||[]){
+      const k=kw.toLowerCase();
+      const hit=/^[a-z ]+$/.test(k)?new RegExp(`(^|[^a-z])${k.replace(/ /g,'\\s+')}([^a-z]|$)`).test(t):t.includes(k);
+      if(hit&&k.length>bestLen){best=name;bestLen=k.length;}
+    }
+  }
+  return best;
+}
+export function matchAll(text){ // 返回全部命中类别(多物品句)
+  const t=String(text||'').toLowerCase(),out=[];
+  for(const [name,e] of Object.entries(CATALOG))
+    if((e.keywords||[]).some(kw=>{const k=kw.toLowerCase();
+      return /^[a-z ]+$/.test(k)?new RegExp(`(^|[^a-z])${k.replace(/ /g,'\\s+')}([^a-z]|$)`).test(t):t.includes(k);}))
+      out.push(name);
+  return out;
+}
+
+// 受光饱和保护(帐篷 hiSat 洗成鲑鱼粉的生成件对策):高饱和染色时,白色 sheen
+// 掠射光与 env 漫反射把本色冲淡。把 sheenColor 拉向本色(只混 30% 白)、
+// sheen 上限随饱和度收紧、envMapIntensity 封顶。低饱和色返回 null 不动参数。
+export function saturationGuardParams(colorHex,physical={}){
+  const c=typeof colorHex==='number'?colorHex:parseInt(String(colorHex).replace(/^#/,''),16);
+  const rgb=[(c>>16)&255,(c>>8)&255,c&255].map(v=>v/255);
+  const mx=Math.max(...rgb),mn=Math.min(...rgb);
+  const sat=mx>0?(mx-mn)/mx:0;
+  if(sat<0.25)return null;
+  const sheenRgb=rgb.map(v=>Math.round((v+(1-v)*0.3)*255));
+  return{saturation:+sat.toFixed(3),
+    sheen:Math.min(physical.sheen??0.55,+(0.62-0.3*sat).toFixed(3)),
+    sheenColor:(sheenRgb[0]<<16)|(sheenRgb[1]<<8)|sheenRgb[2],
+    envMapIntensityCap:0.5};
+}
+
+// sRGB编解码(纯函数,node可测):canvas像素是sRGB编码值,合成须在线性空间。
+export const srgbToLinear=c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);
+export const linearToSrgb=c=>c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;
+// 单像素albedo→canvas sRGB值[0,1]。baseLinear=基准色线性分量(THREE.Color
+// 在ColorManagement开启时即线性,禁止直写canvas:采样按sRGB再解码一次,
+// 高饱和橙f06414的绿通道0.39→线性0.13直写后读成32/255,橙读成红)。
+// multiply:albedo线性=baseLinear×tint(线性乘子);absolute无染色:tint本身
+// 已是sRGB绝对色,原样写(不再编码);absolute染色:先解码tint再乘染色
+// 线性分量×1.6(补偿均值,opts.color是乘子非目标色)。线性合成的路
+// 写前只做一次linear→sRGB编码,采样解码后恰回合成的线性albedo(往返误差
+// 仅8bit量化,单测锁高饱和色)。
+export function baseColorPixelSrgb(tintMode,tint,baseLinear,hasOverride){
+  if(tintMode!=='multiply'&&!hasOverride)return tint.slice();
+  return tint.map((t,i)=>{
+    const lin=tintMode==='multiply'?baseLinear[i]*t
+      :srgbToLinear(t)*baseLinear[i]*1.6;
+    return linearToSrgb(Math.min(1,Math.max(0,lin)));
+  });
+}
+
+// ---- targetColor / desaturate / saturationAudit(2026-12-17 建筑色空间同修)----
+// 病灶:absolute 类 opts.color 是线性染色乘子(×1.6 补偿)非目标色,按 sRGB
+// 目标传色 albedo 压暗约 1/4(umbrella-gate 首拍近黑);配角染色与 absolute
+// tint 本身高饱和时 hiSat/暖色预算失守(lake-tent/umbrella-gate)。新口径:
+//   targetColor=sRGB 目标 albedo 均值,逐通道反推线性乘子,使 canvas sRGB
+//     像素算术均值=目标(与 first-draft-protocol §12 hero 染色后 canvas
+//     均值同口径);往返误差由 predictedMeanSrgb/roundtripError255 明报,
+//     色域外目标(乘子钳制/像素裁剪)不假装达成,clamped/clipShare 标注
+//   desaturate 0..1:线性空间向 Rec709 亮度混合,配角压饱和(在目标反推
+//     之后施加,均值随之向灰移,是压饱和的本意,非往返误差)
+//   旧 opts.color 语义逐像素不变(乘子),与 targetColor 同传抛错
+const clamp01=v=>Math.min(1,Math.max(0,v));
+function checkDesaturate(d){
+  if(!(d>=0&&d<=1))throw new RangeError('desaturate must be in [0,1]: '+d);
+  return d;
+}
+// sRGB 色解析:0xRRGGBB / '#rrggbb' / 'rrggbb' / [r,g,b](0..1) → [r,g,b] 0..1
+export function parseSrgbColor(input){
+  if(Array.isArray(input)){
+    if(input.length!==3||input.some(v=>!(v>=0&&v<=1)))
+      throw new Error('sRGB array color must be [r,g,b] in [0,1]');
+    return input.slice();
+  }
+  const c=typeof input==='number'?input
+    :/^[0-9a-fA-F]{6}$/.test(String(input).replace(/^#/,''))?
+      parseInt(String(input).replace(/^#/,''),16):NaN;
+  if(!Number.isFinite(c)||c<0||c>0xffffff)
+    throw new Error('invalid sRGB color: '+input);
+  return[(c>>16)&255,(c>>8)&255,c&255].map(v=>v/255);
+}
+const srgbToHex=rgb=>rgb.reduce((h,v)=>(h<<8)|Math.round(clamp01(v)*255),0);
+// 线性空间向亮度混合压饱和:amount=0 恒等,=1 纯灰(R=G=B=亮度,HSL S=0),
+// 亮度本身不变。配角与 hero 同色族时先压饱和再谈色距。
+export function desaturateLinear(rgbLinear,amount=0){
+  checkDesaturate(amount);
+  if(amount===0)return rgbLinear.slice();
+  const y=0.2126*rgbLinear[0]+0.7152*rgbLinear[1]+0.0722*rgbLinear[2];
+  return rgbLinear.map(v=>v+(y-v)*amount);
+}
+function resolveEntry(name,variant){
+  const e0=CATALOG[name];
+  if(!e0)throw new Error('unknown material category: '+name);
+  return variant&&e0.variants?.[variant]?{...e0,...e0.variants[variant]}:e0;
+}
+// tint 的线性场:absolute 先解码 sRGB 绝对色,multiply 本身即线性乘子
+const tintFieldLinear=(tintMode,t)=>
+  tintMode==='absolute'?t.map(srgbToLinear):t.slice();
+// tint 线性场均值(乘子反推的分母侧信息,亦可单独查类目本色均值)
+export function tintMeanLinear(name,{seed=0,variant,n=128}={}){
+  const e=resolveEntry(name,variant),mean=[0,0,0];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const f=tintFieldLinear(e.tintMode,e.tint(x/n,y/n,seed));
+    for(let i=0;i<3;i++)mean[i]+=f[i]/(n*n);
+  }
+  return mean;
+}
+// 单像素 albedo→canvas sRGB,baseColorPixelSrgb 的超集:multiplier 给定时
+// albedo 线性=tint 线性场×multiplier(targetColor 反推路,无 ×1.6 补偿);
+// 否则与旧函数同义(color 染色/默认色);desaturate 最后在线性空间施加。
+// desaturate=0 且无 multiplier 时与 baseColorPixelSrgb 逐像素相等(单测锁)。
+export function albedoPixelSrgb(tintMode,tint,
+    {baseLinear=null,hasOverride=false,multiplier=null,desaturate=0}={}){
+  checkDesaturate(desaturate);
+  let lin;
+  if(multiplier){
+    const f=tintFieldLinear(tintMode,tint);
+    lin=f.map((v,i)=>v*multiplier[i]);
+  }else if(tintMode!=='multiply'&&!hasOverride){
+    if(desaturate===0)return tint.slice();
+    lin=tint.map(srgbToLinear);
+  }else{
+    if(!baseLinear)throw new Error('albedoPixelSrgb: baseLinear required');
+    lin=tint.map((t,i)=>tintMode==='multiply'?baseLinear[i]*t
+      :srgbToLinear(t)*baseLinear[i]*1.6);
+  }
+  return desaturateLinear(lin.map(clamp01),desaturate)
+    .map(v=>linearToSrgb(clamp01(v)));
+}
+// targetColor 反推:逐通道二分求线性乘子,使采样像素 sRGB 算术均值=目标。
+// 均值对乘子单调不减(含裁剪),二分必收敛;乘子上限 maxMultiplier 防
+// tint 某通道均值近 0 时爆炸(leaf 强染蓝类色域外目标),触顶标 clamped,
+// 此时 predictedMeanSrgb 与目标的差即真实往返误差,不掩盖。采样网格
+// 默认 n=128:砖缝类高频 tint 在 n=64 网格均值偏真实贴图均值达 4/255,
+// n=128 与 256 贴图均值差 <=0.2/255(实测 brick/tile/leaf);结果按
+// (类目,variant,seed,目标,desaturate,n) 缓存,applyToScene 批量同材质
+// 只解一次。返回对象视为只读。
+const targetPlanCache=new Map();
+export function targetColorMultiplier(name,targetColor,
+    {seed=0,variant,n=128,desaturate=0,maxMultiplier=16}={}){
+  checkDesaturate(desaturate);
+  const e=resolveEntry(name,variant),target=parseSrgbColor(targetColor);
+  const cacheKey=[name,variant??'',seed,target.join(','),desaturate,n,
+    maxMultiplier].join('|');
+  if(targetPlanCache.has(cacheKey))return targetPlanCache.get(cacheKey);
+  const raw=[],field=[];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const t=e.tint(x/n,y/n,seed);
+    raw.push(t);field.push(tintFieldLinear(e.tintMode,t));
+  }
+  const tintMean=[0,1,2].map(i=>
+    field.reduce((s,p)=>s+p[i],0)/field.length);
+  const multiplier=[0,0,0],clamped=[false,false,false];
+  for(let i=0;i<3;i++){
+    if(target[i]<=0){multiplier[i]=0;continue;}
+    const chan=field.map(p=>p[i]);
+    const meanAt=m=>{
+      let s=0;
+      for(const v of chan)s+=linearToSrgb(clamp01(v*m));
+      return s/chan.length;
+    };
+    if(meanAt(maxMultiplier)<target[i]-1e-4){
+      multiplier[i]=maxMultiplier;clamped[i]=true;continue;
+    }
+    let lo=0,hi=maxMultiplier;
+    for(let k=0;k<28;k++){
+      const mid=(lo+hi)/2;
+      if(meanAt(mid)<target[i])lo=mid;else hi=mid;
+    }
+    multiplier[i]=(lo+hi)/2;
+  }
+  let clip=0;
+  const meanSrgb=[0,0,0],meanLinear=[0,0,0];
+  for(let p=0;p<raw.length;p++){
+    if(field[p].some((v,i)=>v*multiplier[i]>1))clip++;
+    const px=albedoPixelSrgb(e.tintMode,raw[p],{multiplier,desaturate});
+    for(let i=0;i<3;i++){
+      meanSrgb[i]+=px[i]/raw.length;
+      meanLinear[i]+=srgbToLinear(px[i])/raw.length;
+    }
+  }
+  const predictedMeanSrgb=meanSrgb.map(v=>+(v*255).toFixed(1));
+  const plan={name,tintMode:e.tintMode,targetSrgb:target,
+    multiplier:multiplier.map(v=>+v.toFixed(4)),clamped,
+    tintMeanLinear:tintMean.map(v=>+v.toFixed(4)),
+    clipShare:+(clip/raw.length).toFixed(4),desaturate,
+    predictedMeanSrgb,
+    predictedMeanLinearSrgb:meanLinear.map(v=>
+      +(linearToSrgb(clamp01(v))*255).toFixed(1)),
+    roundtripError255:+Math.max(...predictedMeanSrgb.map((v,i)=>
+      Math.abs(v-target[i]*255))).toFixed(2)};
+  if(targetPlanCache.size>256)targetPlanCache.clear();
+  targetPlanCache.set(cacheKey,plan);
+  return plan;
+}
+// HSL 饱和度,与 tools/first-draft-gate 的 hiSat(S>0.85)同口径同公式,
+// 审计数与帧门数可直接对照,勿换 HSV 口径混比
+const hslSaturation=([r,g,b])=>{
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,d=mx-mn;
+  return d===0?0:(l>0.5?d/(2-mx-mn):d/(mx+mn));
+};
+// 饱和审计:计划使用的材质类在给定染色/目标色/压饱和下的 albedo 饱和账。
+// categories=null 全 32 类,字符串单类返回单行,数组返回行数组。
+// 无 color/targetColor 时按类目默认 albedo(absolute=tint 本色,
+// multiply=类目 color×tint);color 走旧乘子染色,targetColor 走反推路。
+// 每行报 hiSat(S>0.85)占比与 meanS,及 sRGB 算术均值/线性均值编码值
+// (两者差=Jensen 间隙,hero declare 用前者,能量账用后者)。
+export function saturationAudit(categories=null,
+    {desaturate=0,color,targetColor,seed=0,n=48,variant}={}){
+  checkDesaturate(desaturate);
+  if(color!==undefined&&targetColor!==undefined)
+    throw new Error('color and targetColor are mutually exclusive');
+  const names=categories==null?CATEGORIES
+    :Array.isArray(categories)?categories:[categories];
+  const rows=names.map(name=>{
+    const e=resolveEntry(name,variant);
+    const plan=targetColor!==undefined
+      ?{multiplier:targetColorMultiplier(name,targetColor,
+          {seed,variant,n}).multiplier}
+      :(color!==undefined||e.tintMode==='multiply')
+        ?{baseLinear:parseSrgbColor(color??e.color).map(srgbToLinear),
+          hasOverride:color!==undefined}
+        :{};
+    let hi=0,sumS=0;
+    const meanSrgb=[0,0,0],meanLinear=[0,0,0];
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const px=albedoPixelSrgb(e.tintMode,e.tint(x/n,y/n,seed),
+        {...plan,desaturate});
+      const s=hslSaturation(px);
+      sumS+=s;if(s>0.85)hi++;
+      for(let i=0;i<3;i++){
+        meanSrgb[i]+=px[i]/(n*n);
+        meanLinear[i]+=srgbToLinear(px[i])/(n*n);
+      }
+    }
+    return{name,tintMode:e.tintMode,desaturate,
+      hiSat:+(hi/(n*n)).toFixed(4),meanS:+(sumS/(n*n)).toFixed(4),
+      meanSrgb:meanSrgb.map(v=>+(v*255).toFixed(1)),
+      meanLinearSrgb:meanLinear.map(v=>
+        +(linearToSrgb(clamp01(v))*255).toFixed(1))};
+  });
+  return typeof categories==='string'?rows[0]:rows;
+}
+
+function baseColorTex(THREE,e,size,seed,repeat,plan={}){
+  const{colorOverride,multiplier=null,desaturate=0}=plan;
+  const c=document.createElement('canvas');c.width=c.height=size;
+  const g=c.getContext('2d'),img=g.createImageData(size,size);
+  let baseLinear=null;
+  if(!multiplier){
+    const base=new THREE.Color(colorOverride??e.color);
+    // ColorManagement关时Color(hex)分量仍是sRGB,须先解码成线性再合成;
+    // 开启(three r152+默认)时分量已是线性工作空间值。
+    baseLinear=THREE.ColorManagement?.enabled===false
+      ?[srgbToLinear(base.r),srgbToLinear(base.g),srgbToLinear(base.b)]
+      :[base.r,base.g,base.b];
+  }
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const t=e.tint(x/size,y/size,seed),i=(y*size+x)*4;
+    const rgb=albedoPixelSrgb(e.tintMode,t,{baseLinear,
+      hasOverride:colorOverride!==undefined,multiplier,desaturate});
+    img.data[i]=Math.min(1,Math.max(0,rgb[0]))*255;
+    img.data[i+1]=Math.min(1,Math.max(0,rgb[1]))*255;
+    img.data[i+2]=Math.min(1,Math.max(0,rgb[2]))*255;
+    img.data[i+3]=255;
+  }
+  g.putImageData(img,0,0);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
+  if(repeat)tex.repeat.set(repeat[0],repeat[1]);
+  return tex;
+}
+
+// 建材质:opts{seed,size,surfaceMeters:[w,h](按tileMeters反推repeat,优先于猜),repeat(显式覆盖),
+//   color(线性染色乘子,非目标色),targetColor(sRGB目标albedo均值,反推乘子,与color互斥),
+//   desaturate(0..1线性压饱和,配角用),variant,flatShading,transparent,opacity,emissive,emissiveIntensity,
+//   envMapIntensity,roughnessScale,normalScale,noMaps,
+//   side('double'|'front',默认取类目 side 如 grass/leaf 双面),
+//   saturationGuard(默认取类目开关如 fabric,高饱和色防 sheen 洗色)}
+export function makeMaterial(THREE,name,opts={}){
+  const e0=CATALOG[name];if(!e0)throw new Error('unknown material category: '+name);
+  const e=opts.variant&&e0.variants?.[opts.variant]?{...e0,...e0.variants[opts.variant]}:e0;
+  const seed=opts.seed??0,size=opts.size??256;
+  if(opts.color!==undefined&&opts.targetColor!==undefined)
+    throw new Error('opts.color and opts.targetColor are mutually exclusive');
+  const desaturate=checkDesaturate(opts.desaturate??0);
+  const targetPlan=opts.targetColor!==undefined
+    ?targetColorMultiplier(name,opts.targetColor,
+      {seed,variant:opts.variant,desaturate,n:Math.min(size,128)}):null;
+  // 实际 albedo 名义色:targetColor 优先,其次旧 color,再次类目色;
+  // desaturate 后色供饱和保护与 noMaps 平色路共用(压饱和后 sheen 账按新色)
+  const nominalColor=opts.targetColor??opts.color??e.color;
+  const effectiveColorHex=(opts.targetColor!==undefined||desaturate>0)
+    ?srgbToHex(desaturateLinear(
+      parseSrgbColor(nominalColor).map(srgbToLinear),desaturate)
+      .map(linearToSrgb))
+    :nominalColor;
+  const repeat=opts.repeat??(opts.surfaceMeters?repeatFor(name,opts.surfaceMeters,opts):undefined);
+  const params={
+    color:0xffffff,metalness:e.metalness??0,roughness:1, // 图含roughBase,标量须1
+    envMapIntensity:opts.envMapIntensity??e.envMapIntensity??1,
+    ...(e.physical||{}),
+  };
+  const side=opts.side??e.side;
+  if(side==='double')params.side=THREE.DoubleSide;
+  else if(side==='front')params.side=THREE.FrontSide;
+  let guard=null;
+  if(opts.saturationGuard??e.saturationGuard){
+    guard=saturationGuardParams(effectiveColorHex,e.physical||{});
+    if(guard){params.sheen=guard.sheen;params.sheenColor=guard.sheenColor;
+      if(opts.envMapIntensity===undefined)
+        params.envMapIntensity=Math.min(params.envMapIntensity,guard.envMapIntensityCap);}
+  }
+  if(opts.flatShading)params.flatShading=true;
+  if(opts.vertexColors)params.vertexColors=true;
+  if(opts.transparent!==undefined){params.transparent=opts.transparent;params.opacity=opts.opacity??1;}
+  if(opts.emissive!==undefined){params.emissive=opts.emissive;params.emissiveIntensity=opts.emissiveIntensity??1;}
+  const mat=new THREE.MeshPhysicalMaterial(params);
+  mat.name='matlib:'+name;
+  if(!opts.noMaps&&e.height&&e.tint){
+    mat.map=baseColorTex(THREE,e,size,seed,repeat,
+      {colorOverride:opts.color,multiplier:targetPlan?.multiplier,desaturate});
+    const set=pbrSet(THREE,{preset:e.height,size,seed,strength:2.5,
+      roughBase:(e.roughBase??e.roughness??0.8)*(opts.roughnessScale??1),
+      roughAmp:e.roughAmp??0.2,roughMode:e.roughMode,repeat});
+    mat.normalMap=set.normalMap;mat.roughnessMap=set.roughnessMap;mat.aoMap=set.aoMap;
+    const ns=opts.normalScale??e.normalScale??1;mat.normalScale?.set(ns,ns);
+  }else{
+    mat.color=new THREE.Color(effectiveColorHex);
+    mat.roughness=(e.roughness??0.8)*(opts.roughnessScale??1);
+  }
+  mat.userData.materialCategory=name;
+  mat.userData.variant=opts.variant??null;
+  mat.userData.tileMeters=e.tileMeters??null;
+  mat.userData.repeat=repeat??[1,1];
+  mat.userData.surfaceMeters=opts.surfaceMeters??null;
+  mat.userData.translucency=e.translucency??null; // 宿主 wrap/SSS 着色契约,router 不自行开透射
+  mat.userData.saturationGuard=guard;
+  mat.userData.targetColor=opts.targetColor??null;
+  mat.userData.desaturate=desaturate;
+  mat.userData.targetColorPlan=targetPlan;
+  return mat;
+}
+
+// 按mesh名批量匹配换材质:map={关键词:类别}或'auto'(用mesh.name路由)。保留原emissive/transparent/opacity/vertexColors跳过
+export function applyToScene(THREE,root,map='auto',opts={}){
+  const report=[];
+  root.traverse(o=>{
+    if(!o.isMesh||Array.isArray(o.material))return;
+    const old=o.material;
+    if(old?.vertexColors){report.push({mesh:o.name,skip:'vertexColors'});return;}
+    let cat=null;
+    if(map==='auto')cat=matchMaterial(o.name);
+    else for(const [kw,c] of Object.entries(map))if(o.name&&o.name.includes(kw)){cat=c;break;}
+    if(!cat){report.push({mesh:o.name,skip:'no-match'});return;}
+    // autoTile:用几何 bbox 两大边×scale 作表面米数反推 repeat,不猜
+    let surfaceMeters=opts.surfaceMeters;
+    if(opts.autoTile&&!opts.repeat&&!surfaceMeters&&o.geometry){
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox?.();
+      const bb=o.geometry.boundingBox;
+      if(bb){const s=[Math.abs(bb.max.x-bb.min.x)*Math.abs(o.scale?.x??1),
+                      Math.abs(bb.max.y-bb.min.y)*Math.abs(o.scale?.y??1),
+                      Math.abs(bb.max.z-bb.min.z)*Math.abs(o.scale?.z??1)]
+                      .sort((a,b)=>b-a);
+        if(s[0]>0&&s[1]>0)surfaceMeters=[s[0],s[1]];}
+    }
+    o.material=makeMaterial(THREE,cat,{...opts,surfaceMeters,
+      transparent:old.transparent||undefined,opacity:old.opacity,
+      emissive:old.emissive&&old.emissiveIntensity>0?old.emissive.getHex():undefined,
+      emissiveIntensity:old.emissiveIntensity,flatShading:old.flatShading||undefined});
+    report.push({mesh:o.name,category:cat,surfaceMeters:surfaceMeters??null,
+      repeat:o.material.userData.repeat});
+  });
+  return report;
+}

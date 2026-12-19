@@ -1,0 +1,2 @@
+// vegetation @approx 来源:mat2/kyoto-bamboo 独立评审:材质3.5首达
+export const leafMat=(THREE,tex)=>new THREE.MeshStandardMaterial({map:tex,alphaTest:.45,side:THREE.DoubleSide,roughness:.85,envMapIntensity:.3});export function bambooGeo(THREE){const g=new THREE.CylinderGeometry(.66,1,1,8,36);g.translate(0,.5,0);const p=g.attributes.position;for(let i=0;i<p.count;i++){const y=p.getY(i),node=Math.pow(Math.abs(Math.sin(y*Math.PI*7)),18);const s=1+node*.09;p.setX(i,p.getX(i)*s);p.setZ(i,p.getZ(i)*s);}g.computeVertexNormals();return g;}

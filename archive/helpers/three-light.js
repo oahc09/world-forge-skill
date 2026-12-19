@@ -1,0 +1,2 @@
+// three-light @bound 来源:cand/material-hero+light-material.md 独立评审:光色venice-A 4.0
+export function threeLight(THREE,scene){const sun=new THREE.DirectionalLight(0xffa860,3.6);sun.position.set(-14,9,-10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-0.0004;scene.add(sun);scene.add(new THREE.HemisphereLight(0x8fb4e0,0x4a3b2c,.55));const rim=new THREE.DirectionalLight(0x9fd0ff,1.1);rim.position.set(12,7,-14);scene.add(rim);const glow=new THREE.PointLight(0xffc98a,26,16,2);scene.add(glow);return{sun,rim,glow};}

@@ -1,0 +1,11 @@
+node_modules/
+*.log
+*.tmp
+.DS_Store
+validation/
+evidence-archive/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp

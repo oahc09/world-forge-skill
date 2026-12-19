@@ -1,0 +1,11 @@
+# forms/rock @approx 岩壁/岩石
+- 病灶:噪声团块土豆。按 spec/geology-assets.md 四层:层理结构(带厚米制绝对量,不随缩放)+差异侵蚀(硬带凸/软带凹)+表面覆盖(顶苔按法线朝上×斑块、脚土)+坡积裙与碎石。
+- 变体:`cliff` 岩壁(正面网格层理台阶+多倍频位移+两侧回卷+顶台+背面+侧面闭合体,正面朝 +Z);`boulder` 巨石(二十面体径向位移+椭球+底压平埋地);`outcrop` 露头簇(主石+3 肩石合并,逐石 seed 偏移)。
+- 位移:值噪声三线性 `valueNoise3`+`fbm3` 4 倍频(低频剪影/中频块面/高频糙面,归一有界);`rockDisplacement` 径向乘子钳 [0.58,1.52],巨石另加 4 道随机平面破切面去蛋形;层理 `strataBand/strataOffset` 带界平滑过渡防硬台阶锯齿。flatShading 分面读节理面感。
+- 顶点色:层理带交替(基色/暖带/浅带,带硬度 hash 选带)+带内渐变+凹处 fbm 压暗+顶面苔藓斑块+坡脚土色。`strata=0` 关层理色与台阶(花岗岩式无层理),`moss` 控苔量。
+- 坡积裙:椭圆环凹剖面 `talusProfile=(1-t)^1.55`(休止角上陡下缓)+径向噪声+碎石斑点色;碎石 InstancedMesh 贴裙散布,粒径随离岩距离衰减。`talus=0` 全关(裙+碎石)。
+- 参数 `{variant,width,height,depth,seed,layerThickness,strata,roughness,moss,talus,color,detail}`;原点地面中心,底部埋地。子 mesh 名 rock/talus/scree。同 seed 必同形(确定性已测)。
+- 纯函数核 `valueNoise3/fbm3/strataBand/strataOffset/rockDisplacement/talusProfile/rockPlan` 单测 tests/forms.test.mjs。
+- 2026-12-17 hash3 修复:有符号 `>>` 清最高位使输出恒 <0.5/均值 0.25(fbm 恒偏负、层理 hard 永达不到 pale 带),改无符号 `>>>`+`Math.imul`(forms/kit displace 同修,位移此前恒向内)。**同种子岩体/位移形态会变(种子同、形态变)**,旧截图与标定不可直接对照;分布回归锁在 tests/forms.test.mjs。
+- 实测:cliff 高 7m 约 4.0k 三角/3 draw call(含 72 碎石实例);boulder 高 2.2m 约 2.2k;outcrop 高 3.4m 约 3.2k。实际高约参数 0.9–1.02 倍(位移决定)。
+- 边界:无节理组显式切割面(靠分面+层理台阶近似),近景特写巨石仍偏圆;无贴图三图,糙面靠几何+顶点色,近看须叠 pbr-texture/三平面;岩壁背面为简面,环绕机位慎用。独立评审待定。

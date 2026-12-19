@@ -1,0 +1,2 @@
+// stone @approx 来源:cand/material-hero+mat2/kyoto 独立评审:石3.2/kyoto材质3.5
+export function stoneTex(THREE,rnd){const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.fillStyle='#8d8a84';g.fillRect(0,0,512,512);for(let i=0;i<34000;i++){const v=82+rnd()*118|0;g.fillStyle=`rgba(${v},${v-3},${v-10},${.25+rnd()*.5})`;g.fillRect(rnd()*512,rnd()*512,1+rnd()*2.4,1+rnd()*2.4);}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,1);t.colorSpace=THREE.SRGBColorSpace;return t;}
