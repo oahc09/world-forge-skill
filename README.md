@@ -4,6 +4,15 @@
 
 面向 AI agent 的世界生成技能：先落规格与中间表示，再程序化生成，用可观察反馈（灰模门、机械门、像素门、独立评审、视觉逆向诊断）收敛，而不是一次生成碰运气。规格与引擎无关（可移植 C++/Java/C#/Unity/Unreal），`adapters/threejs/` 为 Three.js 参考实现。入口读 `SKILL.md`，安装与触发见 `spec/install-and-trigger.md`，效果定数与口径警告见 `spec/evidence-ledger.md`。
 
+**安装**（零依赖，只需 Node）：`git clone https://github.com/oahc09/world-forge-skill.git`，把整个目录放进 host 的 skills 目录（各 host 路径与触发验证见 `spec/install-and-trigger.md`；只拷 `SKILL.md` 等于没装）。
+
+**English**
+
+- **What**: an engine-agnostic skill for AI agents that compiles a sparse intent into a runnable 3D world, film or interactive system.
+- **How**: spec and intermediate representation first, then procedural generation, converged through observable feedback — greybox shape gates, mechanical gates (`drift-check`, `verify`), pixel/frame checks, independent review and visual reverse-engineering diagnosis — instead of one-shot generation.
+- **Portability**: specs are engine-agnostic (C++/Java/C#/Unity/Unreal); `adapters/threejs/` is the reference implementation, with THREE injected by the host. Zero npm dependencies.
+- **Status (as is)**: several mechanisms are PARTIAL pending independent review; real-GPU frame times are UNVERIFIED (developed under software rendering); on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
+
 快速自检（零依赖，只需 Node）：
 
 ```bash
