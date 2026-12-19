@@ -176,9 +176,11 @@ try {
   ok('旧报告不冒充本轮复跑 (P0-1)',
     r.code === 1 && /子进程失败/.test(r.out), r.out.slice(-600));
   // 本轮 rerun 成功但报告案例集不匹配: FAIL
+  // (夹具取自身目录须用 fileURLToPath: URL.pathname 在 Windows 丢盘符,
+  //  cwd 在另一盘符时解析成 E:\C:\... 子进程即崩; 2026-12-19 修)
   writeFileSync(join(lib, 'rerun.mjs'), [
-    "import fs from 'node:fs'; import path from 'node:path';",
-    "const d = path.join(path.dirname(new URL(import.meta.url).pathname),",
+    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
+    "const d = path.join(path.dirname(fileURLToPath(import.meta.url)),",
     "  'runs', 'new-run-' + Date.now());",
     "fs.mkdirSync(d, { recursive: true });",
     "fs.writeFileSync(path.join(d, 'report.json'), JSON.stringify({",
@@ -192,8 +194,8 @@ try {
     r.code === 1 && /绑定失败/.test(r.out), r.out.slice(-600));
   // 本轮 rerun 成功且报告匹配: L2 PASS (正常输入不误杀)
   writeFileSync(join(lib, 'rerun.mjs'), [
-    "import fs from 'node:fs'; import path from 'node:path';",
-    "const d = path.join(path.dirname(new URL(import.meta.url).pathname),",
+    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
+    "const d = path.join(path.dirname(fileURLToPath(import.meta.url)),",
     "  'runs', 'good-run-' + Date.now());",
     "fs.mkdirSync(d, { recursive: true });",
     "fs.writeFileSync(path.join(d, 'report.json'), JSON.stringify({",

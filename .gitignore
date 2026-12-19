@@ -2,8 +2,10 @@ node_modules/
 *.log
 *.tmp
 .DS_Store
+.v2c/
 validation/
 evidence-archive/
+verify-*/
 *.png
 *.jpg
 *.jpeg
