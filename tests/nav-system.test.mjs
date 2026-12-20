@@ -49,6 +49,21 @@ for(let y=0;y<5;y++)for(let x=0;x<5;x++)
 ok('flow symmetric grid symmetric',fsym);
 const fh=buildFlowField(g2,{x:7,y:3},{headingPenalty:.3});
 ok('flow headingPenalty ok',fh.dist[3*9+7]===0&&flowDir(fh,1,5).x!==0);
+// 回归:大网格全开放不得误报 unreachable(Float32 dist stale 误杀);headingPenalty 符号:
+// 直指目标射线 dist 不被罚(旧符号 hp=.3 时 30 格罚到 48),沿 flow 方向变化不增
+{
+  const big=buildFlowField({w:40,h:30,blocked:new Uint8Array(40*30)},{x:32,y:15});
+  const bigH=buildFlowField({w:40,h:30,blocked:new Uint8Array(40*30)},{x:32,y:15},{headingPenalty:.3});
+  ok('flow large open grid reachable', big.unreachable===false&&[...big.dist].every(Number.isFinite));
+  ok('headingPenalty straight ray unpenalized', near(bigH.dist[15*40+2],30,1e-4)
+    &&bigH.dist[15*40+2]<=big.dist[15*40+2]+1e-4);
+  const changes=f=>{let x=2,y=28,prev=null,ch=0,st=0;
+    while(!(x===32&&y===15)&&st<200){const d=flowDir(f,x,y);if(!d.x&&!d.y)break;
+      const k=Math.sign(d.x)+','+Math.sign(d.y);if(prev&&k!==prev)ch++;prev=k;
+      x+=Math.sign(d.x);y+=Math.sign(d.y);st++;}return{ch,st,end:[x,y]};};
+  const c0=changes(big),cH=changes(bigH);
+  ok('headingPenalty path no more zigzag', cH.end[0]===32&&cH.end[1]===15&&cH.ch<=c0.ch);
+}
 ok('flowDir out of grid zero',flowDir(ff,-1,0).x===0&&flowDir(ff,-1,0).y===0);
 ok('needsRebuild truth',needsRebuild({x:1,y:1},{x:1,y:1},3,3)===false
   &&needsRebuild({x:1,y:1},{x:2,y:1},3,3)===true
@@ -131,6 +146,14 @@ ok('heard threshold gate',(()=>{const a=heardBy({x:8,y:0},{x:0,y:0,mode:'walk'})
   return a.level>=.5&&a.heard===true&&b.heard===true;})());
 ok('occlusion monotone floored',occlusionCutoff(0)===18000&&occlusionCutoff(1)<occlusionCutoff(0)
   &&occlusionCutoff(3)===400&&occlusionCutoff(2)<occlusionCutoff(1));
+// r=半响距离口径:audiibleRadius=r*sqrt(1/threshold-1),threshold=.3 时≈1.53r 且边界上恰 heard
+{
+  const h=heardBy({x:0,y:0},{x:0,y:0,mode:'walk'});
+  const edge=heardBy({x:h.audibleRadius,y:0},{x:0,y:0,mode:'walk'});
+  ok('heard audibleRadius semantics', near(h.audibleRadius,8*Math.sqrt(1/.3-1),1e-9)
+    &&near(edge.level,.3,1e-9)&&edge.heard===true
+    &&heardBy({x:h.audibleRadius*1.01,y:0},{x:0,y:0,mode:'walk'}).heard===false);
+}
 
 // ---- 纯追踪:直路 κ→0 / 弯路解析 / 摩擦圆限速 ----
 const pp=purePursuit({x:0,y:0,yaw:0},[{x:0,y:0},{x:10,y:0}],2);
@@ -170,6 +193,154 @@ th=false;try{heardBy({x:0,y:0},{x:1,y:0,mode:'walk'},{threshold:2});}catch{th=tr
 ok('guard heard threshold',th);
 th=false;try{losClear(gp,{x:0.5,y:1},{x:3,y:1});}catch{th=true;}
 ok('guard los noninteger',th);
+
+
+// ---- 打磨回归(2026-12-19 第1轮A组) ----
+const neg=f=>{let t=false;try{f();}catch{t=true;}return t;};
+ok('regress headingPenalty finite>=0',
+  neg(()=>buildFlowField({w:5,h:5,blocked:new Uint8Array(25)},{x:4,y:4},{headingPenalty:Infinity}))
+  &&neg(()=>buildFlowField({w:5,h:5,blocked:new Uint8Array(25)},{x:4,y:4},{headingPenalty:-1})));
+ok('regress NaN/Inf scalar guards',
+  neg(()=>laneFlow(0,1.4,2.6,Infinity,100))&&neg(()=>laneFlow(0,1.4,NaN,1,100))
+  &&neg(()=>polylineAt([{x:0,z:0},{x:10,z:0}],NaN))
+  &&neg(()=>cargoVisible(NaN,0,1))&&neg(()=>leadActor([{x:0,z:0},{x:10,z:0}],NaN))
+  &&neg(()=>heardBy({x:NaN,y:0},{x:0,y:0,mode:'run'}))
+  &&neg(()=>purePursuit({x:NaN,y:0,yaw:0},[{x:0,y:0},{x:10,y:0}],5))
+  &&neg(()=>losShortcut({w:3,h:3,blocked:new Uint8Array(9)},null))
+  &&neg(()=>needsRebuild(null,{x:1,y:1},0,0)));
+ok('regress spawn/wave/activate bounds',
+  neg(()=>spawnSchedule({duration:Infinity,lanes:1,kinds:[{kind:'a',weight:1}]},1))
+  &&neg(()=>spawnSchedule({duration:10,lanes:1,kinds:[{kind:'a',weight:Infinity}]},1))
+  &&neg(()=>wavePlan({count:.5,radius:6,interval:2}))
+  &&neg(()=>activateSchedule([{t:1}],10,Infinity))
+  &&neg(()=>activateSchedule([{t:1}],NaN,0)));
+{const gone=recycleOutOfView([{id:'behind',x:-5,y:0},{id:'front',x:5,y:0}],
+   {x:0,y:0,yaw:1e6,range:10,fovDeg:90});
+ // yaw=1e6 mod 2π ≈ 1e6-159154*2π≈... 朝向由取模决定;断言恰回收一个且与等价小 yaw 一致
+ const yawEq=1e6%(2*Math.PI);
+ const gone2=recycleOutOfView([{id:'behind',x:-5,y:0},{id:'front',x:5,y:0}],
+   {x:0,y:0,yaw:yawEq,range:10,fovDeg:90});
+ ok('regress recycle huge yaw wraps like equivalent yaw',
+   JSON.stringify(gone)===JSON.stringify(gone2)
+   &&neg(()=>recycleOutOfView([],{x:0,y:0,yaw:NaN,range:10,fovDeg:90}))
+   &&neg(()=>recycleOutOfView([],{x:0,y:0,yaw:0,range:10,fovDeg:720})));}
+{const pp=purePursuit({x:0,y:0,yaw:1e6},[{x:0,y:0},{x:20,y:0}],5);
+ const pp2=purePursuit({x:0,y:0,yaw:1e6%(2*Math.PI)},[{x:0,y:0},{x:20,y:0}],5);
+ ok('regress purePursuit huge yaw wraps, no hang', near(pp.alpha,pp2.alpha,1e-9));}
+ok('regress curvature limit validates grip even on straight',
+  neg(()=>curvatureSpeedLimit(0,{grip:-1}))&&curvatureSpeedLimit(0,{grip:.8})===Infinity);
+
+// ---- 变异审计补强(2026-12-19 第2轮E组:漏检变异→解析值钉住) ----
+// N1 occlusion 每墙因子 .12→.2 曾漏检(只查单调+下限):钉解析值
+// 18000×.12=2160、18000×.12²=259.2→下限 400。
+ok('mut occlusion exact per-wall factor',
+  occlusionCutoff(1)===2160&&occlusionCutoff(2)===400
+  &&occlusionCutoff(5)===400);
+// N3 spawnSchedule duration 上限守卫删除曾漏检:86400 上限本身合法界内
+// 不跑全表(表长~8.6万),只验越界抛错。
+ok('mut spawn duration cap guard',
+  neg(()=>spawnSchedule({duration:86401,lanes:1,
+    kinds:[{kind:'a',weight:1}]},1)));
+
+// ---- 第3轮G组:未知 cfg 键抛错 ----
+{const th=f=>{try{f();return false;}catch{return true;}};
+ ok('unknown cfg keys throw (nav)',
+   th(()=>buildFlowField({w:3,h:3,blocked:new Uint8Array(9)},{x:2,y:2},{headingPenalt:1}))
+   &&th(()=>spawnSchedule({duration:2,lanes:1,kinds:[{kind:'a',weight:1}],ratee:9}))
+   &&th(()=>wavePlan({count:8,radius:6,interval:2,counts:9}))
+   &&th(()=>heardBy({x:0,y:0},{x:8,y:0,mode:'walk'},{threshol:.9}))
+   &&th(()=>purePursuit({x:0,y:0,yaw:0},[{x:0,y:1},{x:10,y:1}],5,{wheelbas:99}))
+   &&th(()=>curvatureSpeedLimit(.1,{gripp:.8}))
+   &&!th(()=>buildFlowField({w:3,h:3,blocked:new Uint8Array(9)},{x:2,y:2},{headingPenalty:.25})));}
+
+
+
+// ---- 第4轮I组:模糊探针真 bug 回归 ----
+// (1) 对角边须查目标格:3x3 中心墙 dist[4]=Infinity(旧 √2),flow 不指墙心。
+{const blocked=new Uint8Array(9);blocked[4]=1;
+ const f=buildFlowField({w:3,h:3,blocked},{x:2,y:2});
+ const d=flowDir(f,0,0);
+ ok('I1 flow diagonal into wall blocked',
+   f.dist[4]===Infinity&&!(Math.sign(d.x)===1&&Math.sign(d.y)===1)
+   &&f.unreachable===false);}
+// (1) 随机图不变量:每个可达格沿 flow 逐格必达目标、不踩墙、dist 严格降
+// (含 headingPenalty 交替;旧版 2000 图 24.7% 可达格到不了)。
+{let seed=20261219;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;
+   return seed/2147483648;};
+ let cells=0,bad=0;
+ for(let t=0;t<300;t++){
+   const w=3+Math.floor(rnd()*12),h=3+Math.floor(rnd()*9);
+   const blocked=new Uint8Array(w*h),pWall=.1+rnd()*.35;
+   for(let i=0;i<w*h;i++)blocked[i]=rnd()<pWall?1:0;
+   const gx=Math.floor(rnd()*w),gy=Math.floor(rnd()*h);blocked[gy*w+gx]=0;
+   const f=buildFlowField({w,h,blocked},{x:gx,y:gy},
+     t%2?{headingPenalty:.3}:{});
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+     if(blocked[y*w+x]||!isFinite(f.dist[y*w+x]))continue;
+     cells++;let cx=x,cy=y,steps=0;
+     while(!(cx===gx&&cy===gy)&&steps<=w*h){
+       const d=flowDir(f,cx,cy);
+       if(!d.x&&!d.y){bad++;break;}
+       const nx=cx+Math.sign(d.x),ny=cy+Math.sign(d.y);
+       if(nx<0||ny<0||nx>=w||ny>=h||blocked[ny*w+nx]
+         ||!(f.dist[ny*w+nx]<f.dist[cy*w+cx])){bad++;break;}
+       cx=nx;cy=ny;steps++; }
+     if(!(cx===gx&&cy===gy))bad++; } }
+ ok('I1 flow follow reaches goal, no wall, dist drops (300 random grids)',
+   bad===0&&cells>5000);}
+// (2) losClear 方向无关(决策:双向取与):最小例 + 随机图全格对对称。
+{const blocked=new Uint8Array(9);blocked[2]=1;
+ const g={w:3,h:3,blocked};
+ ok('I2 losClear symmetric minimal case',
+   losClear(g,{x:2,y:2},{x:1,y:0})===false
+   &&losClear(g,{x:1,y:0},{x:2,y:2})===false);
+ let seed=777;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;
+   return seed/2147483648;};
+ let pairs=0,asym=0;
+ for(let t=0;t<60;t++){
+   const w=6,h=5,b=new Uint8Array(w*h);
+   for(let i=0;i<w*h;i++)b[i]=rnd()<.25?1:0;
+   const gg={w,h,blocked:b};
+   for(let y0=0;y0<h;y0++)for(let x0=0;x0<w;x0++)
+     for(let y1=0;y1<h;y1++)for(let x1=0;x1<w;x1++){pairs++;
+       if(losClear(gg,{x:x0,y:y0},{x:x1,y:y1})
+         !==losClear(gg,{x:x1,y:y1},{x:x0,y:y0}))asym++;} }
+ ok('I2 losClear symmetric all pairs (60 random grids)',asym===0&&pairs>50000);}
+// (3) noiseLevel 原型链键抛错,heardBy 不再 NaN。
+{const th=f=>{try{f();return false;}catch{return true;}};
+ ok('I3 noiseLevel prototype keys throw',
+   th(()=>noiseLevel('constructor'))&&th(()=>noiseLevel('__proto__'))
+   &&th(()=>noiseLevel('toString'))
+   &&th(()=>heardBy({x:0,y:0},{x:1,y:0,mode:'constructor'}))
+   &&noiseLevel('walk')===8);}
+
+// ---- 第6轮M组:极端量级(headingPenalty 上限 / spawn 权重溢出) ----
+// hp=1e308 旧版 dist 转 Float32 成 Inf 而 unreachable=false;上限 1e6 抛错,
+// 边界值 dist 全有限。weight=1e308×2 旧版 wsum=Inf 整表全落最后一类。
+{const th=f=>{try{f();return false;}catch{return true;}};
+ const g={w:5,h:5,blocked:new Uint8Array(25)};
+ const fMax=buildFlowField(g,{x:0,y:0},{headingPenalty:1e6});
+ ok('M headingPenalty magnitude guard',
+   th(()=>buildFlowField(g,{x:0,y:0},{headingPenalty:1e308}))
+   &&th(()=>buildFlowField(g,{x:0,y:0},{headingPenalty:1e6+1}))
+   &&[...fMax.dist].every(Number.isFinite)&&fMax.unreachable===false);
+ const tab=spawnSchedule({duration:20,lanes:1,rate:2,
+   kinds:[{kind:'a',weight:1e308},{kind:'b',weight:1e308}]},1);
+ const kinds=new Set(tab.map(e=>e.kind));
+ ok('M spawnSchedule huge weights normalized on overflow',
+   tab.length>10&&kinds.has('a')&&kinds.has('b'));}
+
+// ---- C线变异补测:N-M5 刷怪后期加密趋势 / N-M1 对角禁切角孤格 ----
+{ const tab=spawnSchedule({duration:60,lanes:2,rate:1,
+    kinds:[{kind:'a',weight:1}]},7);
+  const iv=tab.map((e,i)=>e.t-(i?tab[i-1].t:0));
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  ok('C spawn interval densifies late',
+    mean(iv.slice(-10))<mean(iv.slice(0,10))*0.85);
+  const blocked=new Uint8Array(9);blocked[1]=1;blocked[3]=1;
+  const f=buildFlowField({w:3,h:3,blocked},{x:2,y:2});
+  ok('C flow diagonal corner-cut forbidden',
+    !Number.isFinite(f.dist[0])&&f.unreachable); }
 
 console.log(`nav-system: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

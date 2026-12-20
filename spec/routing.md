@@ -18,7 +18,7 @@
 | 绵羊变云 sheep | 群体 morph：实例群→云团聚合，形变时间线 | 实例化羊（体/头/腿分件）、flock 噪声场、云 puff 精灵 | 事件表 IR（morph 相位）；诊断帧查中间态 |
 | 机械猫头鹰 owl | 硬表面拼装：齿轮/铆钉/羽片阵列，金属材质 | 齿轮渐开线 @exact、羽片实例阵列、金属 envMap、眼环参数件 | 参数件命名+单件可调（eye_ring 式）；灰模剪影门先行 |
 | 3D 落地页+ERP erp | UI 骨架+3D hero 区；数据面板网格 | 面板组件、图表件、hero 场景小品 | 锁排印骨架/安全区放画风（CARL CS-1）；UI≤15% 或声明 UI 主导 |
-| 漫画屋顶格斗 spider | 风格化：半调网点+粗描边+速度线，屋顶场景 | toon 分带材质、描边壳、网点 shader [待建]、屋顶构件 | 风格题先锁骨架（构图/安全区）再放画风候选，纪律不抹美术方向 |
+| 漫画屋顶格斗 spider | 风格化：半调网点+粗描边+速度线，屋顶场景 | systems/stylize-system（toon 双光带/深度描边/Oklab 量化+bayer 抖动，PARTIAL 单测/未实渲/未独立评审）、半调网点 shader [待建]、屋顶构件 | 风格题先锁骨架（构图/安全区）再放画风候选，纪律不抹美术方向 |
 
 ## fresh 三题（2026-12-14 全协议新题行）
 
@@ -59,6 +59,7 @@
 - 资产未入库 [待建] 的行，生成后把验证过的函数/材质回填资产库并摘标。
 - 新题材无近邻行：先做测量/参考 shot map 再定形式词，事后补行。
 - 路由只定形式与资产大方向；主体真实结构、逐结构表示与四关验收归 1.6 段（spec/object-analysis.md），路由表行不代替对象规格。场景级表示决策（formation/多尺度/环境场/接触/联动/回退）归 spec/scene-representation.md，1.6 段开工前先读其 §0–§2。
+- 画廊十件回指针：控制/导航/音景/自适应画质/镜头手感/NPR/交付/玩法机制见 spec/astra-gallery-mechanisms.md §2–§9，生成件 systems/locomotion-system、systems/nav-system、detail/leg-locomotion、systems/audio-scape、systems/quality-governor、systems/camera-feel、systems/stylize-system、detail/delivery-kernels、detail/software-raster、detail/gameplay-kernels（十件全 PARTIAL 单测/未实渲/未独立评审，audio 听感 UNVERIFIED）；路由命中对应题材时先查该节证据标记（单例/互证/E 级）再组装。
 - 画面问题自主发现与修复归 VRE 回环（spec/visual-reverse-engineering.md）：目标/当前同模板分解→差异清单→假设实验淘汰→知识五级登记；路由时按档位定 VRE 深度（见执行档位），不把「等评审指出」当流程。
 
 ## 原型矩阵（八原型 × 六段形态）

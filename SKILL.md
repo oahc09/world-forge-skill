@@ -22,7 +22,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 5 生成组装（步 8 完整场景组装） | IR+候选轴+资产+过两关的主体原型 | 可运行产物（逐候选出帧） | 原型过轮廓/结构关+参考图对照后才组装配角环境；资产优先组装（§8 路由表）；种子流独立；降级只降采样不降真实性；材质扩展查 spec/material-extensions.md、显式 API 映射查 spec/explicit-api.md | 产物可运行、混合体来源逐项声明；组装中发现主体结构问题回步 6 不就地打补丁 | 换已验证资产或声明新写理由，不硬凑 | 亲眼组装 |
 | 6 渲染质量链（材质关+信息保留关） | 产物帧+前两关 PASS 记录+重要形体清单 | 达标帧+保留关记录 | 结构关过后才查材质：透射/反射/粗糙度/光照/颜色/细节对对象规格登记（spec/object-analysis.md §4 关 3），特效此时才准叠加且叠加后轮廓仍可读；按 spec/render-quality.md 质量链逐项核，色彩管理链查 spec/color-management.md，移动端查 spec/mobile-tbdr.md 带宽/分档；收尾过关 4 信息保留关：灰模（诊断 02）可见的重要形体在最终帧（10）仍可指认才 PASS，FAIL 用诊断模式逐层定位（spec/diagnostic-views.md、systems/diagnostic-views）回材质/光照/合成层修、不回结构 | §8 路由表对应 spec 的可测判据+身份光学条目可指认+重要形体逐件保留勾选 | 按病灶回对应 spec 修机制，一轮一变量；不许改结构迁就材质、不许特效掩盖结构 FAIL、保留 FAIL 不许回结构加形体补偿 | 亲眼+机械门 |
 | 7 机械门禁 lint/perf | 代码+场景计数 | lint/perf 报告 | 交付前必跑；改门禁规则后跑 lint --self-test 负对照 | tools/first-draft-gate.mjs lint 无吞代码/计数器只在注释，perf 不超预算档/declare 顶、资产尺度 0.4–2.5x、机位不埋坡且主体可见率达标（声明了就判，超限 OVER 禁交付） | 修代码/降采样降级，不改预算口径 | 机械门 |
-| 8 像素/帧门 | 诊断帧截图 | frame/pixel/density 报告 | 负对照须 FAIL 才算门有效 | tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs 全过且亲眼看帧 | 回第 5/6 段修画面，不调阈值过关 | 机械门+亲眼 |
+| 8 像素/帧门 | 诊断帧截图 | frame/pixel/density/separation 报告 | 负对照须 FAIL 才算门有效 | tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/subject-separation-gate.mjs（declared 框真判、无框 UNVERIFIED）全过且亲眼看帧 | 回第 5/6 段修画面，不调阈值过关 | 机械门+亲眼 |
 | 9 独立评审选优 | 候选帧+规格 | 五维质量+地板维+五维卓越（并列不合并）评分、胜者 | 评审只看规格与产物；至少两名独立评审同批匿名+锚样本同批标尺+分歧单独报告，跨轮绝对分不可比只认轮内配对与锚校正（spec/validation-protocol.md §10）；分维不取平均掩盖短板；卓越量表 spec/score-loop.md §8，机械 PASS 不冒充优秀；评审同时产 VRE 差异清单（目标/当前同模板分解+诊断十模式，spec/visual-reverse-engineering.md §1–§3），FAIL 项落成可观察差异行带初步归因与验证方法，不只给分数 | 地板维过门、tools/first-draft-gate.mjs candidates 增益账诚实、差异行三件套齐 | 无胜者回第 4 段重定变体轴；质量过门但卓越判「正确但平庸」回 1.5 段换概念 | 独立评审 |
 | 10 只修 FAIL | 评审 FAIL 项+VRE 差异清单 | 修正版+知识五级登记 | VRE 回环执行（spec/visual-reverse-engineering.md §4/§5）：每差异先生成竞争假设 A/B/C/D、单变量实验淘汰错误假设，禁直接改最终版碰运气；构图症状改机位前先查地面/天空盒边界→埋坡/可见率→前景占幅，同症状一轮无效下一轮换机制类；成立改动才合入，keep/change 限定改动面；一轮一机制变量；改动前留回滚点 | FAIL 项逐项复验、差异行状态更新附复核帧、知识按五级登记、spec/audit-checklist.md 八项报数值 | 同项两轮无提升转停机归因（假设全灭回 1.6 段、方向性差异回 1.5 段） | 亲眼+机械门复验 |
 | 11 停机/报告 | 全程账本 | 结论+成本账+未验证清单 | 停机三选一：达标/连续两轮无提升/预算耗尽 | 瓶颈归因（先验还是机制）、BLOCKED/UNVERIFIED 逐条列 | 不达标如实报，不缩分母不改口径 | 独立评审终判+亲眼报告 |
@@ -86,7 +86,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 
 ### 5.4 视觉门（数值审计不代替看图）
 - 交付前 headless 截图亲眼看首帧与诊断帧，五维自评（hook/构图/光色/材质/运动）；空画面/全黑/主体不可读直接 FAIL。
-- 可执行门：tools/frame-gate.mjs（主色占比>0.65 或中心亮度 SD<8 判空、暗像素占比>0.50 判全黑，18 张实拍校准零误杀；近白只 WARN）；tools/pixel-assert.mjs（暗/过曝/主体/色板断言，负对照须 FAIL）。两门测不了主体可读性，PASS 不代替看图。
+- 可执行门：tools/frame-gate.mjs（主色占比>0.65 或中心亮度 SD<8 判空、暗像素占比>0.50 判全黑，18 张实拍校准零误杀；近白只 WARN）；tools/pixel-assert.mjs（暗/过曝/主体/色板断言，负对照须 FAIL）；tools/subject-separation-gate.mjs（主体分离地板门，declare subjectBox 声明框真判占幅/有效分离/ΔE/轮廓，无框 verify 记 UNVERIFIED/PARTIAL）。分离门测分得开/够大，不测轮廓可命名与遮挡，PASS 不代替看图。
 - 作者评审分离：评审只看规格与产物；分维度评分不取平均掩盖短板；critic MAJOR 计数停机（0 MAJOR 或轮次上限）。
 - 判优与判错分离：五维质量量表判够不够好、卓越量表（惊艳/宣传图表现力/构图设计感/材质辨识度/第一眼停留，spec/score-loop.md §8）判值不值得停，两表并列不合并；机械门（density/frame/pixel）只判错，PASS≠优秀。
 - 机械门禁与像素/帧门顺序见流程链第 7/8 段；测量/推导/近似/搜索调参/循环作弊分开标注，未验证逐条 BLOCKED/UNVERIFIED。
@@ -108,15 +108,16 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 
 | 题材/问题 | 主 spec | 生成件 |
 |---|---|---|
-| 色彩互抢/曝光随手/阴影糊飘/接触发飘/饱和回收过暗 | spec/color-and-light.md（与 render-systems/artistic-assets 冲突以其为准，饱和×亮度联动 §12）+ spec/color-management.md | systems/lighting、systems/shadow-system、systems/contact-patch（方向接触影主实现）、systems/ambient-system、systems/gi-system、detail/color-order、detail/value-gradient、detail/sat-lum（饱和联动标定工具，rerun11 盲评输/平不叠终版，数值 COUPLED≠感知赢） |
+| 色彩互抢/曝光随手/阴影糊飘/接触发飘/饱和回收过暗 | spec/color-and-light.md（与 render-systems/artistic-assets 冲突以其为准，饱和×亮度联动 §12）+ spec/color-management.md | systems/lighting、systems/shadow-system、systems/contact-patch（方向接触影主实现，单测tests/final-audit-motion-contact.test.mjs）、systems/ambient-system、systems/gi-system、detail/color-order、detail/value-gradient、detail/sat-lum（饱和联动标定工具，rerun11 盲评输/平不叠终版，数值 COUPLED≠感知赢） |
 | 布光/IBL/程序化 PBR 三图/相机表 | spec/render-systems.md | systems/lighting（makeEnvIBL 环境主推）、systems/filament-system、systems/pbr-texture、systems/post-system、helpers/camera-table；helpers/envmap-darkband 降格棚拍窗条专用档 |
 | 天空/背景/云星 | spec/render-systems.md | systems/skybox（主推）；helpers/gradient-sky 降格极简档（纯渐变+太阳盘） |
 | 光照原理/物理单位 EV/HDR/GI 选型 | spec/lighting-theory.md | systems/gi-system、systems/filament-system |
 | 材质参数/配方/物品-材质匹配/材质扩展 | spec/light-and-material.md、spec/material-recipes.md、spec/material-extensions.md，参数表 catalog/material-catalog.md（32 类） | materials/material-router、materials/presets/* |
-| 水面/水下/焦散/泡沫/岸线 | spec/water-rendering.md | systems/water-system（池塘/近岸主推）、detail/water-body、detail/caustics、helpers/reflector（真平面倒影主推原语）；materials/presets/water 降格开箱双层近似 |
+| 水面/水下/焦散/泡沫/岸线 | spec/swash-system.md | 近岸冲流：浅水干湿/双涌浪/湿沙痕/侵蚀，PARTIAL |
+| spec/water-rendering.md | systems/water-system（池塘/近岸主推）、detail/water-body、detail/caustics、helpers/reflector（真平面倒影主推原语）；materials/presets/water 降格开箱双层近似 |
 | 海洋/涌浪/白浪/海平线 | spec/water-rendering.md §19（FFT 谱三级联/双列海况/λmin 泡沫历史/Jerlov 扩散透光，PARTIAL 已实渲标定2026-12-17/未独立盲评） | systems/ocean-system（CPU IFFT 参考实现，GPU compute 为移植路径） |
 | 近岸冲流/爬滩/湿沙痕/沙侵蚀滑塌/挖沙塑形 | spec/swash-system.md（浅水面水深干湿/松弛带双涌浪/Culmann 壁高/MPM 输沙，PARTIAL 单测+实渲2026-12-18/未独立盲评） | systems/swash-system（CPU 参考实现，GPU ping-pong/compute 为移植路径） |
-| 玻璃/棱镜/宝石/冰/透射（禁 opacity 冒充） | spec/transparent-media.md | systems/transparent-system、systems/material-identity（冰/雪/月身份三图同源；嵌套真透射 rerun11 盲评输不叠终版，慎用；旧 materials/presets/glass 仅远景近似） |
+| 玻璃/棱镜/宝石/冰/透射（禁 opacity 冒充） | spec/transparent-media.md | systems/transparent-system、systems/material-identity（冰/雪/月身份三图同源；嵌套真透射 rerun11 盲评输不叠终版，慎用；旧 glass 预设已退役 archive/） |
 | 岩石/地形/崖面/talus 裙/水系避让/团块删株 | spec/geology-assets.md + 三份 detail（见参考文件） | forms/rock、forms/stone-piece（单石过程形态/同源破裂 PARTIAL，§15）、forms/distant-ridge、forms/conical-mass、detail/section-terrain |
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree（阔叶乔木） |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑光束不对位 | spec/canopy-system.md（空隙一等实体四类+四指标+遮挡一场三用，PARTIAL） | systems/canopy（Forest>Stand>Crown>Branch>Cluster>Leaf，gapDose=0 叶墙 bypass） |
@@ -141,20 +142,23 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 材质闪烁/掠射不亮/远处发平/白炉/大场景阴影 | spec/graphics-foundations.md | detail/render-kernels、systems/specular-aa、systems/taa-system、systems/csm-system、systems/ltc-system、systems/gtao-system、systems/ssr-system、systems/ssgi-system |
 | draw 凑不下/剔除/透明穿插/滑步/帧账 | spec/engine-architecture.md、spec/perf-tiers.md §3/§7 | systems/scene-merge（场景级跨组/跨栋按材质签名合并+bake 顶点色，先分档后冻结）、systems/lod-system、detail/engine-kernels、detail/pipeline-kernels、detail/perf-budget |
 | 移动端 TBDR/带宽/分档降级 | spec/mobile-tbdr.md、spec/perf-tiers.md | detail/perf-budget、systems/lod-system、systems/post-system（分档） |
-| 动态壁纸/自然运动/循环/触摸反馈/帧序列 | spec/motion-system.md | systems/motion-system、detail/motion-beat |
+| 动态壁纸/自然运动/循环/触摸反馈/帧序列 | spec/motion-system.md | systems/motion-system、detail/motion-beat（单测tests/final-audit-motion-contact.test.mjs） |
 | 游戏系统/遭遇/反馈时序 | spec/game-systems.md | detail/motion-beat、detail/gameplay-kernels（软装甲/充能门/时机条/光影解谜/输入位掩码，PARTIAL） |
-| 镜头运动/滚动指挥/指针交互 | spec/camera-and-interaction.md | helpers/camera-table、systems/camera-feel（跟随手感/防穿地/前馈取景/负空间取景，PARTIAL） |
+| 镜头运动/滚动指挥/指针交互 | spec/camera-and-interaction.md | helpers/camera-table、systems/camera-feel（跟随手感/防穿地/前馈取景/负空间取景，PARTIAL 取景子集已实渲/运动手感未验） |
 | UI 布局/动效/玻璃控件 | spec/ui-and-motion.md | detail/ui-restraint |
 | 2D 光照/sprite 法线生成/alpha 浮雕/面积光半影/RC·HRC | spec/lighting-2d.md（五问题分账/剖面法线/可见性 Tier 0-3/fluence 代数/G0-G7 Gate，GPU 传输与真机 PARTIAL/BLOCKED） | systems/lighting2d（纯 JS CPU oracle：三核归一化/EDT·JFA/RNM/解析可见率/wedge 并集/RC 传输+一跳 bounce/DAG 执行核/deferred 对照/HRC 内存估算，单测 tests/lighting2d.test.mjs） |
-| 载具/角色控制器/跳跃缓冲/漂移/轨道制赛车/赛道 AI/步态执行 | spec/astra-gallery-mechanisms.md §2–§3（PARTIAL 单测/未实渲） | systems/locomotion-system、systems/nav-system（流场/视线抄近路/刷怪表/纯追踪）、detail/leg-locomotion（足端轨迹/二连杆 IK/相位钟；四足相位表仍 detail/animal-gait） |
-| 程序化音景/环境音/脚步/引擎音/合成混响/双耳/混音预设 | spec/astra-gallery-mechanisms.md §4 | systems/audio-scape（冲流专用仍 systems/swash-audio） |
-| 运行时掉帧/自适应分辨率/低配判定/空闲停渲 | spec/astra-gallery-mechanisms.md §5 | systems/quality-governor（静态预算档仍 detail/perf-budget 与 spec/perf-tiers.md） |
-| 卡通/赛璐珞/插画/版画/描边/色阶化/高度色带 | spec/astra-gallery-mechanisms.md §7 | systems/stylize-system（风格语言一致仍 detail/style-unity） |
-| 世界包外壳/加载失败阶梯/降级链/回放/房间码/无 GPU 兜底 | spec/astra-gallery-mechanisms.md §8（契约本体见 spec/camera-and-interaction.md §7） | detail/delivery-kernels、detail/software-raster（兼作 Node 确定性参考图 oracle） |
+| 载具/角色控制器/跳跃缓冲/漂移/轨道制赛车/赛道 AI/步态执行 | spec/astra-gallery-mechanisms.md §2–§3（PARTIAL 单测/未实渲/未独立评审） | systems/locomotion-system、systems/nav-system（流场/视线抄近路/刷怪表/纯追踪）、detail/leg-locomotion（足端轨迹/二连杆 IK/相位钟，PARTIAL 步态姿态已实渲一题/行走时序未验；四足相位表仍 detail/animal-gait） |
+| 程序化音景/环境音/脚步/引擎音/合成混响/双耳/混音预设 | spec/astra-gallery-mechanisms.md §4（PARTIAL 单测/未实渲/未独立评审，听感 UNVERIFIED） | systems/audio-scape（PARTIAL，听感 UNVERIFIED；冲流专用仍 systems/swash-audio） |
+| 运行时掉帧/自适应分辨率/低配判定/空闲停渲 | spec/astra-gallery-mechanisms.md §5（PARTIAL 单测/未实渲/未独立评审，无真机数据） | systems/quality-governor（PARTIAL；静态预算档仍 detail/perf-budget 与 spec/perf-tiers.md） |
+| 卡通/赛璐珞/插画/版画/描边/色阶化/高度色带 | spec/astra-gallery-mechanisms.md §7（PARTIAL 已实渲标定/未独立评审，合成链见该节降格说明） | systems/stylize-system（PARTIAL 已实渲标定；风格语言一致仍 detail/style-unity） |
+| 世界包外壳/加载失败阶梯/降级链/回放/房间码/无 GPU 兜底 | spec/astra-gallery-mechanisms.md §8（delivery-kernels：PARTIAL 单测/未实渲/未独立评审；software-raster 单列已实渲标定；契约本体见 spec/camera-and-interaction.md §7） | detail/delivery-kernels（PARTIAL 单测/未实渲/未独立评审）、detail/software-raster（PARTIAL 已作渲染器实渲标定，兼作 Node 确定性参考图 oracle，未与 GPU 交叉验证）、detail/replay-harness（PARTIAL 输入回放验证核：事件表→固定步回放→状态哈希序列→首分歧步定位，§15 第 5 项，只补验证手段） |
+| 花器官/瓣面杯形/薄组织透射/玻璃焦散缓存/光线遍历/标定去遮挡 | spec/camellia-mechanisms.md（PARTIAL 单测+held-out实渲/未独立评审） | systems/flower-organ（半径门控瓣面/共享喉部/落座/接触压平）、detail/thin-sheet（透射/shadow-through/介质/薄壳/同瓣传播）、detail/ray-bvh（无栈BVH oracle）、detail/caustic-grid（焦散网格+失效键） |
+| portal离轴渲染/平面反射湿面/斜率矩过滤/受控比较/飞行辅助/存储量语义 | spec/vitrine-mechanisms.md（PARTIAL 单测+held-out示意/未独立评审） | detail/portal-render（虚拟相机/斜切近平面/穿越）、detail/planar-reflection（湿润mip/图层代理）、detail/slope-moments（矩过滤/rEff）、detail/comparison-gate（A/B/repeat-A/观察契约）、detail/flight-dynamics（协调转弯/包线） |
+| 大场景/多镜头/离线渲染生产爆内存磁盘/并发失控/中间文件爆炸 | spec/production-governance.md（PARTIAL 单测+held-out模拟/未真机生产） | detail/production-governor（并发分波/资产去重/中间文件回收/渲染阶梯/缺帧/增长审计/实例化内存） |
 | 概念方向/主体预算/主体独立门/负空间构图 | spec/visual-design.md | —（流程段，无生成件） |
 | 画面差在哪不知/评审只给分/改参数碰运气/结论不知可否推广 | spec/visual-reverse-engineering.md（VRE 五阶段：目标分解/当前分解+诊断十模式/差异清单/假设实验/知识五级，段 9/10 执行方法） | systems/diagnostic-views、systems/surface-quality（曲面六项诊断） |
 | 外部视觉参考/采样抄靶/混合资产路线 | spec/visual-reference-library.md | tools/first-draft-gate.mjs target |
-| 评分闭环/配对盲评/审美审计/卓越量表 | spec/score-loop.md | detail/candidate-screen、detail/final-audit |
+| 评分闭环/配对盲评/审美审计/卓越量表 | spec/score-loop.md | detail/candidate-screen、detail/final-audit（单测tests/final-audit-motion-contact.test.mjs） |
 
 标准形体件 forms 共 17 件（当场新写有机形体必团块，优先组装）：forms/boat、forms/building、forms/camel、forms/conical-mass、forms/distant-ridge、forms/factory（工业厂房 PARTIAL，spec/coverage-gaps.md §4）、forms/fish（鱼/鳐 PARTIAL，§2）、forms/grass-clump、forms/kit（共享核：种子 RNG/放样/合并/噪声位移）、forms/palm、forms/person、forms/pine、forms/rock、forms/sdf-form（SDF 隐式融合生成件+四足配方，spec/geometry-theory.md §12）、forms/stone-piece（石板/卵石/碎屑过程形态+匹配破裂 PARTIAL，spec/geology-assets.md §15）、forms/tent、forms/tree（recipe 阔叶树四冠形+结构 LOD，spec/vegetation-and-forms.md §37）。
 
@@ -211,13 +215,17 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | spec/particles-and-post.md | 粒子分层/生命周期/软粒子 + 后处理链序与分档预算 |
 | spec/weather-system.md | 天气单一状态源:控制/派生/历史通道、太阳几何昼夜季节、降水接触、有限路径雾、锋面采样、闪电通道、湿面/积雪响应与分档预算（PARTIAL） |
 | spec/codevember-mechanisms.md | akella Codevember 30日逐个提炼:精确循环构造/烘焙容差/场驱动/视点限定成形/光传输分解/色带投票(PolyForm Noncommercial只学机制) |
-| spec/astra-gallery-mechanisms.md | Astra Worlds 画廊 96 投稿逐个提炼:控制与运动/导航感知/程序化音景/运行时自适应画质/镜头手感/NPR 链/交付契约与降级/玩法机制/渲染增量/文案封面(作品无许可证只学机制;生成件 PARTIAL 单测/未实渲) |
+| spec/astra-gallery-mechanisms.md | Astra Worlds 画廊 96 投稿逐个提炼:控制与运动/导航感知/程序化音景/运行时自适应画质/镜头手感/NPR 链/交付契约与降级/玩法机制/渲染增量/文案封面(作品无许可证只学机制;生成件 PARTIAL,实渲分级见§15第5项证据矩阵) |
+| spec/vitrine-mechanisms.md | felixpy/vitrine(MIT)评估提炼:存储量语义/观察契约/A/B-repeat-A/光栅portal/平面反射/斜率矩/飞行辅助(原创实现,PARTIAL) |
+| spec/camellia-mechanisms.md | jeantimex/camellia(MIT)提炼:半径门控瓣面/标定去遮挡传播/无栈BVH/焦散缓存分账/薄片透射三口径/介质状态机/解析薄壳(原创实现,PARTIAL) |
+| spec/production-governance.md | 卡兹克圆明园工作流帖提炼:环境探针/实例化共享/资产引用去重/并发分波/中间文件生命周期/增长审计/渲染阶梯/导演steering(原创实现,PARTIAL,作者自述数字不作定数) |
 | spec/mobile-tbdr.md | 移动 TBDR：tile 架构约束/带宽预算/分档降级 |
 | spec/explicit-api.md | 显式 API 映射：管线/同步/资源显式化纪律 |
 
 ### 题材资产
 | 文件 | 用途 |
 |---|---|
+| spec/swash-system.md | 近岸冲流：浅水干湿/双涌浪/湿沙痕/侵蚀，PARTIAL |
 | spec/water-rendering.md | 水体四场模型：高度/流场/光学体积/泡沫状态 + 光学深挖 + §19 FFT 谱合成海洋（PARTIAL） |
 | spec/transparent-media.md | 透明介质：Snell/Fresnel/TIR/色散/体积吸收/多层嵌套 |
 | spec/geology-assets.md | 岩石地形：岩性结构/节理侵蚀/分层遮罩/Form-Surface-Deliver |
@@ -261,6 +269,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | tools/frame-gate.mjs | 首帧门：空画面/全黑判定 |
 | tools/pixel-assert.mjs | 像素断言：暗/过曝/主体/色板，负对照须 FAIL |
 | tools/density-gate.mjs | 密度审计门，缺指标 PARTIAL |
+| tools/subject-separation-gate.mjs | 主体分离门：占幅/有效分离/ΔE/轮廓梯度，已接入 verify L1 聚合（declared 框 --subject > declare subjectBox > registry subjectBox；无框 UNVERIFIED/PARTIAL 不假 PASS；单测 tests/subject-separation-gate.test.mjs，校准 n=16+held-out 3） |
 | tools/drift-check.mjs | 文档-代码漂移检查：引用存在/计数声明对账（件数重导+断言数指针化）/孤儿可见 |
 | tools/verify.mjs | 验证通路单一入口：--level smoke/standard/full 聚合各门+案例库复跑+独立评审，declare/stats/binding/self-test 子命令 |
 
@@ -269,5 +278,5 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 - **规格层 spec/**：流程、路由、审计、数值靶、材质/光照参数表——与引擎无关，C++/Java/C#/Unity/Unreal/Three.js 通用，先读这层。
 - **目录层 catalog/**：资产索引与 32 类材质目录（PBR 参数/贴图规格/匹配词），参数可直接抄进任何引擎的材质系统。
 - **适配层 adapters/**：参考实现。当前只有 adapters/threejs/（THREE 由调用方注入，纯函数核可单测）；移植到其他引擎时按 spec/engine-adapter.md 接口规格+catalog 参数表重写生成件，保留纯函数核逻辑（噪声/密度/散布/标定公式与语言无关），只换几何/材质/纹理 API；MAGE 无资料未适配，待填实区见该文件 §6。
-- **工具层 tools/**：6 件必备门——tools/verify.mjs（验证通路单一入口，spec/verification-pipeline.md）、tools/first-draft-gate.mjs（一稿门禁 target/form/lint/perf/candidates）、tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/drift-check.mjs；零依赖 Node，输入截图 PNG 与文档，与渲染引擎无关。
+- **工具层 tools/**：7 件必备门——tools/subject-separation-gate.mjs（主体分离门，已接入 verify L1；declare 写 subjectBox:[x0,y0,x1,y1] 归一化紧贴主体，无框记 UNVERIFIED/PARTIAL）、tools/verify.mjs（验证通路单一入口，spec/verification-pipeline.md）、tools/first-draft-gate.mjs（一稿门禁 target/form/lint/perf/candidates）、tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/drift-check.mjs；零依赖 Node，输入截图 PNG 与文档，与渲染引擎无关。
 - **测试层 tests/**：纯函数核单测，零外部依赖；需宿主引擎的几何测试在各适配层内自备。

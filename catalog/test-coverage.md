@@ -1,0 +1,177 @@
+# 单测覆盖与 PARTIAL 标注清单（2026-12-20 缺口C 快照）
+
+本文件是 catalog/asset-index.md 的标注清单：无直引单测的生成件逐件登记在此，
+asset-index 头部指针指到本文件；drift-check check 5/10 机械保证每个 adapters
+.js 都在 asset-index 清单内（本文件不另设清单条目，避免重复计数），覆盖数
+按下方口径机械重导，不靠手数。快照会过期：增删生成件或单测后必须重导并
+更新本文件日期与计数，旧计数不得继续引用。
+
+## 1. 覆盖口径（机械重导）
+
+- 分母：adapters/threejs/ 下全部 .js 生成件（systems/detail/forms/helpers/
+  materials 含 presets），不含 archive/ 退役件、不含 tools/ 与 tests/ 本身。
+- 已覆盖：至少一份 tests/*.mjs 以相对路径 import（静态 `from` 或动态
+  `import()`）直引该 .js。只被其他生成件 import（传递导入）、只在测试文本里
+  出现名字、或有同名测试文件，均**不算**直引覆盖。
+- 同名≠同实现（两层意思，都已实证）：
+  1. 名字相同/相近不等于测了该件。例：tests/camellia-kernels.test.mjs 含
+     子串 "camel" 但不测 forms/camel；tests/water-lighting、water-optics
+     测 systems/water-system，不测 materials/presets/water；
+     tests/shadow.test.mjs 直引 systems/shadow-system，systems/contact-patch
+     在该文件里只经转发被传递导入（2026-12-20 第二批已另补直引单测，
+     见 §2；此例只说明口径，不再表示 contact-patch 无直引）；tests/material-router.test.mjs 不直引
+     materials/nature、built、organic（三者经 material-router 传递导入）；
+     tests/quality-governor.test.mjs 不直引 detail/perf-budget（经
+     quality-governor 传递导入）。
+  2. 同名量跨件不同义：yaw 两族、深度三域、墨线双口径见
+     spec/astra-gallery-mechanisms.md §15 第 6 项；未覆盖件的同名量仍须
+     逐件核代码，不得由该条外推。
+- 直引覆盖只证明「有单测入口」，不证明断言强度、实渲或独立评审；后三者
+  按 §3 的 PARTIAL 三格口径另行标注。
+
+重导命令（包根目录执行，输出分母/已覆盖/无直引数与无直引清单）：
+
+```sh
+node -e "
+const fs=require('fs'),path=require('path');
+const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
+const ad=walk('adapters').filter(f=>f.endsWith('.js'));
+const cov=new Set();
+for(const t of walk('tests').filter(f=>f.endsWith('.mjs')))
+  for(const m of fs.readFileSync(t,'utf8').matchAll(/(?:from\s*|import\s*\(?\s*)['\"](\.[^'\"]+)['\"]/g))
+    cov.add(path.normalize(path.join(path.dirname(t),m[1])));
+const unc=ad.filter(a=>!cov.has(a));
+console.log('adapters='+ad.length,'direct-covered='+(ad.length-unc.length),'uncovered='+unc.length);
+unc.forEach(a=>console.log(a));
+"
+```
+
+## 2. 计数与补测（2026-12-20）
+
+- 重导结果（补测前）：分母 142 件、直引覆盖 95 件、无直引 47 件。
+  此前「47/141」的分母已过期（其后新增 detail/production-governor 一件且
+  带单测），无直引数仍为 47，分母应为 142。
+- 本轮补测 5 件纯核（上限内）：detail/audit-gate、detail/candidate-screen、
+  detail/color-order、detail/value-gradient、systems/filament-system
+  （纯公式段），单测 tests/pure-kernels-coverage.test.mjs，判据为解析
+  真值/恒等式/负对照。补测后：直引覆盖 100 件、无直引 42 件。
+- 第二批补测 3 件下一批优先件（2026-12-20 同日）：detail/final-audit、
+  detail/motion-beat、systems/contact-patch，单测
+  tests/final-audit-motion-contact.test.mjs，判据同上（解析真值/
+  恒等式/负对照，探针先验边界）。补测后机械重导：直引覆盖 103 件、
+  无直引 39 件（103/142）。探针发现 final-audit 两处与自述病灶冲突的
+  静默吞没并已修生成件：shipVerdict 未知状态曾判 SHIP（现列 unknown
+  判 PARTIAL，零门无证据同判 PARTIAL）、regression 新增维 NaN 曾判
+  OK（现 delta 记 null、added/removed 列名判 PARTIAL，REGRESSED
+  优先）；契约内行为不变，单测已锁定。残项未改：motion-beat
+  contactAudit 空 planned 真空 SYNCED、loopSeam 空状态真空 SEAMLESS
+  （调用方契约，待主线裁决是否加空输入判定），不因已有直引宣称无残项。
+- 无直引 39 件中 4 件为传递导入（被已覆盖件 import，但无直测断言）：
+  detail/perf-budget、materials/nature、materials/built、materials/organic。
+  其余 35 件无任何 import 路径触及。
+- 下表分类：纯核=零/少宿主依赖、可低成本补直测（下一批优先）；
+  传递=传递导入无直测；宿主=需 THREE/场景/mock 或实渲才测得动；
+  数据=参数表为主、宜做表完整性断言。分类不改变标注：39 件一律
+  「无直引单测」如实标注，不因传递导入或历史未随包计数升格。
+
+| 件 | 分类 | 备注/下一步 |
+|---|---|---|
+| detail/building-parts | 纯核 | 构件完整性/窗墙比可解析断言 |
+| detail/caustics | 纯核 | causticValue 纯函数段可测；GLSL 注入段需宿主 |
+| detail/composition-anchor | 纯核 | 锚点误差/边距判读可测 |
+| detail/contact-realism | 纯核 | 间隙/支撑判读可测 |
+| detail/density-budget | 纯核 | 分档/分配恒等式可测（density-gate 工具另有单测，不等于本件） |
+| detail/feather-layer | 宿主 | 依赖 forms/kit 几何，布局函数段可拆测 |
+| detail/instance-gradient | 纯核 | 散布梯度函数段可测，fillInstances 需宿主 |
+| detail/jellyfish | 宿主 | 组合范例保留件，不强化；通用机制已提炼三件且有单测 |
+| detail/pattern-texture | 宿主 | 依赖 systems/pbr-texture，花纹场函数段可拆测 |
+| detail/perf-budget | 传递+纯核 | 经 quality-governor 传递导入；预算表/降级阶梯宜直测 |
+| detail/person-pose | 纯核 | 关节限位/重心判读可测 |
+| detail/proportion | 纯核 | 头身比/轮廓收分可测 |
+| detail/reference-sampling | 纯核 | 依赖 color-order/value-gradient（本轮已补测），采样函数可测 |
+| detail/routing-precision | 纯核 | 路由打分/闭包可测 |
+| detail/section-terrain | 宿主 | 依赖 systems/pbr-texture，地层色函数段可拆测 |
+| detail/smooth-normals | 纯核 | 数组几何输入可测（法线单位长/折痕角） |
+| detail/style-unity | 纯核 | 风格距离/混搭判读可测 |
+| detail/surface-relief | 纯核 | 分档/频率带可测 |
+| detail/timber-kit | 宿主 | 依赖 forms/kit 几何 |
+| detail/ui-restraint | 纯核 | 面积/对比度（WCAG 公式）可测 |
+| detail/uv-pole | 纯核 | 三平面权重和=1 等恒等式可测 |
+| detail/vegetation-audit | 纯核 | 簇密度/色差判读可测 |
+| detail/water-body | 纯核 | fresnel/depthColor 解析锚可测（与 water-system 光学核分工，勿混同） |
+| forms/camel | 宿主 | 形体件，需几何断言或实渲；与 camellia 无关（同名陷阱） |
+| forms/palm | 宿主 | 同上 |
+| forms/person | 宿主 | 同上 |
+| forms/pine | 宿主 | 同上；测试文本多处出现 pine 子串均非直引 |
+| helpers/camera-table | 宿主 | pose 插值可用假 cam 对象低成本测，下一批候选 |
+| helpers/emissive-ladder | 宿主 | breathe 纯算术段可测，材质构造需 THREE |
+| helpers/envmap-darkband | 宿主 | 降格专用档，优先级低 |
+| helpers/gradient-sky | 宿主 | 降格极简档，优先级低 |
+| helpers/reflector | 宿主 | 真平面倒影原语，需宿主场景 |
+| materials/built | 传递+数据 | 经 material-router 传递导入；宜补表键完整性直测 |
+| materials/nature | 传递+数据 | 同上 |
+| materials/organic | 传递+数据 | 同上 |
+| materials/presets/water | 宿主 | 降格开箱近似；water-* 单测测的是 water-system 不是本件 |
+| materials/presets/water-curtain | 宿主 | 材质预设，需宿主 |
+| systems/skybox | 宿主 | skyPreset/sunDirection 纯函数段可拆测 |
+| systems/vegetation-system | 宿主 | 历史计数未随包（见 asset-index），不算覆盖；散布函数段可拆测 |
+
+## 3. PARTIAL 升格措辞统一口径
+
+PARTIAL 后必须带齐三格，缺格视为标注不完整：
+
+1. 单测格：单测指针（tests/…）或「无直引单测」；
+2. 实渲格：未实渲 / 子集已实渲（必须带子集限定，裸写「已实渲标定」
+   视为过度宣称）/ 已实渲标定 / held-out 实渲 / held-out 示意 /
+   held-out 模拟——后三者须注明包外 validation 路径，示意与模拟
+   不得写成实渲；
+3. 评审格：未独立评审 / 已盲评（注明轮次与残项）。
+
+真机/听感/GPU 等残项另以 UNVERIFIED/BLOCKED 标注，不并入实渲格。
+措辞升格（如「未实渲」→「子集已实渲」）不等于摘 PARTIAL；摘帽须
+真独立评审 + 逐件残项至少一项落地（画廊十件口径，见
+spec/astra-gallery-mechanisms.md §15 第 5 项证据矩阵）。
+
+### 3.1 子集矩阵（2026-12-20 核对，asset-index 已按此修正）
+
+| 子集 | 件 | 统一措辞 |
+|---|---|---|
+| 画廊十件 | systems/locomotion-system、systems/nav-system、detail/gameplay-kernels、detail/delivery-kernels | PARTIAL 单测/未实渲/未独立评审（回放证确定性，不证手感/场景行为/可玩平衡/真壳 IO） |
+| 画廊十件 | systems/audio-scape | PARTIAL 单测/未实渲（仅信号统计）/未独立评审，听感 UNVERIFIED |
+| 画廊十件 | systems/quality-governor | PARTIAL 单测/未实渲/未独立评审，无真机数据（阈值起始带） |
+| 画廊十件 | systems/camera-feel | PARTIAL 单测/取景子集（chaseStep+aspectFov）已实渲、运动手感未验/未独立评审 |
+| 画廊十件 | detail/leg-locomotion | PARTIAL 单测/步态姿态子集已实渲一题、行走时序未验/未独立评审 |
+| 画廊十件 | systems/stylize-system、detail/software-raster | PARTIAL 单测/已实渲标定（软件渲染 held-out，非真 GPU）/未独立评审；software-raster 另注未与 GPU 交叉验证 |
+| 回放核 | detail/replay-harness | PARTIAL 单测/只补验证手段（不摘十件 PARTIAL）/未独立评审，真机/听感/GPU UNVERIFIED |
+| camellia 四件 | systems/flower-organ、detail/ray-bvh、detail/caustic-grid、detail/thin-sheet | PARTIAL 单测 tests/camellia-kernels.test.mjs/held-out 实渲（包外 validation/camellia-20261219）/未独立评审，真 GPU UNVERIFIED |
+| vitrine 五件 | detail/portal-render、detail/planar-reflection、detail/slope-moments、detail/comparison-gate、detail/flight-dynamics | PARTIAL 单测 tests/vitrine-kernels.test.mjs/held-out 示意（包外 validation/vitrine-20261219，CPU 实渲三列为单人自评）/未独立评审，真 GPU UNVERIFIED |
+| 主体分离门 | tools/subject-separation-gate.mjs（工具层，非生成件，不进 §2 分母） | 单测 tests/subject-separation-gate.test.mjs/held-out 校准（包外，见 spec/evidence-ledger.md 主体分离门条目）/未独立评审；已接入 tools/verify.mjs L1 聚合（declared 框 --subject > declare subjectBox > registry subjectBox 真判；无框记 UNVERIFIED/PARTIAL 不假 PASS，显式豁免记 WARN） |
+| lighting2d | systems/lighting2d | 单测 tests/lighting2d.test.mjs/CPU oracle+held-out 五材质移动光三帧（包外）/未独立盲评；GPU 传输与真机 PARTIAL/BLOCKED，MAGE 审计 BLOCKED |
+| production-governor | detail/production-governor | PARTIAL 单测 tests/production-governor.test.mjs/held-out 模拟（包外 validation/khazix-20261220，非实渲非真机生产）/未独立评审，真机生产 UNVERIFIED |
+
+本轮在 asset-index 内修正的过期措辞：camera-feel 路由行「未实渲验证」
+→取景子集已实渲；stylize-system 路由行「未实渲验证」→已实渲标定；
+nav/quality/audio/delivery/gameplay 路由行补「未独立评审」格；
+software-raster 路由行补实渲/评审格；camellia/vitrine「同上单测」
+→显式单测指针并补实渲格；lighting2d 路由行补单测/评审格。
+
+### 3.2 原待主线项状态（2026-12-20 第二批补测时逐项核实）
+
+- README.md 单测份数：已落地。第一批后已改 78 份；第二批新增
+  tests/final-audit-motion-contact.test.mjs 一份，本批同步改 79 份
+  并登记补测三件（drift-check check 10 计数对账）。
+- SKILL.md §8 路由表：delivery/software-raster 已拆件落地
+  （delivery-kernels PARTIAL 单测/未实渲/未独立评审；software-raster
+  单列已实渲标定）；subject-separation-gate 已接入 verify L1 且参考
+  文件表行带单测指针，工具层段仍无单测指针/PARTIAL 三格，残项保留；
+  gameplay-kernels 行（游戏系统）仍只标 PARTIAL、无证据三格，残项保留。
+  SKILL 其余画廊/camellia/vitrine/production/lighting2d 行与 §3.1
+  矩阵一致，无需改。
+- spec/astra-gallery-mechanisms.md §15 第 5 项首句「十件生成件只有
+  单测证据」仍为升格前旧述，与同节后文证据矩阵矛盾，残项保留
+  （建议主线修正或加历史标注）；§7 链序「未实渲验证」已核实指
+  tonemap 前后 A/B 等残项且原文已写明残项范围，与 stylize 已实渲
+  标定不矛盾，保留。
+- tools/verify.mjs 接入 subject-separation-gate：已落地（L1 聚合，
+  declared 框真判、无框 UNVERIFIED/PARTIAL、坏框 FAIL 不降级绕过、
+  显式豁免 WARN 不计 PASS；见 §3.1 主体分离门行）。

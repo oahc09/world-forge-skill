@@ -53,6 +53,13 @@ ok('meter error late ms',me.errorMs>0&&near(me.errorMs,30,1e-9)&&me.grade==='per
 ok('meter grades',meterError(.5,.53,{period:1}).grade==='perfect'
   &&meterError(0,.1,{period:1}).grade==='good'&&meterError(0,.3,{period:1}).grade==='off');
 ok('meter early sign',meterError(0,.95,{period:1}).errorMs<0);
+// 阈值参数化:80ms 默认 good,放宽 perfectMs=100 变 perfect;非法阈值抛错
+ok('meter thresholds parameterized',
+  meterError(.58,.5,{period:1}).grade==='good'
+  &&meterError(.58,.5,{period:1,perfectMs:100,goodMs:200}).grade==='perfect'
+  &&meterError(.58,.5,{period:1,perfectMs:10,goodMs:50}).grade==='off');
+th=false;try{meterError(0,0,{perfectMs:200,goodMs:100});}catch{th=true;}
+ok('guard meter thresholds',th);
 th=false;try{timingMeter(1,{period:0});}catch{th=true;}
 ok('guard meter period',th);
 
@@ -74,6 +81,10 @@ for(let ph=0;ph<1;ph+=.07){
 ok('rarity tide monotone',mono);
 th=false;try{rarityGate(.5,.5,[{tide:[0,1]}]);}catch{th=true;}
 ok('rarity guard tier',th);
+// 回归:非有限输入抛错,不静默回 common
+th=false;try{rarityGate(NaN,.5);}catch{th=true;}
+let th2=false;try{rarityGate(.5,Infinity);}catch{th2=true;}
+ok('rarity guard non-finite',th&&th2);
 
 // ---- AoE 预警:单调 / 端点 / 晚窗 ----
 ok('telegraph start zero',aoeTelegraph(3,1.5,{total:1.5}).fill===0
@@ -123,6 +134,72 @@ th=false;try{packInputMask({},Array.from({length:32},(_,i)=>'k'+i));}catch{th=tr
 ok('mask guard 31 keys',th);
 th=false;try{unpackInputMask(3,[]);}catch{th=true;}
 ok('mask guard empty keys',th);
+
+
+// ---- 第1轮B组回归:非有限/畸形输入不得静默 NaN(探针复现后修) ----
+{const th2=f=>{try{f();return false;}catch{return true;}};
+ok('guard non-finite cfg/dt',th2(()=>softArmor(10,50,{regenPerSec:Infinity},0))
+  &&th2(()=>holdCharge(.5,true,0,{rate:Infinity}))&&th2(()=>holdCharge(.5,true,Infinity))
+  &&th2(()=>timingMeter(NaN))&&th2(()=>timingMeter(1,{period:Infinity}))
+  &&th2(()=>meterError(.5,.5,{period:Infinity}))
+  &&th2(()=>aoeTelegraph(Infinity,1))&&th2(()=>aoeTelegraph(1,1,{total:Infinity})));
+ok('guard sun/shadow finite',th2(()=>sunShadowPolygons([{x:0,z:0,w:1,d:1,h:1}],{azimuth:NaN}))
+  &&th2(()=>sunShadowPolygons([{x:NaN,z:0,w:1,d:1,h:1}],{}))
+  &&th2(()=>inShadow({x:NaN,z:0},[])));
+ok('guard rarity malformed band',th2(()=>rarityGate(.5,.9,[{tier:'x',phase:[.4]}]))
+  &&th2(()=>rarityGate(.5,.9,[{tier:'x',tide:[0,NaN]}])));
+ok('guard mask dup/non-int',th2(()=>packInputMask({a:true},['a','a']))
+  &&th2(()=>unpackInputMask(NaN,['a']))&&th2(()=>unpackInputMask(1.9,['a','b']))
+  &&th2(()=>unpackInputMask(-1,['a'])));
+// dt=0 解析值:无回充无衰减,爆发份额照常吸收
+ok('dt0 exact',softArmor(100,100,CFG,0).taken===60
+  &&holdCharge(.5,true,0)===.5&&holdCharge(.5,false,0)===.5);
+}
+
+// ---- 变异审计补强(2026-12-19 第2轮E组:漏检变异→解析值钉住) ----
+{const th2=f=>{try{f();return false;}catch{return true;}};
+// G1 holdCharge decay 3→1.5 曾漏检(只查方向/有界):钉解析值
+// decay=3 时 0.1s 掉 0.3、rate=1 时 0.25s 充 0.25。
+ok('mut holdCharge exact rate/decay',
+  near(holdCharge(1,false,.1),.7,1e-12)
+  &&near(holdCharge(.5,false,.1),.2,1e-12)
+  &&near(holdCharge(0,true,.25),.25,1e-12));
+// G3 aoeTelegraph urgentAt>0 守卫删除曾漏检(只查 total):urgentAt<=0 抛错。
+ok('mut aoe urgentAt guard',
+  th2(()=>aoeTelegraph(3,1,{urgentAt:0}))
+  &&th2(()=>aoeTelegraph(3,1,{urgentAt:-1})));
+}
+
+// ---- 第4轮J组:模糊探针真 bug 回归 ----
+// '__proto__' 键曾被原型 setter 吞掉(unpack 返 {});pack 读原型链真值凭空置位
+{const KEYS2=['__proto__','constructor','toString'];
+ const o=unpackInputMask(0b101,KEYS2);
+ ok('mask proto keys own + round trip',
+   Object.hasOwn(o,'__proto__')&&o['__proto__']===true
+   &&Object.hasOwn(o,'constructor')&&o['constructor']===false
+   &&Object.hasOwn(o,'toString')&&o['toString']===true
+   &&packInputMask(o,KEYS2)===0b101
+   &&packInputMask({},KEYS2)===0
+   &&unpackInputMask(0,['__proto__'])['__proto__']===false);
+ const th2=f=>{try{f();return false;}catch{return true;}};
+ ok('mask non-string keys throw',
+   th2(()=>unpackInputMask(1,[1]))&&th2(()=>packInputMask({},['1',1])));}
+
+// ---- C线回归:aoe urgentAt>total 抛错(urgency 开场即半满的静默语义破坏) ----
+{ const th3=f=>{try{f();return false;}catch{return true;}};
+  ok('C aoe urgentAt>total throws',
+    th3(()=>aoeTelegraph(3,1.5,{total:1.5,urgentAt:3}))
+    &&aoeTelegraph(3,1.5,{total:1.5,urgentAt:1.5}).urgency===0); }
+
+// ---- C线变异补测:P-M5 perfect 边界含等 / P-M10 阴影方向 / P-M12 池上限 ----
+ok('C meter perfect boundary inclusive',
+  meterError(0.5625,0.5,{perfectMs:62.5,goodMs:100}).grade==='perfect');
+ok('C shadow extends anti-sun',
+  sunShadowWalkable([{x:0,z:0,w:2,d:2,h:10}],{x:0,z:-8},
+    {azimuth:0,elevation:Math.PI/4})
+  &&!sunShadowWalkable([{x:0,z:0,w:2,d:2,h:10}],{x:0,z:8},
+    {azimuth:0,elevation:Math.PI/4}));
+ok('C armor pool capped at poolMax',softArmor(0,100,{},10).pool===100);
 
 console.log(`gameplay-kernels: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

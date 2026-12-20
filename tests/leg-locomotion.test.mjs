@@ -91,6 +91,13 @@ let amx=0;
 for(let u=0;u<=1.001;u+=.01)amx=Math.max(amx,attackEnv(u,{attack:.3}));
 ok('attack bounded <=1', amx<=1);
 ok('attackEnv full-attack smooth', near(attackEnv(.5,{attack:1}),.5));
+// 回归:attack<1 循环拼接 C1 连续——两端值 0 且斜率同趋 0(旧线性衰减 u=1- 斜率 -1.43 折角)
+{
+  const e=1e-6,s0=(attackEnv(e,{attack:.3})-attackEnv(0,{attack:.3}))/e;
+  const s1=(attackEnv(1,{attack:.3})-attackEnv(1-e,{attack:.3}))/e;
+  ok('attackEnv loop wrap C1', attackEnv(0,{attack:.3})===attackEnv(1,{attack:.3})
+    &&Math.abs(s0)<1e-3&&Math.abs(s1)<1e-3);
+}
 
 // ---- 刚性摆/步幅实测/人群 ----
 let rmx=0;
@@ -109,6 +116,68 @@ ok('crowd deterministic', JSON.stringify(cp1)===JSON.stringify(cp2)
 ok('crowd phase range + speed spread', cp1.phase.every(p=>p>=0&&p<1)
   &&cp1.speed.some(sv=>sv!==1)&&cp1.speed.every(sv=>sv>.8&&sv<1.2));
 ok('crowd guard', throws(()=>crowdPhases(0,1)));
+
+
+// ---- 第1轮B组回归 ----
+ok('guard non-finite phase/foot',throws(()=>gaitFrequency(NaN,1))
+  &&throws(()=>walkPhase(Infinity,1))&&throws(()=>footCycle(NaN,.5))
+  &&throws(()=>footCycle(.75,.5,{lift:-1}))&&throws(()=>phaseClock(NaN,0,1))
+  &&throws(()=>bellEnv(NaN))&&throws(()=>attackEnv(.5,{attack:NaN}))
+  &&throws(()=>rigidSwing(NaN))&&throws(()=>slipRatio(NaN,1)));
+// bend 非 ±1 旧版 ok:true 但 FK 不落 foot(假成立),现抛错;±1 的 FK 往返仍精确
+ok('IK bend guard + FK exact',throws(()=>twoLinkIK([0,0],[1,0],1,1,0))
+  &&throws(()=>twoLinkIK([0,0],[1,0],1,1,2))
+  &&throws(()=>twoLinkIK([0,0],[NaN,0],1,1))
+  &&[1,-1].every(b=>{const r=twoLinkIK([0,0],[1,.5],1,1,b);
+    const f=fk2(r.a1,r.a2,1,1);return r.ok&&near(f[0],1,1e-9)&&near(f[1],.5,1e-9);}));
+ok('stride/crowd guards',throws(()=>strideFromDisplacement([[0],[NaN]],1))
+  &&throws(()=>strideFromDisplacement([[0,0],[1]],1))
+  &&throws(()=>strideFromDisplacement([[0],[1]],1,Infinity))
+  &&throws(()=>crowdPhases(2.5,1))&&throws(()=>crowdPhases(3,1,{spread:NaN})));
+// 确定性:同输入逐位同输出(足端/包络)
+ok('deterministic foot/env',JSON.stringify(footCycle(.37,.6,{stride:2,lift:.2}))
+  ===JSON.stringify(footCycle(.37,.6,{stride:2,lift:.2}))
+  &&attackEnv(.37)===attackEnv(.37)&&bellEnv(.37)===bellEnv(.37));
+
+// 回归(2026-12-19 第2轮D组 §15.1):命名空间别名键 leg.* 与裸键同对象,旧键兼容
+ok('leg.* alias keys same object',
+  LEG_PHASES['leg.walk']===LEG_PHASES.walk&&LEG_PHASES['leg.trot']===LEG_PHASES.trot
+  &&LEG_PHASES['leg.tripod']===LEG_PHASES.tripod
+  &&LEG_PHASES['leg.walk'].duty===.62&&LEG_PHASES['leg.trot'].duty===.4);
+
+// ---- 第8轮量级守卫:twoLinkIK 缩放求解 ----
+// 旧版 l=1e160 时 d²/l² 溢出,a1/a2 全 NaN 却 ok:true;现按 max(l1,l2,reach)
+// 缩放,角度与单位尺度同构(FK 在单位尺度落 foot)。hip/foot 异号极值
+// 间距本身溢出则抛错。
+{const big=twoLinkIK([0,0],[1e160,0],1e160,1e160,1);
+ const unit=twoLinkIK([0,0],[1,0],1,1,1);
+ const f=fk2(big.a1,big.a2,1,1);
+ ok('R8 IK huge l scaled finite + ok',
+   big.ok&&Number.isFinite(big.a1)&&Number.isFinite(big.a2)
+   &&near(big.a1,unit.a1,1e-12)&&near(big.a2,unit.a2,1e-12)
+   &&near(f[0],1,1e-9)&&near(f[1],0,1e-9));
+ const huge=twoLinkIK([0,0],[1,0],1e308,1e308,-1);
+ ok('R8 IK l sum overflow finite angles',
+   Number.isFinite(huge.a1)&&Number.isFinite(huge.a2)&&huge.ok);
+ ok('R8 IK hip/foot span overflow throws',
+   throws(()=>twoLinkIK([-1e308,0],[1e308,0],1,1)));}
+
+// ---- C线(2026-12-19 时序回放)回归 ----
+// IK 尺度:微尺度可达/不可达 ok 判定与常尺度同口径(旧版 1e-12 不可达 ok:true)
+{ let scaleOk=true;
+  for(const s of [1,1e-6,1e-9,1e-12,1e6]){
+    if(twoLinkIK([0,0],[3*s,0],s,s,1).ok)scaleOk=false;      // reach=3s>2s
+    if(!twoLinkIK([0,0],[0.1*s,0],s,s,1).ok)scaleOk=false;   // 近折叠可达
+    if(!twoLinkIK([0,0],[0,0],s,s,1).ok)scaleOk=false;       // 全折叠可达
+    const r=twoLinkIK([0,0],[1.2*s,0.5*s],s,s,-1),f=fk2(r.a1,r.a2,s,s);
+    if(!r.ok||Math.hypot(f[0]-1.2*s,f[1]-0.5*s)>1e-9*s)scaleOk=false; }
+  ok('C IK ok scale-invariant',scaleOk);
+  ok('C crowdPhases float seed throws',throws(()=>crowdPhases(3,1.5))); }
+
+// ---- C线变异补测:G-M9 rigidSwing 相位符号 ----
+ok('C rigidSwing phase sign',
+  Math.abs(rigidSwing(0,{amp:.5,freq:1,phase:Math.PI/2})-.5)<1e-12
+  &&Math.abs(rigidSwing(0,{amp:.5,freq:1,phase:-Math.PI/2})+.5)<1e-12);
 
 console.log(`leg-locomotion: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

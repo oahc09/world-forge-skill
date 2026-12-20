@@ -9,11 +9,14 @@
  *       [--declare <file>] [--stats <file>] [--density <metrics.json>]
  *       [--lint <file>[,<file>...]] [--shot <shot.png> [--night]]
  *       [--entry <index.html>] [--bypass <shot.png>] [--manual <review.json>]
+ *       [--subject x0,y0,x1,y1] [--subject-waive <reason>]
  *       [--jobs n] [--cache|--no-cache]
  *       [--skip L2,L3 --skip-reason <text>] [--dry-run] [--out <dir>] [--json]
  *   node tools/verify.mjs declare <declare.md|declare.json> [--json]
  *   node tools/verify.mjs stats <stats.json> [--json]
  *   node tools/verify.mjs density <metrics.json> [--json]
+ *   node tools/verify.mjs separation <shot.png> [--subject x0,y0,x1,y1]
+ *       [--declare <file>] [--waive <reason>] [--json]
  *   node tools/verify.mjs binding <entry.html> <shot.png> [--query q] [--json]
  *   node tools/verify.mjs self-test [--json]
  *
@@ -28,6 +31,11 @@
  * registry densityMetrics > 案例目录 density.json > 基线图
  * pixel-assert 实测 edgeShare (仅此一项可实测, 其余缺失记
  * PARTIAL/UNVERIFIED 不缩分母, 不编造 parts/预算指标).
+ * subject-separation-gate 进 L1: declared 主体框来源优先级 =
+ * --subject 显式 > declare subjectBox (json 字段 / md 行) >
+ * registry 逐题 subjectBox; 框为可选输入, 无框记 UNVERIFIED/
+ * PARTIAL 不假 PASS (auto 估计封顶 WARN 不作正式判定, 不跑),
+ * 有框真判 PASS/WARN/FAIL, --subject-waive 显式豁免记 WARN.
  * 零依赖 Node. 案例库不在包内: --case-lib 或默认研究目录探测,
  * 找不到时 L2 记 BLOCKED, L0/L1 照常.
  */
@@ -76,6 +84,53 @@ function tail(text, n = 4) {
   return String(text || '').trim().split('\n').slice(-n).join(' | ').slice(0, 600);
 }
 
+/* ---------- 主体分离门 declared 框: 来源与校验 ---------- */
+// 框是可选输入 (spec-first 声明, 紧贴主体): 优先级 --subject >
+// declare subjectBox > registry 逐题 subjectBox. 无框不跑 auto
+// 估计定论 (auto 可能选错主体, 门内封顶 WARN), verify 记
+// UNVERIFIED/PARTIAL; 有框才真判. 豁免须显式理由, 记 WARN.
+export function isSubjectBox(b) {
+  return Array.isArray(b) && b.length === 4
+    && b.every(v => typeof v === 'number' && Number.isFinite(v)
+      && v >= 0 && v <= 1)
+    && b[2] > b[0] && b[3] > b[1];
+}
+export function parseSubjectArg(s) {
+  if (typeof s !== 'string') return null;
+  const v = s.split(',').map(Number);
+  return isSubjectBox(v) ? v : null;
+}
+// registry 逐题框字段: subjectBox | subject.box | rerun.subjectBox
+export function caseSubjectBox(c) {
+  const b = c?.subjectBox ?? c?.subject?.box ?? c?.rerun?.subjectBox ?? null;
+  return b === null ? null : (isSubjectBox(b) ? b : 'invalid');
+}
+function runSeparation(shotPath, box, waive) {
+  const args = [join(TOOLS, 'subject-separation-gate.mjs'), shotPath,
+    '--subject', box.join(','), '--json'];
+  if (waive) args.push('--waive', String(waive));
+  const r = runNode(args, 60000);
+  let parsed = null;
+  try { parsed = JSON.parse(r.out); } catch { /* 下方按 exit 兜底 */ }
+  const verdict = parsed?.verdict
+    || (r.code === 0 ? 'WARN' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+  const m = parsed?.metrics || {};
+  return { verdict, code: r.code, ms: r.ms, metrics: parsed?.metrics ?? null,
+    rows: parsed?.rows || [],
+    tail: parsed
+      ? `occ=${m.occupancy} eff=${m.effectiveShare} sepP75=${m.separationP75} ` +
+        `boundP75=${m.boundaryP75}` +
+        (parsed.rows?.some(x => x.verdict !== 'PASS')
+          ? '; ' + parsed.rows.filter(x => x.verdict !== 'PASS')
+            .map(x => `${x.verdict} ${x.name}`).join(', ') : '')
+      : tail(r.out) };
+}
+// separation verdict -> verify item status (WAIVED 是显式豁免,
+// 记 WARN 不计 PASS; PARTIAL 记 UNVERIFIED 降终判)
+const separationStatus = v => v === 'PASS' ? 'PASS' : v === 'FAIL' ? 'FAIL'
+  : v === 'BLOCKED' ? 'BLOCKED' : v === 'WARN' || v === 'WAIVED' ? 'WARN'
+  : 'UNVERIFIED';
+
 /* ---------- declare 解析器: 靶值/预算/hero 色机器可读校验 ---------- */
 // 接受 declare.md (散文+数值带) 与 declare.json (结构化, 优先).
 // 必填: heroColor 或 noHero 理由, 性能预算档, 至少 3 个数值靶.
@@ -101,6 +156,10 @@ export function parseDeclare(text, isJson) {
     d.subjectBudget = j.subjectBudget ?? null;
     d.assetRoute = j.assetRoute ?? null;
     d.foregroundOk = j.foregroundOk ?? null;
+    // 主体分离门 declared 框 (可选): subjectBox:[x0,y0,x1,y1]
+    // 归一化紧贴主体, 或 subject:{box:[...]}; subjectWaive 豁免理由.
+    d.subjectBox = j.subjectBox ?? j.subject?.box ?? j.subjectBbox ?? null;
+    d.subjectWaive = j.subjectWaive ?? j.subject?.waive ?? null;
     Object.assign(d.targets, j.targets || {});
     for (const k of ['meanLstar', 'neutral', 'hiSat', 'flat', 'darkBand', 'midBand'])
       if (j[k] !== undefined) d.targets[k] = j[k];
@@ -140,6 +199,14 @@ export function parseDeclare(text, isJson) {
       d.assetRoute = 'invalid-enum';
     const fg = text.match(/foregroundOk\s*[:：=]\s*([^\n]+)/i);
     d.foregroundOk = fg ? fg[1].trim() : null;
+    // declare.md 主体框行: `subjectBox: 0.28,0.21,0.72,0.79`
+    // (或 主体框: ...), 与 json subjectBox 同义; 豁免 subjectWaive: 理由.
+    const sbx = text.match(/(?:subjectBox|主体框)\s*[:：=]\s*\[?\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    d.subjectBox = sbx ? sbx.slice(1).map(Number) : null;
+    if (!d.subjectBox && /(?:subjectBox|主体框)\s*[:：=]/i.test(text))
+      d.subjectBox = 'invalid-format';
+    const swv = text.match(/subjectWaive\s*[:：=]\s*([^\n]+)/i);
+    d.subjectWaive = swv ? swv[1].trim() : null;
     const t = d.targets;
     t.meanLstar = band(/meanLstar\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
     t.neutral = band(/中性\s*([\d.]+)\s*[–—-]\s*([\d.]+)/);
@@ -198,6 +265,14 @@ export function parseDeclare(text, isJson) {
     d.warnings.push(`方向三字段未声明: ${dirMissing.join('/')} (1.5 段视觉设计, visual-design §4; 历史 declare 不追溯)`);
   if (d.ambient === null || d.ambient === undefined)
     d.warnings.push('ambient/阴影墙账未声明 (first-draft §0 必跑项)');
+  // 主体框可选: 缺失只 WARN (separation 记 UNVERIFIED/PARTIAL,
+  // 历史 declare 不追溯 FAIL); 给了但非法则 FAIL (坏框不许静默
+  // 降级成无框绕过分离门).
+  if (d.subjectBox !== null && d.subjectBox !== undefined
+      && !isSubjectBox(d.subjectBox))
+    d.missing.push('subjectBox-invalid([x0,y0,x1,y1] 归一化 0-1 且 x1>x0,y1>y0)');
+  else if (!d.subjectBox && !d.subjectWaive)
+    d.warnings.push('subjectBox 主体框未声明 (separation 分离门记 UNVERIFIED/PARTIAL, 不假 PASS)');
   d.ok = d.missing.length === 0;
   return d;
 }
@@ -422,13 +497,34 @@ function solidPng(w, h, rgb) {
     pngChunk('IEND', Buffer.alloc(0))]);
 }
 
+// 主体块图: 冷背景 + 暖红主体块 (带内纹理), separation declared
+// 负对照的好样本; 纯色图作同色伪装坏样本 (solidPng).
+function blockPng(w, h) {
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const inBox = x >= w * 0.3 && x < w * 0.7 && y >= h * 0.25 && y < h * 0.75;
+    const ring = ((x >> 3) + (y >> 3)) % 2 ? 1 : 0.72;
+    const rgb = inBox
+      ? [Math.round(215 * ring), Math.round(70 * ring), Math.round(45 * ring)]
+      : [80, 115, 145];
+    const o = y * (1 + w * 3) + 1 + x * 3;
+    raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2];
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))]);
+}
+
 function negativeControls() {
   const dir = mkdtempSync(join(tmpdir(), 'wf-verify-nc-'));
   const items = [];
-  const add = (name, ok, detail) => items.push({
+  const add = (name, ok, detail, okDetail = '坏样本被抓 (门有效)') => items.push({
     layer: 'L1', name: `negative-control:${name}`,
     status: ok ? 'PASS' : 'FAIL',
-    detail: ok ? '坏样本被抓 (门有效)' : `门失效: ${detail}`,
+    detail: ok ? okDetail : `门失效: ${detail}`,
   });
   try {
     const black = join(dir, 'black.png');
@@ -523,6 +619,26 @@ function negativeControls() {
       JSON.stringify(emptyManual));
     r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'lint', '--self-test'], 120000);
     add('lint-self-test', r.code === 0, tail(r.out));
+    // separation declared 负对照: 同色伪装 (纯色图+声明框) 必 FAIL,
+    // 好主体块必 PASS, 坏框格式必被拒 (不静默降级无框).
+    const sepBox = [0.3, 0.25, 0.7, 0.75];
+    const camo = runSeparation(black, sepBox, null);
+    add('separation-declared-camouflage-fail',
+      camo.verdict === 'FAIL' && camo.code !== 0, JSON.stringify(camo));
+    const goodShot = join(dir, 'sep-good.png');
+    writeFileSync(goodShot, blockPng(320, 240));
+    const sepGood = runSeparation(goodShot, sepBox, null);
+    add('separation-declared-good-pass',
+      sepGood.verdict === 'PASS' && sepGood.code === 0, JSON.stringify(sepGood),
+      '好样本 PASS 不误杀 (门有效)');
+    add('separation-bad-box-rejected',
+      parseSubjectArg('0.9,0.9,0.1,0.1') === null
+        && parseSubjectArg('0.3,0.25,0.7,0.75') !== null
+        && !parseDeclare(JSON.stringify({
+          heroColor: 'c0392b', budgetTier: 'desktop', subjectBox: [2, 0, 3, 1],
+          targets: { meanLstar: [0.48, 0.62], neutral: [0.15, 0.4],
+            hiSat: [0.03, 0.15] } }), true).ok,
+      'bad subjectBox must FAIL declare, not degrade to no-box');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -532,7 +648,7 @@ function negativeControls() {
 /* ---------- 子命令 ---------- */
 const cmd = argv[0];
 if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
-    || cmd === 'density' || cmd === 'self-test') {
+    || cmd === 'density' || cmd === 'separation' || cmd === 'self-test') {
   let result, code = 0;
   if (cmd === 'declare') {
     const p = argv[1];
@@ -574,6 +690,54 @@ if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
       result = { file: p, verdict: 'INVALID',
         note: '既非单场景 metrics (parts/edgeShare/...) 也非逐题映射 {cases:{id:metrics}}' };
       code = 1;
+    }
+  } else if (cmd === 'separation') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) {
+      console.error('usage: verify.mjs separation <shot.png> [--subject x0,y0,x1,y1] [--declare <file>] [--waive <reason>]');
+      process.exit(2);
+    }
+    // 框来源: --subject > --declare 的 subjectBox; 无框 PARTIAL
+    // (不跑 auto 定论), 坏框 FAIL, 豁免 WAIVED.
+    let box = null, source = null, waive = opt('--waive');
+    if (opt('--subject') !== null) {
+      box = parseSubjectArg(opt('--subject'));
+      source = '--subject';
+      if (!box) {
+        result = { file: p, verdict: 'FAIL', source,
+          note: '--subject 框非法: 须 x0,y0,x1,y1 归一化 0-1 且 x1>x0,y1>y0' };
+        code = 1;
+      }
+    }
+    if (!result && !box && opt('--declare')) {
+      const dp = opt('--declare');
+      if (!existsSync(dp)) {
+        console.error(`declare 文件不存在: ${dp}`); process.exit(2);
+      }
+      const d = parseDeclare(readFileSync(dp, 'utf8'), dp.endsWith('.json'));
+      if (d.subjectBox && !isSubjectBox(d.subjectBox)) {
+        result = { file: p, verdict: 'FAIL', source: 'declare',
+          note: 'declare subjectBox 非法 (坏框不降级无框)' };
+        code = 1;
+      } else if (d.subjectBox) { box = d.subjectBox; source = 'declare'; }
+      waive = waive ?? d.subjectWaive ?? null;
+    }
+    if (!result) {
+      if (!box && !waive) {
+        result = { file: p, verdict: 'PARTIAL', source: null, box: null,
+          note: '无 declared 主体框: separation 未判 (UNVERIFIED/PARTIAL, 不假 PASS; auto 估计不作正式判定), 补 --subject 或 declare subjectBox' };
+        code = 1;
+      } else if (!box && waive) {
+        result = { file: p, verdict: 'WAIVED', source: null, box: null,
+          waiver: waive, note: '显式豁免, 未判分离 (记 WARN 不计 PASS)' };
+        code = 0;
+      } else {
+        const s = runSeparation(p, box, waive);
+        result = { file: p, verdict: s.verdict, source, box,
+          metrics: s.metrics, rows: s.rows, waiver: waive || null,
+          note: s.tail };
+        code = s.verdict === 'FAIL' ? 1 : s.verdict === 'BLOCKED' ? 2 : 0;
+      }
     }
   } else if (cmd === 'binding') {
     const [entry, shot] = [argv[1], argv[2]];
@@ -840,7 +1004,46 @@ if (!skip.has('L1')) {
         /target .* PASS/.test(tg.out) ? 'PASS' : 'WARN',
         `固定带 advisory (declare 靶为准, MISS 不 FAIL): ${tail(tg.out, 3)}`,
         { ms: tg.ms });
+      // 主体分离门: declared 框来源 --subject > declare subjectBox;
+      // 无框 UNVERIFIED/PARTIAL 不假 PASS (不跑 auto 定论), 有框真判,
+      // 坏框 FAIL, --subject-waive/declare subjectWaive 豁免记 WARN.
+      const subjArg = opt('--subject');
+      const subjWaive = opt('--subject-waive')
+        ?? declareParsed?.subjectWaive ?? null;
+      let sepBox = null, sepSource = null, sepBad = false;
+      if (subjArg !== null) {
+        sepBox = parseSubjectArg(subjArg); sepSource = '--subject';
+        sepBad = !sepBox;
+      } else if (declareParsed?.subjectBox) {
+        if (isSubjectBox(declareParsed.subjectBox)) {
+          sepBox = declareParsed.subjectBox; sepSource = 'declare';
+        } else sepBad = true;
+      }
+      if (sepBad) {
+        push('L1', 'separation-gate:shot', 'FAIL',
+          'declared 主体框非法: 须 [x0,y0,x1,y1] 归一化 0-1 且 x1>x0,y1>y0 (坏框不降级无框绕过)');
+      } else if (!sepBox && !subjWaive) {
+        push('L1', 'separation-gate:shot', 'UNVERIFIED',
+          '无 declared 主体框 PARTIAL: separation 未判, 不假 PASS; ' +
+          '补 --subject x0,y0,x1,y1 或 declare subjectBox (auto 估计封顶 WARN 不作正式判定)');
+      } else if (!sepBox && subjWaive) {
+        push('L1', 'separation-gate:shot', 'WARN',
+          `separation 显式豁免未判 (记 WARN 不计 PASS): ${subjWaive}`);
+      } else {
+        const s = runSeparation(shotPath, sepBox, subjWaive);
+        push('L1', 'separation-gate:shot', separationStatus(s.verdict),
+          `${s.verdict} 框来源=${sepSource} box=${sepBox.join(',')} ${s.tail}` +
+          (s.verdict === 'WAIVED' ? ` waived: ${subjWaive}` : ''),
+          { ms: s.ms, evidence: resolve(shotPath),
+            value: { verdict: s.verdict, source: sepSource, box: sepBox,
+              metrics: s.metrics } });
+      }
     }
+  }
+  // --subject/--subject-waive 显式传入但无 --shot: 不静默丢弃
+  if (!shotPath && (opt('--subject') !== null || opt('--subject-waive') !== null)) {
+    push('L1', 'separation-gate:explicit', 'BLOCKED',
+      '--subject/--subject-waive 须与 --shot 成对 (或用 separation 子命令单查)');
   }
   // 图码绑定: 显式场景模式 (给了 --shot 或 --entry) 必须成对绑定
   if (shotPath || entryPath) {
@@ -934,6 +1137,10 @@ if (!skip.has('L1')) {
     // 指标 (仅 edgeShare 实测)/无基线不可测 分开报, 缺失不缩分母.
     const dens = { full: 0, partial: 0, noDeclared: 0, unmeasurable: 0,
       failIds: [], warnIds: [], sources: {}, edgeNotes: [] };
+    // separation 分母同口径: registry 逐题 subjectBox 有框真判,
+    // 无框 PARTIAL/无基线不可测/坏框 FAIL 分开报, 缺失不缩分母.
+    const sep = { judged: 0, noDeclared: 0, unmeasurable: 0,
+      failIds: [], warnIds: [] };
     for (const c of sel) {
       // 声明指标来源优先级: --density 映射 > registry
       // densityMetrics/density > 案例目录 density.json. registry
@@ -968,6 +1175,8 @@ if (!skip.has('L1')) {
           else if (d.verdict === 'PARTIAL') dens.partial++;
           else { dens.full++; if (d.verdict === 'WARN') dens.warnIds.push(c.id); }
         } else dens.unmeasurable++;
+        if (caseSubjectBox(c) === 'invalid') sep.failIds.push(`${c.id}(坏框)`);
+        else sep.unmeasurable++;
         continue;
       }
       const shot = join(kb, c.baselineShot);
@@ -993,9 +1202,26 @@ if (!skip.has('L1')) {
       // 先于机读规范, 不可解析记 WARN 不误杀, 新题显式 --declare
       // 传入时不可解析才 FAIL (堵绕过在新入口, 不追溯历史).
       const decl = join(kb, 'validation', c.id, 'declare.md');
+      let declParsed = null;
       if (existsSync(decl)) {
         const d = parseDeclare(readFileSync(decl, 'utf8'), false);
+        declParsed = d;
         if (!d.ok) declareWarns.push(`${c.id}:declare-legacy(${d.missing.join(',')})`);
+      }
+      // separation 逐题: registry subjectBox > 案例 declare.md
+      // subjectBox; 无框 PARTIAL 进分母, 坏框 FAIL, 有框真判.
+      const regBox = caseSubjectBox(c);
+      const caseBox = regBox !== null ? regBox
+        : (declParsed?.subjectBox
+          ? (isSubjectBox(declParsed.subjectBox)
+            ? declParsed.subjectBox : 'invalid') : null);
+      if (caseBox === 'invalid') sep.failIds.push(`${c.id}(坏框)`);
+      else if (!caseBox) sep.noDeclared++;
+      else {
+        const s = runSeparation(shot, caseBox, null);
+        if (s.verdict === 'FAIL' || s.verdict === 'BLOCKED')
+          sep.failIds.push(`${c.id}(${s.tail})`);
+        else { sep.judged++; if (s.verdict !== 'PASS') sep.warnIds.push(c.id); }
       }
     }
     push('L1', `baseline-gates:${setName}`,
@@ -1023,6 +1249,18 @@ if (!skip.has('L1')) {
       `; 声明指标来源 ${JSON.stringify(dens.sources)} (registry 无 densityMetrics 字段时如实缺失, 不编造)` +
       `${dens.edgeNotes.length ? '; ' + dens.edgeNotes.slice(0, 4).join('; ') : ''}`,
       { value: dens });
+    const sepMissing = sep.noDeclared + sep.unmeasurable;
+    push('L1', `separation-gates:${setName}`,
+      sep.failIds.length ? 'FAIL'
+        : sepMissing ? 'UNVERIFIED'
+        : sep.warnIds.length ? 'WARN' : 'PASS',
+      `预期 ${sel.length} 题, declared 框实查 ${sep.judged} 题, ` +
+      `无声明框 PARTIAL ${sep.noDeclared} 题, 无基线不可测 ${sep.unmeasurable} 题, ` +
+      `separation FAIL ${sep.failIds.length} 题` +
+      `${sep.failIds.length ? ': ' + sep.failIds.slice(0, 6).join(', ') : ''}` +
+      `${sep.warnIds.length ? '; WARN ' + sep.warnIds.slice(0, 6).join(', ') : ''}` +
+      `; 框来源 registry subjectBox > 案例 declare.md subjectBox (无框不跑 auto 定论, 不假 PASS)`,
+      { value: sep });
   }
   // --density 映射中未被基线逐题覆盖的条目也必跑 (smoke 档/无
   // registry/映射含未选定题), 不因选集而静默丢弃显式输入.

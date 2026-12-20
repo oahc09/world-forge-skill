@@ -58,7 +58,7 @@
   上传、CubeCamera/PMREM 环境捕获、阴影与后处理 pass 链、Reflector、
   粒子 Points 着色器、渲染循环与 stats 采集。重写件按 §1 表逐项
   对应引擎原语，参数与判据查 spec/catalog，不抄 Three.js 默认值。
-- **工具层不变**：tools/ 六门只吃 PNG 与文档（Node 零依赖），新引擎
+- **工具层不变**：tools/ 七门只吃 PNG 与文档（Node 零依赖），新引擎
   只要能出诊断帧截图即可用 frame/pixel/density 门与 verify 通路
   （spec/verification-pipeline.md）；stats 须按其来源分级如实申报。
 

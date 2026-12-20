@@ -40,6 +40,26 @@ function checkerPng(w = 320, h = 200) {
     pngChunk('IEND', Buffer.alloc(0))]);
 }
 
+// 主体块图 (separation declared 好样本) + 纯色伪装图
+function sepPng(camo = false) {
+  const w = 320, h = 240;
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const inBox = !camo && x >= 96 && x < 224 && y >= 60 && y < 180;
+    const ring = ((x >> 3) + (y >> 3)) % 2 ? 1 : 0.72;
+    const c = inBox
+      ? [Math.round(215 * ring), Math.round(70 * ring), Math.round(45 * ring)]
+      : [80, 115, 145];
+    const o = y * (1 + w * 3) + 1 + x * 3;
+    raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2];
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))]);
+}
+
 const verify = join(dirname(fileURLToPath(import.meta.url)),
   '..', 'tools', 'verify.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'wf-verify-'));
@@ -281,7 +301,7 @@ try {
     cases: [
       { id: 'case-good', set: 'smoke', status: 'rerunnable',
         entry: 'entry-good.html', baselineShot: 'base-good.png',
-        densityMetrics: densGood },
+        densityMetrics: densGood, subjectBox: [0.35, 0.25, 0.95, 0.95] },
       { id: 'case-sparse', set: 'smoke', status: 'rerunnable',
         entry: 'entry-sparse.html', baselineShot: 'base-sparse.png',
         densityMetrics: densSparse },
@@ -291,6 +311,10 @@ try {
   r = run('--level', 'standard', '--set', 'smoke', '--case-lib', lib2,
     '--skip', 'L0,L2,L3', '--skip-reason', '单测',
     '--out', join(dir, 'out-dens-base'));
+  ok('基线 separation 分母: 预期3/无声明框2 不缩分母',
+    /separation-gates:smoke \| (FAIL|UNVERIFIED|WARN)/.test(r.out)
+      && /预期 3 题, declared 框实查 \d 题, 无声明框 PARTIAL 2 题/.test(r.out),
+    r.out.slice(-1200));
   ok('基线 density 稀疏题 FAIL 且分母三开报',
     /density-gates:smoke \| FAIL/.test(r.out)
       && /预期 3 题, 全指标实查 1 题/.test(r.out)
@@ -318,6 +342,63 @@ try {
     '--out', join(dir, 'out-budget-ok'));
   ok('declare 预算内交叉核 PASS',
     /declare-budget-cross \| PASS/.test(r.out), r.out.slice(-1200));
+  // separation 进 verify: declared 真判 / 无框 PARTIAL / 坏框 FAIL
+  const sepGood = write('sep-good.png', sepPng());
+  const sepCamo = write('sep-camo.png', sepPng(true));
+  const sepBox = '0.3,0.25,0.7,0.75';
+  r = run('separation', sepGood, '--subject', sepBox, '--json');
+  ok('separation declared 好图 PASS',
+    r.code === 0 && r.json?.verdict === 'PASS' && r.json?.source === '--subject',
+    r.out.slice(-300));
+  r = run('separation', sepCamo, '--subject', sepBox, '--json');
+  ok('separation declared 同色伪装 FAIL (负对照)',
+    r.code === 1 && r.json?.verdict === 'FAIL', r.out.slice(-300));
+  r = run('separation', sepGood, '--json');
+  ok('separation 无框 PARTIAL 不假 PASS',
+    r.code === 1 && r.json?.verdict === 'PARTIAL', r.out.slice(-300));
+  const declareBox = write('declare-box.json', JSON.stringify({
+    heroColor: 'c8281c', budgetTier: 'desktop',
+    subjectBox: [0.3, 0.25, 0.7, 0.75],
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45],
+      hiSat: [0.005, 0.08] }, ambient: [0.32, 0.45] }));
+  r = run('separation', sepGood, '--declare', declareBox, '--json');
+  ok('separation 框来源 declare subjectBox',
+    r.code === 0 && r.json?.verdict === 'PASS' && r.json?.source === 'declare',
+    r.out.slice(-300));
+  r = run('separation', sepGood, '--subject', '0.9,0.9,0.1,0.1', '--json');
+  ok('separation 坏框 FAIL 不降级无框',
+    r.code === 1 && r.json?.verdict === 'FAIL', r.out.slice(-300));
+  const declareBadBox = write('declare-badbox.json', JSON.stringify({
+    heroColor: 'c8281c', budgetTier: 'desktop', subjectBox: [2, 0, 3, 1],
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45],
+      hiSat: [0.005, 0.08] } }));
+  r = run('declare', declareBadBox, '--json');
+  ok('declare subjectBox 非法 FAIL',
+    r.code === 1 && r.json?.ok === false
+      && r.json.missing.some(m => m.startsWith('subjectBox-invalid')),
+    r.out.slice(-300));
+  // --shot 门束: 有框 PASS / 伪装 FAIL / 无框 UNVERIFIED / 豁免 WARN
+  r = run(...skipL013, '--shot', sepGood, '--subject', sepBox,
+    '--out', join(dir, 'out-sep-good'));
+  ok('--shot+--subject separation PASS',
+    /separation-gate:shot \| PASS/.test(r.out), r.out.slice(-1200));
+  r = run(...skipL013, '--shot', sepCamo, '--subject', sepBox,
+    '--out', join(dir, 'out-sep-camo'));
+  ok('--shot 伪装 separation FAIL',
+    /separation-gate:shot \| FAIL/.test(r.out), r.out.slice(-1200));
+  r = run(...skipL013, '--shot', sepGood,
+    '--out', join(dir, 'out-sep-nobox'));
+  ok('--shot 无框 separation UNVERIFIED/PARTIAL',
+    /separation-gate:shot \| UNVERIFIED/.test(r.out)
+      && /无 declared 主体框 PARTIAL/.test(r.out), r.out.slice(-1200));
+  r = run(...skipL013, '--shot', sepGood, '--subject-waive', '无主体场景',
+    '--out', join(dir, 'out-sep-waive'));
+  ok('--subject-waive separation WARN 不计 PASS',
+    /separation-gate:shot \| WARN/.test(r.out), r.out.slice(-1200));
+  r = run(...skipL013, '--subject', sepBox,
+    '--out', join(dir, 'out-sep-noshot'));
+  ok('--subject 无 --shot BLOCKED 不静默丢弃',
+    /separation-gate:explicit \| BLOCKED/.test(r.out), r.out.slice(-1200));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -231,7 +231,7 @@ windX/windZ。序列相位（参考 30 s，可拉伸 8–3600 s）：
 
 - 事件：种子化触发（速率∝storm²，tuned），位置世界
   固定不随观察者动；回调只报最近事件，大时间跳变不
-  积压。声音延迟归宿主（距离/声速，见 §8 未吸收）。
+  积压。声音延迟归宿主（距离/声速，见 §8）。
 - 通道（0–1）：leader 下行先导（接触前 ~116 ms 为负
   age 段）、returnStroke/bolt 回击脉冲（多次回击衰减）、
   impact 地面接触光、afterglow 云内余辉（慢衰减，
@@ -262,8 +262,10 @@ windX/windZ。序列相位（参考 30 s，可拉伸 8–3600 s）：
 闪电 update→渲染。状态对象复用（零分配），宿主即时
 消费或自行拷贝快照。单位米/秒/度，Y 上。dispose 分层：
 降水/雾团/闪电/天空各自释放，宿主渲染器归宿主。
-声音（程序化立体声雨/风/延迟雷声）本包未吸收：宿主
-以 rain/wind/闪电事件+距离自接音频，接口预留事件回调。
+声音已落 systems/audio-scape（PARTIAL 单测/未实渲/未独立评审，听感
+UNVERIFIED；规格 spec/astra-gallery-mechanisms.md §4）：环境床/混响/双耳/
+混音预设可承接雨/风声景，延迟雷声仍由宿主以闪电事件+距离（距离/声速）
+自接触发，接口预留事件回调。
 
 ## 9. 性能分档（与 spec/perf-tiers.md 对账）
 
@@ -321,7 +323,7 @@ mesh draw 常远超天气层，批处理先于天气分档。CPU 更新 O(池) �
 tests/weather-system.test.mjs，实渲与数值 check 见
 validation/deep-impl-20261218/weather（包外）。未吸收项维持：
 体积云 raymarch（已由 systems/volumetric-cloud 独立承担）、
-大气散射 LUT、WebGPU TSL、音频合成、彩虹绘制本体。
+大气散射 LUT、WebGPU TSL、彩虹绘制本体（音频合成已由 systems/audio-scape PARTIAL 承担，听感 UNVERIFIED，见 §8）。
 
 | 机制 | 规格语义（引擎无关） | 归属节 |
 |---|---|---|
@@ -354,3 +356,5 @@ front 加搁架云墙/云盖+喷雾自动+天空转亮，fog 天空/云色
 rain-bypass 是对照组非天气态，复盲评命名分母应排除
 （其降水地板 1 是 bypass 定义本身）。复盲评未做，
 PARTIAL 不摘。
+
+- 画廊回指针：程序化音景与湿面三层见 spec/astra-gallery-mechanisms.md §4/§10，生成件 systems/audio-scape（PARTIAL，听感 UNVERIFIED）；天气状态与降水接触仍以本文件为本体。

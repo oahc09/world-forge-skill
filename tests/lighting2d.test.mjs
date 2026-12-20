@@ -25,6 +25,9 @@ import {
   valueBandShares, splitToneGrade, irregularBlobPoints, strokeFlowAngle,
   catForm, canopyForm,
   chromaKeyAlpha, despillColor, gradeMatchParams, styleTierGap, painterlyGradeParams, splitCandidateColumns, assetRouteDecision,
+  depthLayerPlan, horizonUndulation, repetitionScore, grainAmpAtDepth,
+  basePlateRoute, cellContaminationCrop,
+  swingPhysicsCheck, hangRepairRoute, wholeImageRoute, oilAiStyleScore, cleanDigitalRecipe, midgroundFillCheck, compositionDensityCheck,
 } from '../adapters/threejs/systems/lighting2d.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
@@ -1146,4 +1149,101 @@ test('全混合件：候选列谷切分/资产路线判定', () => {
   assert.equal(assetRouteDecision({ floorGap: 0.5, plateFloor: true }).route, 'hybrid-full');
   assert.equal(assetRouteDecision({ floorGap: 0.5, plateFloor: true, needsRelight: true }).route,
                'hybrid-subject', '换光需求压过全混合');
+});
+
+test('构图纵深件：层计划/地平线起伏/重复感/纵深颗粒', () => {
+  const plan = depthLayerPlan(0.54, 1000);
+  assert.equal(plan.length, 5, '五层纵深');
+  assert.ok(plan[0].haze > plan[2].haze && plan[2].haze > plan[3].haze, '空气透视向远递增');
+  assert.ok(plan[4].blur > 0 && plan[3].blur === 0, '前景虚化主体锐利');
+  assert.ok(plan[2].y1 > plan[2].y0 && plan[2].density > 0.5, '中景带非空');
+  const ys = [0,200,400,600,800,1000,1200,1400].map(x => horizonUndulation(x, 548));
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 8, '地平线非直');
+  assert.equal(horizonUndulation(500, 548, 0), 548, 'amp=0 为直地平线负对照');
+  const balls = Array.from({length:6}, () => ({scale:1, squash:1, hue:0, flip:false}));
+  assert.ok(repetitionScore(balls) < 0.08, '同参成排可感知重复');
+  const varied = [
+    {scale:1.0,squash:0.86,hue:0.010,flip:false},{scale:0.78,squash:0.92,hue:-0.012,flip:true},
+    {scale:0.6,squash:0.80,hue:0.018,flip:false},{scale:0.85,squash:0.84,hue:-0.008,flip:true}];
+  assert.ok(repetitionScore(varied) > 0.15, '三轴变体破重复');
+  assert.ok(grainAmpAtDepth(0) < grainAmpAtDepth(500) && grainAmpAtDepth(500) < grainAmpAtDepth(1000),
+            '颗粒随纵深变粗');
+});
+
+test('基底资产化件：背景板路线/候选格污染裁切', () => {
+  assert.equal(basePlateRoute({ plateHorizon: 0.45, targetHorizon: 0.52 }).route, 'whole-plate');
+  assert.equal(basePlateRoute({ plateHorizon: 0.30, targetHorizon: 0.55 }).route, 'layered-plate');
+  assert.equal(basePlateRoute({ plateHorizon: 0.45, needsRelight: true }).route, 'procedural-plate',
+               '换光需求压过整幅板');
+  assert.ok(Math.abs(basePlateRoute({ plateHorizon: 0.45, targetHorizon: 0.52 }).shiftPx - 70) < 2);
+  const rows = [...Array(90).fill(60), ...Array(14).fill(0), ...Array(200).fill(8)];
+  assert.equal(cellContaminationCrop(rows), 104, '裁掉侵入块+空带');
+  assert.equal(cellContaminationCrop(Array(200).fill(8)), 0, '无污染不裁');
+  assert.equal(cellContaminationCrop([...Array(90).fill(60), ...Array(200).fill(8)]), 0,
+               '无空带视为同一主体不裁');
+});
+
+test('小件物理合理性：秋千锚点/座板/绳长与修复路线', () => {
+  const good = swingPhysicsCheck({ anchorOnBranch: true, seatTiltDeg: 1,
+    ropeLenL: 240, ropeLenR: 244, ropeSwayDeg: 1 });
+  assert.ok(good.ok, '绳缠枝+座板水平过判据');
+  const floating = swingPhysicsCheck({ anchorOnBranch: false, seatTiltDeg: 9,
+    ropeLenL: 240, ropeLenR: 268, ropeSwayDeg: 2 });
+  assert.ok(!floating.ok && !floating.checks.anchored && !floating.checks.seatLevel
+            && !floating.checks.ropesEqual, 'round14 悬空歪斜被抓');
+  assert.ok(swingPhysicsCheck({ anchorOccluded: true }).ok, '入冠遮挡交代亦可');
+  assert.equal(hangRepairRoute({}).route, 'integrated-asset');
+  assert.equal(hangRepairRoute({ subjectReplaceable: false,
+    branchEndsOccludable: true }).route, 'patch-branch');
+  assert.equal(hangRepairRoute({ subjectReplaceable: false }).route, 'remove-prop',
+    '锚点无交代宁删勿挂');
+});
+
+test('同源整图三路线判定', () => {
+  assert.equal(wholeImageRoute({ targetFloor: 4.5 }).route, 'whole-image-generated');
+  assert.equal(wholeImageRoute({ targetFloor: 4.5, needsRelight: true }).route,
+               'procedural-or-collage', '换光压过冲分');
+  assert.equal(wholeImageRoute({ targetFloor: 4.5, needsPerPartEdit: true }).route,
+               'collage-assets', '逐件可控回拼贴');
+  assert.equal(wholeImageRoute({ targetFloor: 3.5 }).route, 'collage-assets');
+});
+
+test('油画/AI感风格维：四信号扣分与单项封顶', () => {
+  assert.equal(oilAiStyleScore({}).score, 5, '干净克制满分');
+  const oily = oilAiStyleScore({ bloom: 0.9, brushPileup: 0.9,
+    warmGold: 0.9, detailFlat: 0.7 });   // round16 型
+  assert.ok(oily.score <= 2.5 && !oily.pass, '油画整图被风格维抓');
+  const oneBad = oilAiStyleScore({ bloom: 0.85 });
+  assert.ok(oneBad.score <= 2.5, '单项辉光封顶不靠平均稀释');
+  const clean = oilAiStyleScore({ bloom: 0.1, brushPileup: 0.15,
+    warmGold: 0.2, detailFlat: 0.2 });
+  assert.ok(clean.pass && clean.score >= 4, '清爽方向过风格门');
+});
+
+test('A清爽数字插画recipe硬约束', () => {
+  const r = cleanDigitalRecipe();
+  assert.ok(r.hardBans.includes('bloom-glow') && r.saturationMax <= 0.55);
+  assert.equal(r.canopyLayers, 3);
+});
+
+test('中景填充判据：岛床/去圆球/路径咬合/猫融合', () => {
+  const good = midgroundFillCheck({ islandBeds: 2, shrubHeightCV: 0.4,
+    pathGroundcover: 0.7, catContactShadow: 0.8, catAmbientRim: 0.5,
+    lawnValuePatches: 4 });
+  assert.ok(good.pass && good.passed === 5);
+  const empty = midgroundFillCheck({ islandBeds: 0, sphereShrubs: true,
+    shrubHeightCV: 0.05, pathGroundcover: 0.1, catContactShadow: 0.2,
+    catAmbientRim: 0, lawnValuePatches: 1 });
+  assert.ok(!empty.pass && empty.passed === 0, '空草坪圆球灌木全灭');
+});
+
+test('构图密度判据：空地占比/主体占幅/前景框景', () => {
+  const dense = compositionDensityCheck({ emptyGroundShare: 0.06,
+    subjectHeightShare: 0.32, foregroundFrameShare: 0.25,
+    groundDividers: 4, skyShare: 0.25 });
+  assert.ok(dense.pass && dense.passed === 5);
+  const empty = compositionDensityCheck({ emptyGroundShare: 0.3,
+    subjectHeightShare: 0.15, foregroundFrameShare: 0.05,
+    groundDividers: 1, skyShare: 0.45 });
+  assert.ok(!empty.pass && empty.passed === 0, '中央空草坪骨架全灭须换构图');
 });

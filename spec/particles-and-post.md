@@ -604,3 +604,5 @@ TAA/超分以时域累积换稳定，代价是高频衰减（糊）。
 6. **画面门**（§1.10）：视觉目标落盘+fresh viewer 盲评
    地板维+before/after 对照齐全才许以完成交付；机制门
    PASS 不代替画面成立。
+
+- 画廊回指针：风格化 NPR 合成链（先描边后量化/Oklab 量化/高度色带）见 spec/astra-gallery-mechanisms.md §7（生成件 systems/stylize-system，PARTIAL 单测/未实渲/未独立评审）；该链位置与色彩域已裁决（画廊 §15 第 3 项）：描边掩膜线性域生成、墨线合成与 Oklab 量化在 tonemap 后显示域、TAA/超分在 stylize 之前、stylize 模式 FXAA 默认关，未实渲 A/B 残项见该条。

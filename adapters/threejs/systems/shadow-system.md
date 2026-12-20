@@ -2,7 +2,7 @@
 
 > 参考实现（可移植）：理论/参数见 spec/render-systems.md §4，本文件只留 Three.js 用法与验证记录。
 来源: lighting 紧框后仍等宽硬边(PCFSoft 固定核、radius 无效, r160 源码核实);
-径向接触影无方向性。纯函数核 node 单测 42/42(tests/shadow.test.mjs),
+径向接触影无方向性。纯函数核 node 单测 60/60(tests/shadow.test.mjs),
 THREE 注入。独立评审待定。
 
 ## 选型声明: PCSS, 不选 VSM

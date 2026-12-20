@@ -204,6 +204,117 @@ const lcg = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
     if (inRect ? (at(full, x, y).join() !== at(tile, x, y).join()) : (tile.depth[y * 64 + x] !== 1)) { same = false; break; }
   }
   ok('视口: 子矩形分块渲染与整帧该区域逐位一致，矩形外不被触碰', same);
+  // 回归:viewport 负 x/越界钳制,不回绕写坏其它行;NDC z<-1 片元丢弃
+  {
+    const fb = R.createFramebuffer(8, 8); R.clear(fb, { color: [0, 0, 0] });
+    const triL = { positions: [-2, -1, 0, 0, -1, 0, -2, 1, 0], colors: [1, 0, 0, 1, 0, 0, 1, 0, 0] };
+    R.rasterizeTriangles(fb, triL, ID, { viewport: { x: -4, y: 0, w: 8, h: 8 }, cullBack: false });
+    let wrap = 0; for (let y = 0; y < 8; y++) for (let x = 4; x < 8; x++) if (fb.color[(y * 8 + x) * 4] > 0) wrap++;
+    ok('视口负 x 钳制不回绕写坏', wrap === 0 && R.stats(fb).coveredPixels > 0);
+    const fbR = R.createFramebuffer(8, 8); R.clear(fbR, { color: [0, 0, 0] });
+    R.rasterizeTriangles(fbR, triL, ID, { viewport: { x: 6, y: -2, w: 8, h: 12 }, cullBack: false });
+    let wrapR = 0; for (let y = 0; y < 8; y++) for (let x = 0; x < 6; x++) if (fbR.color[(y * 8 + x) * 4] > 0) wrapR++;
+    ok('视口越右/负 y 钳制', wrapR === 0);
+    const fbZ = R.createFramebuffer(8, 8); R.clear(fbZ, { color: [0, 0, 0] });
+    const triZ = { positions: [-.5, -.5, -5, .5, -.5, -5, 0, .5, -5], colors: [1, 0, 0, 1, 0, 0, 1, 0, 0] };
+    R.rasterizeTriangles(fbZ, triZ, ID, { cullBack: false });
+    ok('NDC z=-5 不画', R.stats(fbZ).coveredPixels === 0);
+    const fbB = R.createFramebuffer(8, 8); R.clear(fbB, { color: [0, 0, 0] });
+    const vp2 = ID.slice(); vp2[5] = 2;
+    R.drawBillboards(fbB, [{ pos: [-.9, 0, 0], size: 2, color: [1, 0, 0] }], vp2, { viewport: { x: -4, y: 0, w: 8, h: 8 } });
+    let wrapB = 0; for (let y = 0; y < 8; y++) for (let x = 4; x < 8; x++) if (fbB.color[(y * 8 + x) * 4] > 0) wrapB++;
+    ok('广告牌视口负 x 钳制不回绕', wrapB === 0);
+  }
 }
+
+// ---- 第1轮B组回归 + 解析真值 ----
+{ // 重心解析:恒等阵,像素(1,1)中心=NDC(0,0)=0·A+.5·B+.5·C → 颜色 [0,.5,.5]
+  const fb = R.createFramebuffer(3, 3); R.clear(fb);
+  R.rasterizeTriangles(fb, { positions: [-1, 1, 0, 1, 1, 0, -1, -1, 0],
+    colors: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, ID);
+  const c = at(fb, 1, 1);
+  ok('重心解析值', Math.abs(c[0]) < 1e-6 && Math.abs(c[1] - .5) < 1e-6 && Math.abs(c[2] - .5) < 1e-6);
+  // 遮挡顺序无关(z-buffer):近红/远绿两三角换序画,逐位一致且近者胜
+  const tri = z => [-1, 1, z, 1, 1, z, -1, -1, z];
+  const mk = order => { const f = R.createFramebuffer(8, 8); R.clear(f);
+    for (const [z, col] of order) R.rasterizeTriangles(f,
+      { positions: tri(z), colors: [...col, ...col, ...col] }, ID); return f; };
+  const f1 = mk([[-.5, [1, 0, 0]], [.5, [0, 1, 0]]]);
+  const f2 = mk([[.5, [0, 1, 0]], [-.5, [1, 0, 0]]]);
+  ok('遮挡画序无关逐位一致+近者胜',
+    f1.color.every((v, i) => v === f2.color[i]) && at(f1, 1, 1)[0] === 1);
+  const th3 = f => { try { f(); return false; } catch { return true; } };
+  ok('守卫非有限/畸形', th3(() => R.clear(R.createFramebuffer(2, 2), { color: [1] }))
+    && th3(() => R.projectPoint(ID, [NaN, 0, 0]))
+    && th3(() => R.rasterizeTriangles(R.createFramebuffer(4, 4),
+      { positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2.5] }, ID))
+    && th3(() => R.rasterizeTriangles(R.createFramebuffer(4, 4),
+      { positions: [NaN, -1, 0, 1, -1, 0, 0, 1, 0] }, ID))
+    && th3(() => R.sampleTexture({ w: 1, h: 1, data: new Float32Array([1, 0, 0]) }, NaN, 0))
+    && th3(() => R.sampleTexture({ w: 1, h: 1, data: new Float32Array([1, 0, 0]) }, 0, 0, 'cubic'))
+    && th3(() => R.fogBlend([0, 0, 0], NaN))
+    && th3(() => R.fogBlend([0, 0, 0], 0, { type: 'exp', density: Infinity }))
+    && th3(() => R.fogBlend([0, 0, 0], .5, { type: 'bogus' })));
+  // 广告牌 alpha>1 钳到 1,不外推
+  const fbA = R.createFramebuffer(4, 4); R.clear(fbA);
+  const vpA = ID.slice(); vpA[5] = 1;
+  R.drawBillboards(fbA, [{ pos: [0, 0, 0], size: 1, color: [1, 0, 0], alpha: 2 }], vpA);
+  ok('广告牌 alpha 钳制不外推', Math.max(...fbA.color) <= 1);
+}
+
+
+// ---- A线(2026-12-19)独立解析 oracle 交叉验证:眼空间射线-平面求交+3D重心,
+// 与被测的屏幕边函数+1/w 路径完全不同;全量探针见 validation/upgrade-20261219/A ----
+{
+  const W2=96,H2=96,NEAR=.1,FAR=100,mvp2=perspectiveMatrix(Math.PI/2,1,NEAR,FAR);
+  const hit=(tri,px,py)=>{const d=[2*(px+.5)/W2-1,1-2*(py+.5)/H2,-1],[a,b,c]=tri;
+    const e1=b.map((v,i)=>v-a[i]),e2=c.map((v,i)=>v-a[i]);
+    const n=[e1[1]*e2[2]-e1[2]*e2[1],e1[2]*e2[0]-e1[0]*e2[2],e1[0]*e2[1]-e1[1]*e2[0]];
+    const den=n[0]*d[0]+n[1]*d[1]+n[2]*d[2];if(Math.abs(den)<1e-12)return null;
+    const t=(n[0]*a[0]+n[1]*a[1]+n[2]*a[2])/den;if(t<=0)return null;
+    const p=d.map(v=>v*t),w=p.map((v,i)=>v-a[i]);
+    const d00=e1.reduce((s,v)=>s+v*v,0),d01=e1.reduce((s,v,i)=>s+v*e2[i],0),
+      d11=e2.reduce((s,v)=>s+v*v,0),d20=w.reduce((s,v,i)=>s+v*e1[i],0),
+      d21=w.reduce((s,v,i)=>s+v*e2[i],0),dd=d00*d11-d01*d01;
+    const u=(d11*d20-d01*d21)/dd,v=(d00*d21-d01*d20)/dd;
+    return{bary:[1-u-v,u,v],point:p};};
+  const rng2=lcg(20261219);let disBad=0,maxErr=0,checked=0,used=0;
+  for(let t=0;t<200&&used<40;t++){
+    const tri=[0,1,2].map(()=>[(rng2()*2-1)*2.5,(rng2()*2-1)*2.5,-(.4+rng2()*6)]);
+    const cols=[0,1,2].map(()=>[rng2(),rng2(),rng2()]);
+    const sp=tri.map(p=>{const q=R.projectPoint(mvp2,p,{w:W2,h:H2});return[q.sx,q.sy];});
+    const a2=(sp[1][0]-sp[0][0])*(sp[2][1]-sp[0][1])-(sp[1][1]-sp[0][1])*(sp[2][0]-sp[0][0]);
+    if(Math.abs(a2)<150)continue;
+    if(a2<0){[tri[1],tri[2]]=[tri[2],tri[1]];[cols[1],cols[2]]=[cols[2],cols[1]];}
+    used++;
+    const fb=R.createFramebuffer(W2,H2);R.clear(fb,{color:[-1,-1,-1]});
+    R.rasterizeTriangles(fb,{positions:tri.flat(),colors:cols.flat()},mvp2,{});
+    for(let py=0;py<H2;py++)for(let px=0;px<W2;px++){
+      const h=hit(tri,px,py),inside=h&&h.bary.every(b=>b>=0);
+      const painted=fb.depth[py*W2+px]<1;
+      if(!!inside!==painted&&!(h&&Math.min(...h.bary.map(Math.abs))<.02))disBad++;
+      if(inside&&painted&&Math.min(...h.bary)>.02){checked++;
+        for(let k=0;k<3;k++)maxErr=Math.max(maxErr,Math.abs(
+          fb.color[(py*W2+px)*4+k]-(h.bary[0]*cols[0][k]+h.bary[1]*cols[1][k]+h.bary[2]*cols[2][k])));}}}
+  ok('A oracle 随机三角覆盖零分歧(边带外)',used===40&&disBad===0);
+  ok('A oracle 透视插值颜色误差<1e-6(Float32量级)',checked>10000&&maxErr<1e-6);
+  // 近裁剪边落屏幕内:覆盖与 oracle(交点眼深>=near)全对,无近平面内泄漏
+  const tri=[[0,-.03,-.05],[-1.5,1,-2],[1.5,1,-2]],cols=[[1,0,0],[0,1,0],[0,0,1]];
+  const fb=R.createFramebuffer(W2,H2);R.clear(fb,{color:[-1,-1,-1]});
+  R.rasterizeTriangles(fb,{positions:tri.flat(),colors:cols.flat()},mvp2,{near:NEAR});
+  let dis=0,minD=1e9;
+  for(let py=0;py<H2;py++)for(let px=0;px<W2;px++){
+    const h=hit(tri,px,py),inside=h&&h.bary.every(b=>b>=0)&&-h.point[2]>=NEAR;
+    const painted=fb.depth[py*W2+px]<1;
+    if(!!inside!==painted)dis++;
+    if(painted&&h)minD=Math.min(minD,-h.point[2]);}
+  ok('A oracle 近裁剪覆盖全对+无泄漏',dis===0&&minD>=NEAR);
+  // 广告牌 fringe 回归:half=10 应恰涂 20x20=400(旧版包围盒涂 441,41 个在方形外)
+  const fbB=R.createFramebuffer(64,64);R.clear(fbB,{color:[0,0,0]});
+  R.drawBillboards(fbB,[{pos:[0,0,-1],size:.625,color:[1,0,0],alpha:1}],mvp2,{});
+  let painted=0;for(let i=0;i<64*64;i++)if(fbB.color[i*4]>0)painted++;
+  ok('A 广告牌像素中心在方形内(400非441)',painted===400);
+}
+
 console.log(`software-raster: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

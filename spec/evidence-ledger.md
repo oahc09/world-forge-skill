@@ -669,3 +669,58 @@ software-raster。状态：单测通过（运行取
 混淆+反调试，游戏内机制不可提炼。票数不
 作质量依据（96 个中位 1）。对世界生成效果
 的提升未做 held-out 对照，不宣称。
+
+## 30. 2026-12-19 Camellia 提炼（PARTIAL）
+
+jeantimex/camellia（MIT，e69dcf4）只读文本三线深挖（几何/渲染/材质验证），未运行其代码；wide 外部依赖与雨纹外部改编只学契约。原创四件 systems/flower-organ、detail/ray-bvh、detail/caustic-grid、detail/thin-sheet，规格 spec/camellia-mechanisms.md，单测 tests/camellia-kernels.test.mjs 30/30（含 BVH 与暴力 200 射线全等、均匀焦散场守恒、隐藏瓣不借邻瓣色）。held-out 木槿五瓣+玻璃焦散 CPU 实渲（包外 validation/camellia-20261219）：skill 杯形双层+背光透射+桌面焦散，bare 平瓣无焦散；地板：瓣间暗缝、焦散呈光斑非图案、玻璃仅轮廓。未独立评审，真 GPU UNVERIFIED，不宣称达标。事故闭合 2026-12-20：bare.png/skill.png 单图曾为 2026-12-19 14:24:19 花瓣未绘出的旧运行残留，与 14:24:32 定版重跑的 grid/PPM 不一致（scene.mjs 只写 PPM，临时 PNG 步骤漏刷单图；grid 左/中列与 PPM 逐像素相等，错在单图不在 grid，文字结论不受影响）；已重跑 scene.mjs 字节级复现 PPM/metrics，新增 export_png.py 同源重出单图+grid 并逐像素断言一致、亲眼核对，详情见 validation/camellia-20261219/report.md。包内 0 图、无错图引用。PARTIAL 不摘。
+
+## 31. 2026-12-19 Vitrine 评估吸收（PARTIAL）
+
+felixpy/vitrine（MIT，Copyright 2026 Felix Yang，41159a4）只读文本
+三线深挖（5 技能 references 约 3970 行+五场景 276 文件约 5.9 万行），
+未运行其代码；上游引用不在其 MIT 覆盖内，瓦片端点不照搬，经验阈值
+作者自述不作硬门。评估：骨架为诊断方法论，效果层大面积重叠，真增量
+在存储量语义/光栅 portal/平面反射/斜率矩/受控比较/飞行辅助/接触
+账本/声音传播/Blender 管线。原创五件 detail/portal-render、
+planar-reflection、slope-moments、comparison-gate、flight-dynamics，
+规格 spec/vitrine-mechanisms.md，单测 tests/vitrine-kernels.test.mjs
+40/40（斜切代回近平面、斜率方差 0.04/0.01、drift 判读、协调转弯率）。
+held-out「雨后石板广场双门回廊」CPU 示意三列（包外
+validation/vitrine-20261219，非真渲染、地板弱已标注）。接触账本/
+声音传播/Blender adapter/WebGPU 粒子压实登记按需吸收未落件。
+未独立评审，真 GPU UNVERIFIED，不打包不 push。
+
+## 32. 2026-12-19 迭代升级：证据层+地板门（PARTIAL 子集升格）
+
+三线并行（包外 validation/upgrade-20261219/{A,B,C}）：A 数值核交叉
+验证——software-raster 与独立解析 oracle 200 三角 327.68 万像素零
+分歧、透视误差 3e-8；audio-scape 谱/传递函数/遮挡截止实测比 1.000、
+混音峰值 ≤-0.45dBFS（听感仍 UNVERIFIED）；quality-governor 模拟
+设备矩阵修复极限环（换档 68→14、慢帧 6.9%→2.4%，slowMs=20 实为
+约 50fps 目标）；delivery 故障注入 18 剧本+fuzz 20000 零违规。
+B 主体分离地板门 tools/subject-separation-gate.mjs（占幅/有效分离
+占幅/ΔE/轮廓梯度，阈值校准 n=16（11 真图+5 合成）、含 held-out
+3 张 declared 判定 n=19 误杀漏检双零——2026-12-20 查实对齐旧写
+「校准 n=19」，auto 封顶 WARN）；held-out 山间缆车 bare FAIL→按门修正 PASS，有效分离占幅
+×288。C 时序回放量化 25/26 达预声明靶（camera 稳态滞后 1.18m 未达
+自设 1.0m 如实保留）、变异审计五件 59/59+replay 7/7。真 bug 共修
+8 处（billboard fringe/双耳截止/governor 极限环/leg 微尺度 IK/
+replay 克隆丢类型/jumper 二次起跳/两处静默语义）。升格仅子集措辞
+（verified-analytic/signal/in-model/contract、时序回放量化），十件
+无一摘 PARTIAL：真独立评审、真机、听感、GPU 交叉仍缺。附带发现
+camellia bare/skill 单图 PNG 与 grid 不一致（门正确 FAIL），已于
+2026-12-20 核查闭合（见 §30 事故闭合）。未打包未 push。
+
+## 33. 2026-12-20 卡兹克圆明园工作流帖吸收（PARTIAL）
+
+X 直达被域策略拦，经公开转载（inspirationworld.ai 英译全文）核对，
+与帖时间 2026-12-18 吻合；是否与原帖逐字一致未确认。帖中
+33GB→2GB、965GB→29GB、35% 重复、48h 配额为作者自述单例，
+不作定数。评估：与 perf-tiers（运行时帧预算）/director-protocol
+（生成预算分配）/quality-governor（运行时画质）不重叠，真缺口为
+生产期资源治理。原创 detail/production-governor + 规格
+spec/production-governance.md，单测 tests/production-governor.test.mjs，
+held-out 海港夜市 8 镜头模拟（包外 validation/khazix-20261220）：
+全并发峰值 128GB→分波 46GB、资产去重省 75.7%、回收 160GB
+不误删源/终渲。真机生产/Blender/农场链路 UNVERIFIED，未独立评审，
+不打包不 push。

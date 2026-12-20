@@ -274,3 +274,5 @@ bypass 关视差对照（纵深塌陷可指认）。
 6. 帧序列 strip + §9 指标表 + bypass 对照 + 亲眼结论。
 7. 未验证项逐条 BLOCKED/UNVERIFIED（真机帧率/触摸延迟/
    晕动主观项不冒充）。
+
+- 画廊回指针：步态执行层/相位钟与镜头跟随手感见 spec/astra-gallery-mechanisms.md §2/§6（生成件 detail/leg-locomotion、systems/camera-feel，PARTIAL 单测/未实渲/未独立评审，两件均 import 本文件参考实现 systems/motion-system 的弹簧/实例相位核）；缓动/弹簧/循环纪律仍以本文件为准，坐标约定逐件表见画廊 §2。

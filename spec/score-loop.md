@@ -111,3 +111,5 @@ validation/search8-20261218/evaluator/）：只按质量均值选优
    候选数；同 agent 两遍非真独立，正式结论须双 fresh
    judge（validation §10.2）。修后同批复测只作机制方向
    证据（样本内），进步宣称须 held-out 新题（§7 同口径）。
+
+- 画廊回指针：画廊机制的单例/互证/E 级标记与 PARTIAL 边界见 spec/astra-gallery-mechanisms.md §0/§15；评分时单例机制（109 行中 72 行）不得按已验证惯例计分，十件生成件未独立评审前不进选优结论的已验证资产账。

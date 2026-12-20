@@ -30,3 +30,5 @@ hitstop 轻.08/重.14/格挡.05/弹反.12/受击.09/击杀.12+慢动作.35s；sh
 关卡层分离（作者数据/视觉/碰撞/导航/遭遇区独立可测、共享稳定ID、永不从装饰推断碰撞）；每盏局部光绑可见发射体清单；地图编辑器 production→document→隔离draft→校验export→评审集成，draft 永不直改生产。HUD 单一快照派生、地图三点配准+第四点验证、冷却读模拟时钟、选中靠压暗未选。测试：确定性 fixture 直达状态+__step(n) 步进断言非墙钟 sleep、新回归与基线失败分开报。
 
 验收：held-out 新题无技能/有技能对照同一战斗与生产链；事务不变量断言（身份守恒/幂等/陈旧拒绝）；readability 五维盲评。
+
+- 画廊回指针：玩法数值核（软装甲/双环充能/时机条/稀有度门/光影解谜/输入位掩码）见 spec/astra-gallery-mechanisms.md §9（生成件 detail/gameplay-kernels，PARTIAL 单测/未实渲/未独立评审），导航/感知/刷怪表见 §3（systems/nav-system，PARTIAL）；动作契约/权威接触/反馈时序仍以本文件为准。

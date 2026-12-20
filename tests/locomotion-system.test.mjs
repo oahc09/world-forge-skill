@@ -51,6 +51,14 @@ ok('coyote early jump late pop 30/120',
   &&coyoteRun(120,.2).includes('pop')&&!coyoteRun(120,.2).includes('jump'));
 ok('air pop capped', jumpRun(30,{y0:3,press:[.1,.2,.3]}).pops===1
   &&jumpRun(120,{y0:3,press:[.1,.2,.3]}).pops===1);
+// 回归:pop 兑现清 buffer,一次按键不能落地再兑现一次 jump
+{
+  const p1=jumperStep({buffer:0,coyote:0,popLeft:1,cut:false,jumpActive:false},
+    {jumpPressed:true,jumpHeld:true,grounded:false,vy:-2},JC,1/60);
+  const p2=jumperStep(p1.state,{jumpPressed:false,jumpHeld:true,grounded:true,vy:-2},JC,1/60);
+  ok('pop clears buffer (one press one jump)',
+    p1.events.includes('pop')&&p1.state.buffer===0&&p2.events.length===0);
+}
 ok('guard: jumper cfg/dt',
   neg(()=>jumperStep({},{jumpPressed:0,jumpHeld:0,grounded:1,vy:0},{...JC,bufferTime:0},1/60))
   &&neg(()=>jumperStep({},{jumpPressed:0,jumpHeld:0,grounded:1,vy:0},JC,-1)));
@@ -125,6 +133,13 @@ const v30=runV(30),v120=runV(120);
 ok('vehicle 30/120 consistent + determinism', near(v30.x,v120.x,1e-9)
   &&near(v30.yaw,v120.yaw,1e-9)&&near(v30.v,v120.v,1e-9)
   &&JSON.stringify(v30)===JSON.stringify(runV(30)));
+// 回归:倒车同舵角偏航反号(yawRate≈v/L·tan(delta),v<0 反向)
+{
+  const fwd=drive({x:0,y:0,yaw:0,v:8,beta:0,r:0},turn,HANDLING_DEFAULTS,30);
+  const rev=drive({x:0,y:0,yaw:0,v:-8,beta:0,r:0},turn,HANDLING_DEFAULTS,30);
+  ok('reverse steer yaw sign flips', fwd.yaw>0.1&&rev.yaw<-0.1
+    &&near(Math.abs(fwd.yaw),Math.abs(rev.yaw),.05));
+}
 ok('guard: vehicle input/dt',
   neg(()=>vehicleStep({x:0,y:0,yaw:0,v:0,beta:0,r:0},
     {throttle:0,steer:2,brake:0,handbrake:0},HANDLING_DEFAULTS,1/60))
@@ -139,7 +154,14 @@ for(let i=0;i<240;i++)tot2+=pump(acc2,1/120).steps;
 const p3=pump(createAccumulator(1/120,2),1/15);
 ok('accum 30/120 same steps, remainder<h, clamp',
   tot>=239&&tot<=240&&Math.abs(tot-tot2)<=1&&acc.alpha<1/120
-  &&p3.steps===2&&near(p3.alpha,1/15-2/120,1e-12));
+  &&p3.steps===2&&p3.alpha<1/120&&p3.dropped>0);
+// 回归:长卡顿积压整步丢弃,只留 <h 相位,下一帧不追帧
+{
+  const a3=createAccumulator(1/60,4);
+  const q1=pump(a3,1),q2=pump(a3,0);
+  ok('pump backlog dropped no catch-up', q1.steps===4&&q1.alpha<1/60
+    &&near(q1.dropped,1-4/60,1e-9)&&q2.steps===0&&q2.dropped===0);
+}
 ok('guard: accum', neg(()=>createAccumulator(0))&&neg(()=>pump(createAccumulator(1/60),-1)));
 
 // ---- 轨道制:roadFrame + railStep ----
@@ -242,6 +264,204 @@ ok('profiles four modes + override frozen', ['walk','bike','car','boat']
   &&pv.eyeHeight===VEHICLE_PROFILES.car.eyeHeight&&Object.isFrozen(pv)
   &&Object.isFrozen(VEHICLE_PROFILES));
 ok('guard: profile unknown', neg(()=>vehicleProfile('sub')));
+
+
+// ---- 打磨回归(2026-12-19 第1轮A组):dt/NaN/极端参数/长时漂移 ----
+ok('regress dt Inf/huge throws, no hang', neg(()=>jumperStep({},{jumpPressed:true,jumpHeld:true,grounded:true,vy:0},JC,Infinity))
+  &&neg(()=>pendulumStep({tilt:.1,omega:0},3,0,{},Infinity))
+  &&neg(()=>vehicleStep({x:0,y:0,yaw:0,v:0,beta:0,r:0},{throttle:0,steer:0,brake:0,handbrake:0},{},61))
+  &&neg(()=>railStep({s:0,d:0,v:0,vd:0},{throttle:0,brake:0,steer:0},{course:[[0,0,0],[10,0,0],[10,0,10]]},Infinity))
+  &&neg(()=>radialGravityStep({r:10,vt:9,vr:0},{mu:980},Infinity)));
+{const a=createAccumulator(1/60,4);
+ ok('regress pump Inf throws, accumulator reusable after',
+   neg(()=>pump(a,Infinity))&&pump(a,1/60).steps===1&&near(a.alpha,0,1e-12)
+   &&neg(()=>createAccumulator(Infinity))&&neg(()=>createAccumulator(.1,2.5)));}
+ok('regress NaN inputs throw not pollute',
+  neg(()=>pendulumStep({tilt:.1,omega:0},NaN,0,{},1/60))
+  &&neg(()=>pendulumStep({tilt:.1,omega:0},3,NaN,{},1/60))
+  &&neg(()=>vehicleStep({x:NaN,y:0,yaw:0,v:0,beta:0,r:0},{throttle:0,steer:0,brake:0,handbrake:0},{},1/60))
+  &&neg(()=>vehicleStep({x:0,y:0,yaw:0,v:0,beta:0,r:0},{throttle:0,steer:0,brake:0,handbrake:0},{mass:0},1/60))
+  &&neg(()=>vehicleStep({x:0,y:0,yaw:0,v:0,beta:0,r:0},{throttle:0,steer:1,brake:0,handbrake:0},{steerFalloff:0},1/60))
+  &&neg(()=>slopeLaunch(.5,0,{minSpeed:NaN}))&&neg(()=>slopeLaunch(.5,Infinity))
+  &&neg(()=>autoLevelStep({pitch:1,roll:1},0,Infinity))
+  &&neg(()=>swimStep({vx:1,vy:0,vz:0},[0],.1))
+  &&neg(()=>discTurnRate(NaN))&&neg(()=>tireLateral(NaN,10)));
+ok('regress jumper popMax integer, state finite',
+  neg(()=>jumperStep({},{jumpPressed:true,jumpHeld:true,grounded:false,vy:0},{...JC,popMax:1.5},1/60))
+  &&neg(()=>jumperStep({buffer:NaN},{jumpPressed:false,jumpHeld:true,grounded:true,vy:0},JC,1/60)));
+ok('regress vehicle brake/handbrake negative throws',
+  neg(()=>vehicleStep({x:0,y:0,yaw:0,v:10,beta:0,r:0},{throttle:0,steer:0,brake:-1,handbrake:0},{},1/60)));
+{const st0={x:1,y:2,yaw:.3,v:100,beta:.2,r:.1};
+ const r0=vehicleStep(st0,{throttle:1,steer:1,brake:0,handbrake:0},{},0);
+ ok('regress vehicle dt=0 identity', r0.state.v===100&&r0.state.beta===.2&&r0.latAccel===0);}
+{let s={x:0,y:0,yaw:0,v:0,beta:0,r:0};
+ const r1=vehicleStep(s,{throttle:.6,steer:.3,brake:0,handbrake:0},HANDLING_DEFAULTS,1/60);
+ ok('regress crawl beta frozen (no fake 57deg drift)', r1.state.beta===0);}
+{let s={x:0,y:0,yaw:0,v:10,beta:0,r:0};
+ for(let i=0;i<3600;i++)s=vehicleStep(s,{throttle:.2,steer:.3,brake:0,handbrake:0},{},1/60).state;
+ ok('regress deep spin r bounded by rMax', Math.abs(s.r)<=HANDLING_DEFAULTS.rMax&&Number.isFinite(s.x));}
+{let s={x:0,y:0,yaw:0,v:12,beta:0,r:0};
+ for(let i=0;i<90;i++)s=vehicleStep(s,{throttle:0,steer:.6,brake:0,handbrake:1},
+   {...HANDLING_DEFAULTS,assist:true},1/30).state;
+ ok('regress assist countersteer recovers handbrake drift', deg(s)<20);}
+ok('regress disc guards', neg(()=>discBodyResolve({x:0,y:0,yaw:0},[{fwd:0,r:-1}],[]))
+  &&neg(()=>discBodyResolve({x:0,y:0,yaw:0},[{fwd:0,r:.5}],[{type:'aabb',x0:1,x1:-1,y0:-1,y1:1}]))
+  &&neg(()=>discBodyResolve({x:0,y:0,yaw:0},[{fwd:NaN,r:.5}],[]))
+  &&neg(()=>discBodyResolve({x:0,y:0,yaw:0},[{fwd:0,r:.5}],[],{maxIter:0})));
+{const clean=[[0,0,0],[10,0,0],[10,0,10],[0,0,10]];
+ const dup=[[0,0,0],[10,0,0],[10,0,0],[10,0,10],[0,0,10],[0,0,0]];
+ ok('regress course dup points curvature/total same as clean',
+   near(roadFrame(dup,15).curvature,roadFrame(clean,15).curvature,1e-12)
+   &&near(roadFrame(dup,15).total,40,1e-12)
+   &&neg(()=>roadFrame([[0,0,0],[NaN,0,0],[10,0,10]],5))
+   &&neg(()=>roadFrame([[1,1,1],[1,1,1],[1,1,1]],0)));}
+{const course=[[0,0,0],[10,0,0],[10,0,10],[0,0,10]];
+ const r0=railStep({s:5,d:99,v:999,vd:3},{throttle:0,brake:0,steer:1},{course},0);
+ ok('regress rail dt=0 identity + input range',
+   r0.state.d===99&&r0.state.v===999
+   &&neg(()=>railStep({s:5,d:0,v:10,vd:0},{throttle:0,brake:0,steer:1e9},{course},1/60))
+   &&neg(()=>railStep({s:5,d:0,v:10,vd:0},{throttle:0,brake:0,steer:1},{course,dMax:-1},1/60)));}
+ok('regress profile prototype keys + override range',
+  neg(()=>vehicleProfile('constructor'))&&neg(()=>vehicleProfile('__proto__'))
+  &&neg(()=>vehicleProfile('car',{radius:-1})));
+{let s={r:10,vt:7,vr:0};for(let i=0;i<600;i++)s=radialGravityStep(s,{mu:980},1);
+ ok('regress radial dt=1 substepped bounded', s.r>2&&s.r<20&&near(s.vt*s.r,70,1e-6));}
+
+// ---- 第3轮G组:未知 cfg 键抛错;载具表跨喂 vehicleStep 照常 ----
+{const th=f=>{try{f();return false;}catch{return true;}};
+ const car0={x:0,y:0,yaw:0,v:10,beta:0,r:0};
+ const inp={throttle:.5,steer:.2,brake:0,handbrake:0};
+ const course=[[0,0,0],[10,0,0],[10,0,10],[0,0,10]];
+ ok('unknown cfg keys throw (locomotion)',
+   th(()=>jumperStep({},{jumpPressed:1,jumpHeld:1,grounded:1,vy:0},
+     {jumpSpeed:7,popSpeed:2,popMax:1,bufferTime:.1,coyoteTime:.1,releaseCut:.5,bufferTim:.1},1/60))
+   &&th(()=>slopeLaunch(.5,8,{minSped:4}))
+   &&th(()=>landingGrade(.1,{cleanMx:.2}))
+   &&th(()=>pendulumStep({tilt:0,omega:0},0,0,{kLo:2},1/60))
+   &&th(()=>vehicleStep(car0,inp,{gripFron:0},1/60))
+   &&th(()=>discBodyResolve({x:0,y:0,yaw:0},[{fwd:1,r:.5}],[],{yawGai:1}))
+   &&th(()=>railStep({s:0,d:0,v:1,vd:0},{throttle:0,brake:0,steer:0},{course,latSped:9},1/60))
+   &&th(()=>vehicleProfile('car',{camDis:99}))
+   &&th(()=>sagWireY([{x:0,y:5},{x:16,y:5}],8,{sagPer:1}))
+   &&th(()=>swimStep({vx:0,vy:0,vz:0},[1,0,0],1/60,{rat:5}))
+   &&th(()=>radialGravityStep({r:10,vt:7,vr:0},{muu:980},1/60))
+   &&th(()=>discTurnRate(10,{gyroGai:1})));
+ ok('vehicleProfile cross-feed into vehicleStep still works',
+   !th(()=>vehicleStep(car0,inp,vehicleProfile('car'),1/60))
+   &&!th(()=>vehicleStep(car0,inp,{...HANDLING_DEFAULTS,...vehicleProfile('car')},1/60))
+   &&vehicleStep(car0,inp,vehicleProfile('car'),1/60).state.v>10);}
+
+
+
+// ---- 第4轮I组:模糊探针真 bug 回归 ----
+// (4) engineForce=0/drag=0(合法)旧 vTop=√(0/0)=NaN 污染 v;
+// engineForce=0/drag>0 旧 vTop=0 把滑行 v 瞬间钳 0。无动力/无阻力不钳,
+// 显式 topSpeed 仍钳。
+{const st={x:0,y:0,yaw:0,v:10,beta:0,r:0};
+ const inp={throttle:0,steer:0,brake:0,handbrake:0};
+ const coast=vehicleStep(st,inp,{engineForce:0,drag:0},1/120).state;
+ const dragCoast=vehicleStep(st,inp,{engineForce:0,drag:2.5},1/120).state;
+ const powered=vehicleStep(st,{...inp,throttle:1},
+   {engineForce:7600,drag:0},1/120).state;
+ const capped=vehicleStep(st,inp,{engineForce:0,drag:0,topSpeed:5},1/120).state;
+ const rev=vehicleStep({...st,v:-10},inp,{engineForce:0,drag:0},1/120).state;
+ ok('I4 vehicle degenerate engine/drag no NaN, coast preserved',
+   Number.isFinite(coast.v)&&near(coast.v,10,1e-12)
+   &&dragCoast.v<10&&dragCoast.v>9.9
+   &&Number.isFinite(powered.v)&&powered.v>10
+   &&near(capped.v,5,1e-12)&&near(rev.v,-10,1e-12));}
+// (5a) pendulumStep dt=NaN 旧静默返原状态,现抛错;dt=0 仍合法恒等。
+{const th=f=>{try{f();return false;}catch{return true;}};
+ const r0=pendulumStep({tilt:.2,omega:.1},3,0,{},0);
+ ok('I5 pendulum dt finite guard',
+   th(()=>pendulumStep({tilt:.2,omega:0},3,0,{},NaN))
+   &&th(()=>pendulumStep({tilt:.2,omega:0},3,0,{},undefined))
+   &&near(r0.tilt,.2,1e-12)&&near(r0.omega,.1,1e-12));}
+// (5b) 盘心与圆障碍中心重合:沿车体前向确定推出到相切,normal=前向,不偏航。
+{const yaw=.7;
+ const r=discBodyResolve({x:0,y:0,yaw},[{fwd:0,r:.5}],
+   [{type:'circle',x:0,y:0,r:1}]);
+ const r2=discBodyResolve({x:-1,y:0,yaw:0},[{fwd:1,r:.5}],
+   [{type:'circle',x:0,y:0,r:1}]);
+ ok('I5 disc coincident centre pushed out along heading',
+   r.hit&&near(Math.hypot(r.body.x,r.body.y),1.5,1e-12)
+   &&near(r.normal[0],Math.cos(yaw),1e-12)
+   &&near(r.normal[1],Math.sin(yaw),1e-12)
+   &&near(r.body.yaw,yaw,1e-12)
+   &&r2.hit&&near(r2.body.x,.5,1e-12)&&near(r2.normal[0],1,1e-12));}
+
+// ---- 第6轮M组:闭合重复首点 / pump maxSteps 复验 ----
+// (A) 闭合回路末尾抄首点:旧版回绕零长段航向 0 把首段曲率归零(-0.1571→-0)
+{const sq=[[0,0,0],[10,0,0],[10,0,10],[0,0,10]];
+ const closed=[...sq,[0,0,0]],closed2=[...sq,[0,0,0],[0,0,0]];
+ let same=true;
+ for(const s of [0,5,10,15,25,35,39.9]){
+   const a=roadFrame(sq,s),b=roadFrame(closed,s),c=roadFrame(closed2,s);
+   if(!(near(a.curvature,b.curvature,1e-12)&&near(a.curvature,c.curvature,1e-12)
+     &&near(a.total,b.total,1e-12)&&a.pos.every((v,i)=>near(v,b.pos[i],1e-12))
+     &&a.tangent.every((v,i)=>near(v,b.tangent[i],1e-12))))same=false; }
+ ok('M roadFrame closing duplicate first point stripped',
+   same&&near(roadFrame(closed,5).curvature,-Math.PI/20,1e-12));}
+// (C) 手搭 accumulator maxSteps 非法:旧版 NaN 污染 alpha、2.5 返 steps=2.5
+{const th=f=>{try{f();return false;}catch{return true;}};
+ ok('M pump maxSteps revalidated',
+   th(()=>pump({h:.1,maxSteps:NaN,alpha:0},1))
+   &&th(()=>pump({h:.1,maxSteps:2.5,alpha:0},1))
+   &&th(()=>pump({h:.1,maxSteps:0,alpha:0},1))
+   &&th(()=>pump(null,1))
+   &&pump(createAccumulator(.1,3),.35).steps===3);}
+
+// ---- 第8轮量级守卫:roadFrame 总长溢出 + 竖直段 right ----
+// 坐标 1e308 旧版 total:Inf、pos 全 NaN 静默返回;现总长溢出抛错,
+// 大而有限(边 1e307,总长 4e307)仍可求帧。竖直段旧版 right=[0,0,0]
+// 把 d 偏移静默吞掉;现回退上一非竖直段 right(帧连续),全竖直兜底 +x。
+{const bigSq=[[0,0,0],[1e308,0,0],[1e308,0,1e308],[0,0,1e308]];
+ ok('R8 roadFrame total overflow throws',neg(()=>roadFrame(bigSq,0,0)));
+ const okSq=[[0,0,0],[1e307,0,0],[1e307,0,1e307],[0,0,1e307]];
+ const bf=roadFrame(okSq,0,0);
+ ok('R8 roadFrame huge finite total ok',
+   Number.isFinite(bf.total)&&bf.pos.every(Number.isFinite));
+ const vert=[[0,0,0],[0,10,0],[10,10,0],[10,0,0]];
+ const v0=roadFrame(vert,5,0),v3=roadFrame(vert,5,3);
+ ok('R8 roadFrame vertical right unit + d not swallowed',
+   near(Math.hypot(...v3.right),1,1e-12)
+   &&near(v3.tangent[0]*v3.right[0]+v3.tangent[1]*v3.right[1]
+     +v3.tangent[2]*v3.right[2],0,1e-12)
+   &&near(Math.hypot(v3.pos[0]-v0.pos[0],v3.pos[1]-v0.pos[1],
+     v3.pos[2]-v0.pos[2]),3,1e-12)
+   &&near(v3.pos[2],-3,1e-12)); // 上一非竖直段(末段 -x 向)right=[0,0,-1]
+ const allVert=[[0,0,0],[0,10,0],[0,20,0]];
+ const av=roadFrame(allVert,5,2);
+ ok('R8 roadFrame all-vertical right fallback +x',
+   av.right[0]===1&&av.right[1]===0&&av.right[2]===0
+   &&near(av.pos[0],2,1e-12)&&near(av.pos[1],5,1e-12));}
+
+// ---- C线回归:grounded 滞后一帧不回填 coyote/pop(无 pop 二次起跳) ----
+{ const cfg={jumpSpeed:7.5,popSpeed:2.5,popMax:0,bufferTime:.12,coyoteTime:.1,releaseCut:.45};
+  let st={},ev=[];
+  for(const [g,p,vy] of [[true,true,0],[true,false,7],[false,false,6],[false,true,5]]){
+    const r=jumperStep(st,{jumpPressed:p,jumpHeld:p,grounded:g,vy},cfg,1/60);
+    st=r.state;ev.push(r.events); }
+  ok('C jumper grounded-lag no double jump',
+    ev[0].includes('jump')&&!ev.flat().slice(1).includes('jump'));
+  // 真落地(vy<=0)仍正常回填:落地后可再跳
+  let st2={},ev2=[];
+  for(const [g,p,vy] of [[true,true,0],[false,false,7],[true,false,-3],[true,true,0]]){
+    const r=jumperStep(st2,{jumpPressed:p,jumpHeld:p,grounded:g,vy},cfg,1/60);
+    st2=r.state;ev2.push(r.events); }
+  ok('C jumper real landing refills',ev2[3].includes('jump')); }
+
+// ---- C线变异补测:L-M3 截断系数精确值(原 apex 区间断言杀不死 cutMul=1) ----
+{ const cfg={jumpSpeed:7.5,popSpeed:2.5,popMax:1,bufferTime:.12,coyoteTime:.1,releaseCut:.45};
+  let r=jumperStep({},{jumpPressed:true,jumpHeld:true,grounded:true,vy:0},cfg,1/60);
+  r=jumperStep(r.state,{jumpPressed:false,jumpHeld:false,grounded:false,vy:7},cfg,1/60);
+  ok('C cutMul exact releaseCut',r.cutMul===0.45&&r.events.includes('cut')); }
+
+// ---- C线变异补测:L-M8 累加器小 dt 不偷步(ceil 变异) ----
+{ const acc=createAccumulator(1/60,4);
+  const r1=pump(acc,0.001),r2=pump(acc,1/120),r3=pump(acc,1/120);
+  ok('C accumulator sub-step dt accumulates',
+    r1.steps===0&&r2.steps===0&&r3.steps===1); }
 
 console.log(`locomotion-system: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

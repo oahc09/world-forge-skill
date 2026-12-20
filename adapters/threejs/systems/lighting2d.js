@@ -2042,3 +2042,208 @@ export function assetRouteDecision({ floorGap = 0, plateFloor = false,
     return { route: 'hybrid-full', reason: '地板在底板主体结构，后处理抹平不补结构' };
   return { route: 'hybrid-subject', reason: '地板在主体形体先验' };
 }
+
+/* ---- 第十三轮：构图纵深（全混合后地板转移到纵深/基底） ---- */
+
+/* 纵深层计划：给定地平线 y 与画面高，返回五层（远山/树线/中景/主体/
+   前景框景）的 y 带、空气透视混合量与细节密度倍率。判据：层数 <4 或
+   中景带无元素时纵深塌陷（round12 空草坪+直地平线）；前景框景须虚化
+   （blur>0）且只占角部，主体层密度=1 为基准。 */
+export function depthLayerPlan(horizonY = 0.54, H = 1000) {
+  const hy = horizonY * H;
+  return [
+    { name: 'far-ridge', y0: hy - 0.11 * H, y1: hy - 0.02 * H, haze: 0.55, density: 0.25, blur: 4 },
+    { name: 'treeline',  y0: hy - 0.04 * H, y1: hy + 0.03 * H, haze: 0.32, density: 0.45, blur: 2 },
+    { name: 'midground', y0: hy + 0.02 * H, y1: hy + 0.22 * H, haze: 0.14, density: 0.7,  blur: 0.6 },
+    { name: 'subject',   y0: hy + 0.10 * H, y1: H,             haze: 0,    density: 1,    blur: 0 },
+    { name: 'foreground',y0: H * 0.72,      y1: H * 1.08,      haze: 0,    density: 0.5,  blur: 7 },
+  ];
+}
+
+/* 地平线起伏：多频正弦叠加的边缘 y(x)，amp 为总起伏像素。直地平线
+   （amp=0）是程序化基底露馅判据；实测 amp≈10-16px@1600 宽可破直感
+   又不抢主体。phases 须外部给定以保证确定性。 */
+export function horizonUndulation(x, baseY, amp = 13, phases = [0.7, 0, 0]) {
+  return baseY + amp * (0.62 * Math.sin(x / 230 + phases[0])
+                      + 0.38 * Math.sin(x / 83 + phases[1]));
+}
+
+/* 重复感评分：同类资产实例参数（尺度/压扁/色相/翻转）两两差异均值。
+   差异 <0.08 圆球成排可感知（round12 灌木）；变体须同时动尺度、squash、
+   hue 三轴，单翻转不算变体。instances=[{scale,squash,hue,flip}]。 */
+export function repetitionScore(instances) {
+  if (!instances || instances.length < 2) return 1;
+  let sum = 0, n = 0;
+  for (let i = 0; i < instances.length; i++)
+    for (let j = i + 1; j < instances.length; j++) {
+      const a = instances[i], b = instances[j];
+      sum += Math.abs(a.scale - b.scale) + Math.abs(a.squash - b.squash)
+           + Math.abs(a.hue - b.hue) * 4 + (a.flip !== b.flip ? 0.03 : 0);
+      n++;
+    }
+  return sum / n;
+}
+
+/* 纵深颗粒幅值：天空细、前景粗，amp(y) 线性插值。均匀颗粒是贴图感
+   来源之一（round12 登记）；实测 2.2→5.6（@1000 高）与资产颗粒档匹配。 */
+export function grainAmpAtDepth(y, H = 1000, ampSky = 2.2, ampFg = 5.6) {
+  const t = Math.min(1, Math.max(0, y / H));
+  return ampSky + (ampFg - ampSky) * t;
+}
+
+/* ---- 第十四轮：基底资产化（整幅背景板 vs 分层拼贴） ---- */
+
+/* 背景板路线判定：整幅生成背景板（天空+远山+草地一体）vs 分层拼贴
+   （A 天空远山 + B 草地羽化接缝）。判据：板地平线与主体接地点带
+   错位 <=0.08H 时整幅融合最好（无接缝、光色一体）；错位大才分层
+   并给出草地层下移量。实测（庭院 round14）：B 板地平线 ~0.45H、
+   主体接地点 0.69-0.92H 整幅成立；L 分层接缝暗带可辨被淘汰。
+   代价：整幅板光向/时段写死，换时段须重生成（同 §14.14）。 */
+export function basePlateRoute({ plateHorizon = 0.45, targetHorizon = 0.52,
+                                 H = 1000, needsRelight = false } = {}) {
+  const shift = Math.round((targetHorizon - plateHorizon) * H);
+  if (needsRelight) return { route: 'procedural-plate', shiftPx: 0,
+    reason: '需换光：基底保持程序化，接受档位差' };
+  if (Math.abs(plateHorizon - targetHorizon) <= 0.08)
+    return { route: 'whole-plate', shiftPx: shift,
+      reason: '地平线错位小，整幅板无接缝光色一体' };
+  return { route: 'layered-plate', shiftPx: shift,
+    reason: '地平线错位大，分层拼贴并羽化接缝（接缝暗带风险）' };
+}
+
+/* 候选表污染行检测：3x3 候选表切格时相邻行对象侵入本格（如秋千格
+   顶部带入路灯底座）。rowCoverage=每行 alpha 覆盖像素数；从顶部找
+   第一个覆盖归零/近零的空行带，返回应裁掉的顶部行数（无污染=0）。
+   判据：顶部连通块与主体块之间必有空行带，裁到空带末尾。 */
+export function cellContaminationCrop(rowCoverage, emptyMax = 2) {
+  let y = 0;
+  while (y < rowCoverage.length && rowCoverage[y] > emptyMax) y++;   // 污染块
+  if (y === 0) return 0;
+  let gap = 0;
+  while (y + gap < rowCoverage.length && rowCoverage[y + gap] <= emptyMax) gap++;
+  return gap >= 3 ? y + gap : 0;   // 无空带=同一主体，不裁
+}
+
+/* ---- 第十五轮：小件物理合理性（悬挂/支撑/接触） ---- */
+
+/* 悬挂件物理检查：绳上端锚点必须落在可辨支撑物（枝干）上且有缠绕/
+   遮挡交代，座板倾角 <=3°、两绳长度差 <=4%、绳与垂线夹角 <=4°。
+   round14 秋千绳入冠无锚点+座板歪斜是 4.0 后地板；round15 一体
+   树+秋千资产（绳缠横枝）修复。输入为像素/角度量测，返回逐项判据。 */
+export function swingPhysicsCheck({ anchorOnBranch = false, anchorOccluded = false,
+    seatTiltDeg = 0, ropeLenL = 1, ropeLenR = 1, ropeSwayDeg = 0 } = {}) {
+  const lenDiff = Math.abs(ropeLenL - ropeLenR) / Math.max(ropeLenL, ropeLenR);
+  const checks = {
+    anchored: anchorOnBranch || anchorOccluded,
+    seatLevel: Math.abs(seatTiltDeg) <= 3,
+    ropesEqual: lenDiff <= 0.04,
+    ropesVertical: Math.abs(ropeSwayDeg) <= 4,
+  };
+  return { ok: Object.values(checks).every(Boolean), checks, lenDiff };
+}
+
+/* 悬挂件修复路线：一体资产（支撑物+悬挂件同图生成，锚点天然成立）
+   vs 修补合成（独立枝段资产贴入既有主体）。实测（round15）：修补
+   路线枝段两端无处落、成悬空横杆（绞架感）淘汰；一体路线胜，
+   代价是换掉既有主体资产、须重新调色对齐场景。仅当既有主体不可
+   替换且枝段可两端入冠遮挡时才选修补。 */
+export function hangRepairRoute({ subjectReplaceable = true,
+    branchEndsOccludable = false } = {}) {
+  if (subjectReplaceable) return { route: 'integrated-asset',
+    reason: '一体资产锚点天然成立，修补枝段两端无落点' };
+  if (branchEndsOccludable) return { route: 'patch-branch',
+    reason: '主体不可替换且枝段两端可入冠遮挡' };
+  return { route: 'remove-prop',
+    reason: '锚点无交代的悬挂件宁删勿挂' };
+}
+
+/* ---- 第十六轮：同源整图 vs 拼贴合成 vs 纯程序化 ---- */
+
+/* 三路线判定：目标地板 >4.0 且不需换光/交互/逐件可控时，同源整图
+   生成（主体与环境同源光色）突破拼贴合成的贴入感地板；需换时段/
+   动态光照/逐件编辑时回拼贴或纯程序化，接受地板上限。实测庭院：
+   纯程序化 2.5 → 拼贴全混合 3.5/3.5 → 基底资产化 4.0/4.0 →
+   同源整图 4.5/4.5（round16 双评审盲评）。代价：整图不可逐件改、
+   光向时段写死、授权须复核、候选分母须报（6 候选选 1）。 */
+export function wholeImageRoute({ targetFloor = 4.5, needsRelight = false,
+    needsPerPartEdit = false, needsInteraction = false } = {}) {
+  if (needsRelight || needsInteraction)
+    return { route: 'procedural-or-collage',
+      reason: '需换光/交互：同源整图光向写死，回程序化或拼贴' };
+  if (needsPerPartEdit)
+    return { route: 'collage-assets',
+      reason: '需逐件可控：拼贴资产，接受贴入感地板约 4.0' };
+  if (targetFloor > 4.0)
+    return { route: 'whole-image-generated',
+      reason: '目标地板 >4.0 且静态单帧：同源整图消贴入感' };
+  return { route: 'collage-assets',
+    reason: '目标 <=4.0：拼贴合成可控性更好' };
+}
+
+/* ---- 第十七轮：风格档位维（油画/AI 感扣分） ---- */
+
+/* 用户判定 round16 同源整图盲评 4.5/4.5 仍「没达标：太油画/AI感」
+   ——精致度维测不出风格档位错位，盲评量尺缺风格维。新增油画/AI
+   感扣分维（5=干净克制无油画感，0=满屏油腻）：四信号各 0..1
+   （辉光 bloom、笔触堆积 brushPileup、过饱和暖金 warmGold、
+   细节无主次 detailFlat），加权扣分；任一信号 >=0.8 直接封顶
+   2.5（单项油腻即出局，不靠平均稀释，与地板维同纪律）。
+   风格方向先校准后冲分：方向未定前出真不同候选供用户选，
+   盲评只作参考、用户判定为准。 */
+export function oilAiStyleScore({ bloom = 0, brushPileup = 0,
+    warmGold = 0, detailFlat = 0 } = {}) {
+  const sig = { bloom, brushPileup, warmGold, detailFlat };
+  const w = { bloom: 0.30, brushPileup: 0.30, warmGold: 0.25,
+              detailFlat: 0.15 };
+  let penalty = 0;
+  for (const k in sig) penalty += w[k] * Math.min(1, Math.max(0, sig[k]));
+  let score = 5 * (1 - penalty);
+  const worst = Math.max(...Object.values(sig));
+  if (worst >= 0.8) score = Math.min(score, 2.5);
+  return { score: Math.round(score * 2) / 2,
+           pass: score >= 3.5, worst };
+}
+
+/* ---- 第十八轮：A 清爽数字插画 recipe（用户选定方向打磨） ----
+   干净色块/低饱和/无辉光无油画笔触是硬约束，细节密度靠
+   结构填充不靠笔触堆积：草地不规则明暗团块（禁规整条纹）、
+   石板暖灰不规则+草缝（禁蓝盘子）、前景框景+中景花带、
+   猫柔影、屋瓦行列、藤蔓叶簇、树冠三层。编辑生成保守同构，
+   候选区分度小，靠多候选+胜者变体逐项修丑点。 */
+export function cleanDigitalRecipe() {
+  return {
+    style: 'clean-digital-illustration',
+    hardBans: ['bloom-glow', 'oil-brush-pileup', 'oversaturated-warm-gold'],
+    saturationMax: 0.55,
+    ground: 'irregular-value-patches+flower-bands+foreground-frame',
+    stones: 'warm-gray-irregular+grass-seams',
+    canopyLayers: 3,
+    shadow: 'soft-contact-no-hard-ellipse',
+  };
+}
+
+/** 中景填充判据（§14.21）：结构填充不靠笔触；岛床/去圆球/路径咬合/猫融合四查。 */
+export function midgroundFillCheck(m = {}) {
+  const checks = {
+    islandBeds: (m.islandBeds ?? 0) >= 2,
+    shrubIrregular: (m.shrubHeightCV ?? 0) >= 0.25 && !(m.sphereShrubs ?? false),
+    pathInterlock: (m.pathGroundcover ?? 0) >= 0.5,
+    catBlend: (m.catContactShadow ?? 0) >= 0.5 && (m.catAmbientRim ?? 0) >= 0.3,
+    lawnPatches: (m.lawnValuePatches ?? 0) >= 3,
+  };
+  const passed = Object.values(checks).filter(Boolean).length;
+  return { checks, passed, total: 5, pass: passed >= 4 };
+}
+
+/** 构图密度判据（§14.22）：空地是骨架问题，编辑填充改不动，须换构图压缩空地占比。 */
+export function compositionDensityCheck(m = {}) {
+  const checks = {
+    emptyGround: (m.emptyGroundShare ?? 1) <= 0.12,
+    subjectShare: (m.subjectHeightShare ?? 0) >= 0.22,
+    foregroundFrame: (m.foregroundFrameShare ?? 0) >= 0.15,
+    groundDivided: (m.groundDividers ?? 0) >= 3,
+    skyBand: (m.skyShare ?? 1) <= 0.35,
+  };
+  const passed = Object.values(checks).filter(Boolean).length;
+  return { checks, passed, total: 5, pass: passed >= 4 };
+}

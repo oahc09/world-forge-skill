@@ -3,7 +3,7 @@
 > 参考实现（可移植）：理论/参数见 spec/render-systems.md §2，本文件只留 Three.js 用法与验证记录。
 
 来源 `Filament 官方文档理论笔记`+实战笔记(Filament.md 全文+shaders/src 只读)。
-`filament-system.js`,纯函数核 node 单测 14/14,THREE 注入。
+`filament-system.js`,纯函数核单测未随包（包内无对应 tests）,THREE 注入。
 
 ## 先说清:Three 已有什么(不重复造)
 r160 源码对照:多重散射能量补偿 `computeMultiscattering` 已内含(白炉实测六档粗糙度

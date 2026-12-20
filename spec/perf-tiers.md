@@ -298,3 +298,8 @@ UNVERIFIED；帧时 readPixels 真同步、只读同轮比例。
 - check/bypass：关一档机制（影图尺寸/透明上限/LOD 隐藏）
   出帧差分，账面回收与像素差对照；回收为零 = 机制假接线
   （如影图尺寸改了未 dispose、隐藏件本就 invisible）。
+
+- 画廊回指针：运行时自适应画质（像素预算/非对称调速/低配判定/空闲停渲）见 spec/astra-gallery-mechanisms.md §5（生成件 systems/quality-governor，PARTIAL 单测/未实渲/未独立评审，无真机数据）；层级已裁决（画廊 §15 第 2 项）：本文件场景档顶是天花板，governor 运行时预算只在档顶与 declare 顶之内动态收放，画廊预算带只是顶内选初始工作点的描述性先验，不得互相冒充。governor
+  slowMs 默认 20ms 实为约 50fps 目标（可配 slowMs≈1000/目标帧率，
+  默认不改保标定），与本文件帧预算档（如 60fps 16.7ms）不是同一
+  口径，勿把默认 slowMs 读成 60fps 保证（astra §5）。

@@ -25,11 +25,27 @@ ok('manifest guard', throws(()=>chunkManifest(0,4))&&throws(()=>chunkManifest(10
 let s=createLoadState();
 s=loadStep(s,{type:'probe',ok:true});
 s=loadStep(s,{type:'progress',bytes:1000,total:2000});
-s=loadStep(s,{type:'chunk',bytes:500});
+s=loadStep(s,{type:'chunk',bytes:1000});
 s=loadStep(s,{type:'digest',ok:true});
-ok('loadStep full flow', s.stage==='start'&&s.bytes===1500&&s.total===2000);
-const bad=loadStep(loadStep(createLoadState(),{type:'probe',ok:true}),{type:'digest',ok:false});
-ok('loadStep bad digest -> failed(verify)', bad.stage==='failed'&&bad.failed.stage==='verify'&&bad.failed.cause==='digest');
+ok('loadStep digest enters verify (not start)', s.stage==='verify'&&s.digestOk===true);
+s=loadStep(s,{type:'verify'});
+ok('loadStep full flow', s.stage==='start'&&s.bytes===2000&&s.total===2000);
+const badV=loadStep(loadStep(createLoadState(),{type:'probe',ok:true}),{type:'digest',ok:false});
+const bad=loadStep(badV,{type:'verify'});
+ok('loadStep bad digest -> verify -> failed(verify)',
+  badV.stage==='verify'&&bad.stage==='failed'&&bad.failed.stage==='verify'&&bad.failed.cause==='digest');
+// 回归:下载未完成 digest 不许启动,failed download/incomplete
+{
+  let inc=loadStep(createLoadState(),{type:'probe',ok:true});
+  inc=loadStep(inc,{type:'progress',bytes:10,total:2000});
+  inc=loadStep(inc,{type:'digest',ok:true});
+  ok('loadStep digest before complete -> failed incomplete',
+    inc.stage==='failed'&&inc.failed.stage==='download'&&inc.failed.cause==='incomplete');
+  // verify 段再来 digest 也可评估(兼容只发 digest 事件的壳)
+  let dv=loadStep(createLoadState(),{type:'probe',ok:true});
+  dv=loadStep(dv,{type:'digest',ok:true});
+  ok('loadStep digest in verify evaluates', loadStep(dv,{type:'digest',ok:true}).stage==='start');
+}
 const pf=loadStep(createLoadState(),{type:'probe',ok:false,missing:'webgl2'});
 ok('loadStep probe fail', pf.stage==='failed'&&pf.failed.stage==='probe'&&pf.failed.cause==='webgl2');
 const de=loadStep(loadStep(createLoadState(),{type:'probe',ok:true}),{type:'error',cause:'network'});
@@ -38,7 +54,7 @@ ok('loadStep wrong-stage ignored + failed terminal',
   loadStep(createLoadState(),{type:'digest',ok:true}).stage==='probe'
   &&loadStep({stage:'failed',failed:{stage:'probe',cause:'x'},bytes:0,total:0},{type:'probe',ok:true}).stage==='failed');
 // 事件合批等价(一次喂入 vs 逐个喂入,终态一致)
-const events=[{type:'probe',ok:true},{type:'chunk',bytes:10},{type:'chunk',bytes:20},{type:'digest',ok:true}];
+const events=[{type:'probe',ok:true},{type:'chunk',bytes:10},{type:'chunk',bytes:20},{type:'digest',ok:true},{type:'verify'}];
 let seq=createLoadState();
 for(const e of events)seq=loadStep(seq,e);
 const batch=events.reduce(loadStep,createLoadState());
@@ -67,6 +83,10 @@ ok('roomCodeValid', roomCodeValid(code)&&roomCodeValid('ABCD')&&!roomCodeValid('
 ok('normalizeRoomCode strips+upper', normalizeRoomCode(' ab-cd ')==='ABCD'&&normalizeRoomCode('ab-01xz')==='AB01XZ'
   &&normalizeRoomCode(42)===''&&!roomCodeValid(normalizeRoomCode('ab-01xz')));
 ok('genRoomCode guards', throws(()=>genRoomCode('x',4))&&throws(()=>genRoomCode(mulberry32(1),0)));
+// 回归:rng 越界输出钳制,不拼 'undefined';非有限抛错
+ok('genRoomCode rng out-of-range clamped',
+  genRoomCode(()=>-0.1,4)==='AAAA'&&genRoomCode(()=>1,4)==='9999'
+  &&roomCodeValid(genRoomCode(()=>-5,6))&&throws(()=>genRoomCode(()=>NaN,4)));
 
 // ---- URL=世界状态:往返/缺省/垃圾回退 ----
 const st={cam:[1.234567,-2.5,300.75],yaw:1.5708,pitch:-.3,era:12,mode:'photo mode',sun:.123456};
@@ -81,6 +101,12 @@ const defRT=queryToState(stateToQuery({}));
 ok('stateToQuery defaults round trip', JSON.stringify(defRT.cam)==='[0,0,10]'&&defRT.mode==='fly'&&defRT.sun===.5);
 const junk=queryToState('?cam=nan,,&sun=abc&mode=');
 ok('query garbage falls back', JSON.stringify(junk.cam)==='[0,0,10]'&&junk.sun===.5&&junk.mode==='fly');
+// 未知字段透传保留往返(值回字符串);对象/null 不透传
+{
+  const rt=queryToState(stateToQuery({yaw:1,seed:42,tag:'hi there',flag:true,skip:{a:1},none:null}));
+  ok('state unknown fields passthrough', rt.yaw===1&&rt.seed==='42'&&rt.tag==='hi there'
+    &&rt.flag==='true'&&!('skip' in rt)&&!('none' in rt));
+}
 
 // ---- 回放流:量化误差/插值/哈希 ----
 const scale={d:25,x:120,angle:1024};
@@ -127,6 +153,113 @@ ok('factTable null -> all missing', validateFactTable(null).missing.length===5);
 ok('stage copy covers stages', ['probe','boot','download','verify','compile','start','ready']
   .every(k=>loadStageCopy(k)&&loadStageCopy(k)!=='copyLoading'));
 ok('stage copy fallback key', loadStageCopy('whatever')==='copyLoading');
+
+
+// ---- 第1轮B组回归 ----
+ok('manifest integer bytes guard',throws(()=>chunkManifest(10,Infinity))
+  &&throws(()=>chunkManifest(1.5,1))&&throws(()=>chunkManifest(Infinity,1)));
+{let s=createLoadState();s=loadStep(s,{type:'probe',ok:true});
+ s=loadStep(s,{type:'progress',bytes:100,total:100});
+ s=loadStep(s,{type:'chunk',bytes:-200}); // 负 chunk 忽略,不得打负 bytes
+ ok('loadStep negative chunk ignored',s.bytes===100&&s.stage==='download');
+ let s2=loadStep({stage:'download',bytes:0,total:100},{type:'progress',bytes:-5,total:-1});
+ s2=loadStep(s2,{type:'digest',ok:true});
+ ok('loadStep negative progress cannot bypass incomplete',
+   s2.stage==='failed'&&s2.failed.cause==='incomplete');
+ ok('loadStep chunk Inf ignored',
+   loadStep({stage:'download',bytes:0,total:100},{type:'chunk',bytes:Infinity}).bytes===0);
+ ok('loadStep bad state throws',throws(()=>loadStep(null,{type:'probe',ok:true})));}
+ok('stage copy prototype key',loadStageCopy('constructor')==='copyLoading'
+  &&loadStageCopy('toString')==='copyLoading');
+ok('query malformed % no throw',queryToState('mode=%E0%A4%A').mode==='%E0%A4%A');
+ok('stateToQuery non-finite defaults',stateToQuery({cam:[NaN,0,1],yaw:Infinity})
+  ===stateToQuery({})&&stateToQuery(null)===stateToQuery({}));
+ok('replay scale/sample guards',throws(()=>quantizeReplay([{d:1,x:1,angle:1}],0))
+  &&throws(()=>quantizeReplay([{d:NaN,x:0,angle:0}]))
+  &&throws(()=>quantizeReplay([{d:1e9,x:0,angle:0}]))
+  &&throws(()=>dequantizeReplay(new Int32Array([1,2,3]),1,0))
+  &&throws(()=>interpReplay([{d:0,x:0,angle:0}],NaN))
+  &&throws(()=>interpReplay([{d:1,x:0,angle:0},{d:0,x:0,angle:0}],.5))
+  &&throws(()=>replayHash([NaN])));
+ok('pickFallback NaN first + chain null',pickFallback(['a','b'],NaN)==='a'
+  &&fallbackChain(null).length===0);
+
+// ---- 第6轮M组:极端量级(chunk 累加溢出 / stateToQuery 大数) ----
+// bytes=1e308+chunk 1e308 旧版变 Inf,digest bytes<total 恒假未下完放行;
+// yaw=1e303 旧版 query 写字面 Infinity 读回落默认。
+{let s=loadStep({stage:'download',bytes:1e308,total:1.5e308},
+   {type:'chunk',bytes:1e308});
+ const s2=loadStep(s,{type:'digest',ok:true});
+ const s3=loadStep({stage:'download',bytes:Infinity,total:Infinity},
+   {type:'digest',ok:true});
+ const s4=loadStep({stage:'download',bytes:NaN,total:100},
+   {type:'digest',ok:true});
+ ok('M loadStep chunk accumulation overflow cannot bypass digest',
+   s.bytes===1e308&&s2.stage==='failed'&&s2.failed.cause==='incomplete'
+   &&s3.stage==='failed'&&s4.stage==='failed');}
+{const q=stateToQuery({yaw:1e303,cam:[1e303,0,10]});
+ ok('M stateToQuery huge values roundtrip, no literal Infinity',
+   !q.includes('Infinity')&&queryToState(q).yaw===1e303
+   &&queryToState(q).cam[0]===1e303);}
+
+
+// ---- A线(2026-12-19)故障注入全路径 + 状态机 fuzz 不变量 ----
+{
+  const runEvs=evs=>evs.reduce((s,e)=>loadStep(s,e),createLoadState());
+  const P={type:'probe',ok:true};
+  const full={type:'progress',bytes:1000,total:1000};
+  ok('A 故障:断网终态冻结,后续事件不复活',
+    runEvs([P,{type:'error',cause:'network'},full,{type:'digest',ok:true},{type:'verify'}]).stage==='failed');
+  ok('A 故障:校验不符/复核翻案均 failed{verify,digest}',
+    runEvs([P,full,{type:'digest',ok:false},{type:'verify'}]).failed.cause==='digest'
+    &&runEvs([P,full,{type:'digest',ok:true},{type:'verify',ok:false}]).failed.stage==='verify');
+  ok('A 故障:启动超时/context-lost 阶梯可重试',
+    failureLadder('start','timeout').retryable===true
+    &&runEvs([P,full,{type:'digest',ok:true},{type:'verify'},
+      {type:'error',cause:'context-lost'}]).failed.cause==='context-lost');
+  ok('A 故障:错段乱序事件忽略后仍可正常启动',
+    runEvs([{type:'verify',ok:true},{type:'digest',ok:true},P,{type:'verify'},
+      {type:'progress',bytes:10,total:10},{type:'digest',ok:true},{type:'verify'}]).stage==='start');
+  // fuzz:随机事件序列不变量(终态冻结/不回退/不跳段/start 必经 verify/bytes 有限非负)
+  const mulberry32=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;
+    let t=Math.imul(seed^seed>>>15,1|seed);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  const rng=mulberry32(42);
+  const pool=[()=>({type:'probe',ok:rng()<.8,missing:'webgl2'}),
+    ()=>({type:'progress',bytes:Math.floor(rng()*1200),total:1000}),
+    ()=>({type:'chunk',bytes:Math.floor(rng()*400)}),
+    ()=>({type:'digest',ok:rng()<.7}),()=>({type:'verify',ok:rng()<.8}),
+    ()=>({type:'verify'}),()=>({type:'error',cause:'network'}),
+    ()=>({type:'bogus'}),()=>({}),()=>null,
+    ()=>({type:'progress',bytes:NaN,total:-5}),()=>({type:'chunk',bytes:-100})];
+  const ORDER={probe:0,download:1,verify:2,start:3};
+  let violations=0;
+  for(let q=0;q<3000;q++){
+    let s=createLoadState(),prev=0,wasFailed=false,viaVerify=false;
+    const nEv=1+Math.floor(rng()*14);
+    for(let i=0;i<nEv;i++){const before=s;
+      s=loadStep(s,pool[Math.floor(rng()*pool.length)]());
+      if(wasFailed&&s.stage!=='failed')violations++;
+      if(s.stage==='failed'&&!(s.failed&&s.failed.stage&&s.failed.cause))violations++;
+      if(s.stage!=='failed'){if(ORDER[s.stage]<prev||ORDER[s.stage]>prev+1)violations++;
+        prev=ORDER[s.stage];}
+      if(before.stage==='verify'&&s.stage==='start')viaVerify=true;
+      if(s.stage==='start'&&before.stage!=='start'&&!viaVerify)violations++;
+      if(!Number.isFinite(s.bytes)||s.bytes<0)violations++;
+      wasFailed=s.stage==='failed';}}
+  ok('A 状态机 fuzz 3000 序列零违规',violations===0);
+  // 降级链 2^6 全组合:序保持/pick 恒在链内/空链 null
+  const keys=['webgpu','webgl2','webgl1','software','video','stills'];
+  let chainBad=0;
+  for(let mask=0;mask<64;mask++){const caps={};
+    keys.forEach((k,i)=>caps[k]=!!(mask&(1<<i)));
+    const chain=fallbackChain(caps);
+    if(JSON.stringify(chain)!==JSON.stringify(keys.filter(k=>caps[k])))chainBad++;
+    if(!chain.length&&pickFallback(chain)!==null)chainBad++;
+    for(const idx of[-5,0,1,5,99,NaN,Infinity])
+      if(chain.length&&!chain.includes(pickFallback(chain,idx)))chainBad++;}
+  ok('A 降级链 64 组合全对',chainBad===0);
+}
 
 console.log(`delivery-kernels: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

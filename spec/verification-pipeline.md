@@ -15,7 +15,7 @@
 | 层 | 输入 | 输出 | 判据 | FAIL 处置 | 成本档 |
 |---|---|---|---|---|---|
 | L0 静态 | 技能包源码/文档 | drift/lint 自检/语法冒烟/单测报告 | drift-check --strict PASS；adapters+tools 语法全过；单测全过（smoke 只 gates+verify，standard/full 全量） | 修漂移/修代码，不改口径 | 快速（秒级） |
-| L1 机械门 | 截图/declare/stats/density/scores | 负对照+门报告 | 负对照坏样本必被抓（门失效先报门坏，整层结论作废）；frame/pixel/density 门过（基线逐题 density 分母三开报，缺指标 PARTIAL）；declare 机读解析必填齐；stats 来源分级；candidates scorer schema；人工看图项占位（standard/full 无 --manual 记 UNVERIFIED） | 回生成段修画面/补 declare/补 density 指标，不调阈值过关 | 快速（负对照+基线门） |
+| L1 机械门 | 截图/declare/stats/density/scores | 负对照+门报告 | 负对照坏样本必被抓（门失效先报门坏，整层结论作废）；frame/pixel/density/separation 门过（基线逐题 density/separation 分母分开报，缺指标/无声明框 PARTIAL）；declare 机读解析必填齐；stats 来源分级；candidates scorer schema；人工看图项占位（standard/full 无 --manual 记 UNVERIFIED） | 回生成段修画面/补 declare/补 density 指标，不调阈值过关 | 快速（负对照+基线门） |
 | L2 复跑对照 | 案例库 registry 选定集 | 新截图+双门+基线 MAD+图码绑定 | 入口存在、截图成功、双门过、绑定哈希记录；报告绑定本轮 runId+新 runs 目录+案例集精确匹配，旧报告不复用、子进程失败优先 FAIL、空选集 FAIL；基线预期/实查/无登记/文件缺失分开报；MAD 只作漂移信号须亲眼看图；超时 BLOCKED 不挂死 | BLOCKED 如实报并定位依赖/超时，不假装通过 | 标准（单题秒级–100s）/全量（303 题） |
 | L3 独立评审 | 候选帧+规格 或历史定数 | 五维分/Δ/胜场/达标比/地板维 | scorer 必须独立+盲评（author/单评/非盲 = PARTIAL）；提升三判据 Δ>0、胜场过半、无灾难退步 | 未证实提升写明根因，不挑题重算 | 标准（评审人力） |
 | L4 终判报告 | L0–L3 全部 items | report.json+report.md（schema v1） | 终判聚合规则见 §3；未验证/跳过逐条列；地板维单列不取平均掩盖 | 不达标如实报，不缩分母 | 快速 |
@@ -47,12 +47,15 @@ node tools/verify.mjs --level standard --set smoke --scores scores.json
 node tools/verify.mjs --level standard --set smoke \
   --declare declare.json --stats stats.json --density metrics.json \
   --lint scene.js --shot shot.png --entry index.html \
+  --subject 0.28,0.21,0.72,0.79 \
   --bypass bypass.png --manual review.json
 # 单题 / 声明与统计与密度单查 / 图码绑定 / 负对照自检
 node tools/verify.mjs --level standard --case versus4/pacman-skill
 node tools/verify.mjs declare declare.md
 node tools/verify.mjs stats stats.json
 node tools/verify.mjs density metrics.json
+node tools/verify.mjs separation shot.png --subject 0.28,0.21,0.72,0.79
+node tools/verify.mjs separation shot.png --declare declare.json  # 无框 PARTIAL
 node tools/verify.mjs binding index.html shot.png --query v=over
 node tools/verify.mjs self-test
 ```
@@ -69,6 +72,9 @@ node tools/verify.mjs self-test
 pixel）、`--entry <index.html>`（与 --shot 成对图码绑定）、
 `--bypass <shot.png>`（与 --shot diff --expect-change 对照）、
 `--manual <review.json>`（人工看图声明，schema 见 §4.8）、
+`--subject x0,y0,x1,y1`（主体分离门 declared 框，归一化紧贴主体；
+缺省读 declare `subjectBox`，见 §4.9）、`--subject-waive <理由>`
+（分离门显式豁免，记 WARN 不计 PASS）、
 `--jobs n`、`--cache|--no-cache`、
 `--skip Lx --skip-reason <text>`、`--dry-run`（L2 只查入口）、
 `--out <dir>`、`--json`。
@@ -104,7 +110,8 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
    §4）解析在场性：缺失记 WARN 不 FAIL（历史 declare 无此字段，
    不追溯误杀；新题报告须声明），assetRoute 给了但非
    procedural/hybrid 枚举记 FAIL，subjectBudget 五份额和偏离
-   100 超 ±1 记 WARN。
+   100 超 ±1 记 WARN。subjectBox 主体框可选（§4.9）：缺失 WARN
+   且 separation 记 UNVERIFIED，给了但非法 FAIL。
 2. **stats 来源分级**（`verify.mjs stats`）：provenance 为精确枚举
    （renderer.info / rerun-harness / measured / 实测，或结构化
    {kind:'measured',method,evidence}），子串声明（如 "not measured"）
@@ -126,7 +133,8 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
 5. **负对照进通路**：L1 先跑合成坏样本（纯黑帧、注释吞代码、
    author scorer、缺必填 declare、自报/伪实测 stats、缺维+匿名
    评审、负数 perf、density 稀疏/缺指标/异常指标、人工声明不
-   完整、lint 自检），坏样本抓不住 = 门坏，整层结论作废先修门。
+   完整、lint 自检、separation 同色伪装 FAIL/好主体 PASS/坏框
+   拒绝），坏样本抓不住 = 门坏，整层结论作废先修门。
    不能 FAIL 的门不是门。
 6. **density-gate 进通路**（段8 三门齐）：standard/full 基线逐题
    跑 density-gate，单独 item `density-gates:<set>` 报分母——
@@ -168,6 +176,31 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
    逐项核、审计清单逐项报数值、keep/change 与回滚点同属人工
    账，结论报告须逐条列，未做项结论只能 PARTIAL（见 §8）。
 
+
+9. **subject-separation-gate 进通路**（2026-12-20 接入，主体可读
+   地板门）：declared 主体框为可选输入，来源优先级
+   `--subject x0,y0,x1,y1` 显式 > declare `subjectBox`
+   （declare.json 字段 `[x0,y0,x1,y1]` 或 `subject:{box:[...]}`；
+   declare.md 行 `subjectBox: 0.28,0.21,0.72,0.79`）> registry
+   逐题 `subjectBox`（或 `subject.box`/`rerun.subjectBox`）>
+   案例目录 declare.md 的 subjectBox。框须归一化 0–1、x1>x0、
+   y1>y0 且紧贴主体（松框稀释分离指标）；给了但非法记 FAIL，
+   不静默降级成无框绕过。**无框记 UNVERIFIED/PARTIAL 不假
+   PASS**：auto 显著性估计可能选错主体（门内封顶 WARN），
+   verify 不跑 auto 作正式判定；补框或显式豁免
+   （`--subject-waive <理由>` / declare `subjectWaive`，记 WARN
+   不计 PASS）才收口。`--shot` 门束必跑 separation item；
+   standard/full 基线逐题 item `separation-gates:<set>` 报分母
+   ——预期/declared 实查/无声明框 PARTIAL/无基线不可测/FAIL
+   分开计数，缺失不缩分母，终判随之 PARTIAL（registry 现无
+   subjectBox 字段时如实缺失，补齐路径是登记逐题框）。
+   `verify.mjs separation <shot> [--subject ...] [--declare f]
+   [--waive r]` 单查：无框 verdict PARTIAL exit 1。阈值 n 口径：
+   校准 n=16（11 真图+5 合成），含 held-out 3 张 declared 判定
+   n=19 误杀/漏检双零（旧账本「校准 n=19」已对齐）。门测
+   占幅/有效分离/ΔE/轮廓对比，不测轮廓可命名/遮挡/主体选对，
+   PASS 不代替亲眼看图（人工项 legibility 仍在）。
+
 ## 5. 定数结构化与口径
 
 逐题定数在案例库 registry（`score/scoreSrc/scoreKind/dims/
@@ -195,11 +228,12 @@ variantScores 不错配基线 id；集级定数（setScores）与逐题分开，
 
 ## 7. 验收（本通路自身）
 
-- 负对照：`verify.mjs self-test` 全过（18 项，含方向三字段三项）+ `tests/verify.test.mjs`
+- 负对照：`verify.mjs self-test` 全过（21 项，含方向三字段三项、separation 三项）+ `tests/verify.test.mjs`
   （declare 齐/缺、stats 自报/实测、binding、跳层无理由拒跑、
   跳层声明降 PARTIAL、坏 level 拒跑、density 稀疏 FAIL/缺指标
   PARTIAL/正常 PASS 不误杀、--density 显式必跑、基线 density
-  分母三开报、--shot/--lint/绑定/人工声明门束）+
+  分母三开报、separation declared 好 PASS/伪装 FAIL/无框
+  UNVERIFIED/坏框 FAIL/基线分母、--shot/--lint/绑定/人工声明门束）+
   `tests/gates.test.mjs` density-gate 直测（稀疏/缺失/部分/
   异常/文本兼容）。
 - 实跑：smoke 档整跑 + standard 档至少一集，报告落 runs/；
@@ -222,7 +256,7 @@ variantScores 不错配基线 id；集级定数（setScores）与逐题分开，
 | 5 生成组装 | 产物可运行、混合体来源声明 | 案例靠 L2 复跑机械核；新场景可运行靠浏览器实跑（verify 外），来源声明人工账 |
 | 6 渲染质量链 | 逐项核布光/IBL/阴影/材质/后处理 | 人工账：报告逐项列，未做 PARTIAL；可测子项（form/target/pixel）已进 L1 |
 | 7 lint/perf | 交付前必跑 | 已机械：--lint 必跑、--stats perf+来源分级、lint 自检进负对照 |
-| 8 像素/帧门 | frame/pixel/density 全过+亲眼看帧 | 已机械三门（§4.6/4.7）；亲眼进人工项 eyeball/legibility 占位 |
+| 8 像素/帧门 | frame/pixel/density/separation 全过+亲眼看帧 | 已机械四门（§4.6/4.7/4.9；separation 无框 UNVERIFIED）；亲眼进人工项 eyeball/legibility 占位 |
 | 9 独立评审 | 五维质量+五维卓越评分、地板维、胜者成立 | 已机械 schema（scorer 独立盲评/五维齐全/地板维单列）；卓越量表（spec/score-loop.md §8）暂人工账随评审报告，评分判断本身独立评审人工 |
 | 10 只修 FAIL | keep/change、一轮一变量、回滚点、check/bypass | 半机械：--bypass diff 抓假机制；改动面与回滚点人工账，报告须列 |
 | 11 停机/报告 | 瓶颈归因、成本账、未验证清单 | 半机械：verify 报告自动列未验证/地板维/计数；归因与成本账人工，缺账结论 PARTIAL |

@@ -116,6 +116,12 @@ ok('bed guard', throws(() => ambienceBed('jazz', 64, SR)));
   ok('occlusion walls darker', oc2.lowpassHz < oc1.lowpassHz && oc1.lowpassHz < oc0.lowpassHz && oc0.gain > oc1.gain && oc1.gain > oc2.gain);
   ok('occlusion dist quieter + cues occluded', occlusionModel(1, 20).gain < occlusionModel(1, 2).gain && binauralCues(.5, 5, { occluded: true }).gainR < binauralCues(.5, 5).gainR);
   ok('binaural guard', throws(() => binauralCues(NaN, 1)) && throws(() => binauralCues(0, -1)));
+  // 回归:walls>0 即遮挡生效(不要求 occluded);occluded 单独=1 面墙;距离不重复衰减
+  const wOnly = binauralCues(0, 5, { walls: 2 }), wBoth = binauralCues(0, 5, { walls: 2, occluded: true });
+  const plain = binauralCues(0, 5), occOnly = binauralCues(0, 5, { occluded: true }), w1 = binauralCues(0, 5, { walls: 1 });
+  ok('binaural walls>0 occludes without flag', wOnly.gainL === wBoth.gainL && wOnly.lowpassHzL === wBoth.lowpassHzL && wOnly.gainL < plain.gainL);
+  ok('binaural occluded alone = 1 wall, no double distance',
+    occOnly.gainL === w1.gainL && near(w1.gainL, plain.gainL * .45, 1e-12));
 }
 // 混音:solo 直通/增益界/权重和/窗单调/守卫
 {
@@ -123,7 +129,11 @@ ok('bed guard', throws(() => ambienceBed('jazz', 64, SR)));
   const pg = z => positionalGain(z, { z0: 0, z1: 10 });
   ok('mixStems solo passthrough', eqArr(mixStems({ music: arr }, 'solo'), arr));
   ok('preset gains in [0,1]', Object.values(MIXER_PRESETS).every(p => Object.values(p).every(g2 => g2 >= 0 && g2 <= 1)));
-  ok('mixStems weighted sum', mx.length === 4 && near(mx[3], 1.8, 1e-6));
+  // 峰值限幅:加权和 1.8 整段等比缩到 0.95,不削波;小混音逐位直通
+  ok('mixStems peak limited to 0.95', mx.length === 4 && near(mx[3], .95, 1e-6)
+    && Math.max(...mx.map(Math.abs)) <= .95 + 1e-6);
+  ok('mixStems small mix passthrough exact',
+    eqArr(mixStems({ sea: new Float32Array([.2, -.2]) }, 'storm'), new Float32Array([.16, -.16])));
   ok('mixStems guard', throws(() => mixStems({ music: arr }, 'party')) && throws(() => mixStems({ laser: arr }, 'solo')));
   ok('positionalGain window monotone', pg(-10) === 0 && pg(-4) < pg(-2) && pg(-2) < pg(0) && pg(0) === 1 && pg(5) === 1 && pg(12) > pg(14) && pg(16) === 0 && pg(-4) >= 0 && pg(7) <= 1);
   ok('positionalGain guard', throws(() => positionalGain(1, { z0: 5, z1: 5 })));
@@ -166,5 +176,145 @@ ok('bed guard', throws(() => ambienceBed('jazz', 64, SR)));
   ok('wav header', String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && dv.getUint32(24, true) === SR && nW === left.length);
   ok('wav rms consistent', near(a2.rms, Math.sqrt((rms(left) ** 2 + rms(right) ** 2) / 2), 2e-3) && near(a2.rmsL, rms(L), 1e-6));
 }
+
+// ---- 第1轮B组回归 + 解析真值(听感仍 UNVERIFIED,只验数值) ----
+{ // 传递函数解析值:H(e^{jw}) 由系数直接算,独立于时域实现
+  const H=(k,f)=>{const w=TAU*f/SR,c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w);
+    const nr=k.b0+k.b1*c1+k.b2*c2,ni=-(k.b1*s1+k.b2*s2);
+    const dr=1+k.a1*c1+k.a2*c2,di=-(k.a1*s1+k.a2*s2);
+    return Math.hypot(nr,ni)/Math.hypot(dr,di);};
+  const lp=biquadCoeffs('lowpass',1000,.707,0,SR),hp=biquadCoeffs('highpass',1000,.707,0,SR);
+  const bp=biquadCoeffs('bandpass',1000,2,0,SR),pk=biquadCoeffs('peaking',1000,1,6,SR);
+  ok('biquad analytic |H| LP DC=1 Nyq=0 HP DC=0',near(H(lp,0),1,1e-9)&&H(lp,SR/2)<1e-9&&H(hp,0)<1e-9);
+  ok('biquad analytic BP center=1 peaking center=10^(dB/20)',
+    near(H(bp,1000),1,1e-6)&&near(H(pk,1000),Math.pow(10,6/20),1e-6));
+  ok('osc analytic RMS sine=1/sqrt2 square=1',
+    near(rms(oscillator('sine',250,8000,SR)),Math.SQRT1_2,1e-3)
+    &&near(rms(oscillator('square',250,8000,SR)),1,1e-9));
+}
+ok('guard non-finite audio',throws(()=>oscillator('sine',100,4,SR,NaN))
+  &&throws(()=>oscillator('sine',100,2.5,SR))&&throws(()=>noise('white',3,()=>NaN))
+  &&throws(()=>biquadCoeffs('peaking',1000,1,Infinity,SR))
+  &&throws(()=>biquadCoeffs('lowpass',1000,Infinity,0,SR))
+  &&throws(()=>ambienceBed('rain',16,SR,7,NaN))&&throws(()=>ambienceBed('rain',16,100))
+  &&throws(()=>padCluster([3990],100,16,SR))&&throws(()=>bellPartials(100,[-1],[.3],16,SR))
+  &&throws(()=>voiceFormant({roughness:NaN,dur:.01}))
+  &&throws(()=>engineTone({spanHz:-100},16,SR))&&throws(()=>footstep('gravel',1000))
+  &&throws(()=>footstep('constructor',SR))
+  &&throws(()=>streetReverbIR({width:10,height:5,length:20},{src:[NaN,0]},SR))
+  &&throws(()=>convolve(new Float32Array([NaN]),new Float32Array([1])))
+  &&throws(()=>positionalGain(NaN))&&throws(()=>midiToFreq(NaN))
+  &&throws(()=>renderTrack({bpm:NaN,bars:1,stepsPerBar:4,notes:[]}))
+  &&throws(()=>envAdsr(8,{a:NaN},SR))&&throws(()=>envAdsr(8,{a:Infinity},SR)));
+ok('mixStems prototype preset + empty + NaN stem',
+  throws(()=>mixStems({sea:new Float32Array([.5])},'constructor'))
+  &&throws(()=>mixStems({},'dawn'))
+  &&throws(()=>mixStems({sea:new Float32Array([NaN])},'dawn')));
+ok('applyBinaural bad cues guard',
+  throws(()=>applyBinaural(new Float32Array([1]),{itdSec:0,gainL:NaN,gainR:1,lowpassHzL:1e3,lowpassHzR:1e3},SR))
+  &&throws(()=>applyBinaural(new Float32Array([1]),{itdSec:0,gainL:1,gainR:1,lowpassHzL:-1e3,lowpassHzR:1e3},SR)));
+
+// ---- 第4轮J组:模糊探针真 bug 回归 ----
+// biquad/applyBinaural 非有限样本曾静默 NaN 且毒化 state:抛错且 state 未动
+{const st={s1:.1,s2:-.2};
+ ok('biquad non-finite sample throws, state untouched',
+   throws(()=>biquad(new Float32Array([1,NaN,0]),{type:'lowpass',f0:1000},SR,st))
+   &&throws(()=>biquad(new Float32Array([Infinity]),{type:'lowpass',f0:1000},SR))
+   &&st.s1===.1&&st.s2===-.2);}
+ok('applyBinaural non-finite mono throws',
+  throws(()=>applyBinaural(new Float32Array([1,NaN]),binauralCues(0,1),SR))
+  &&throws(()=>applyBinaural(new Float32Array([Infinity]),binauralCues(0,1),SR)));
+// walls 口径与 nav occlusionCutoff 统一:NaN/负/Inf/字符串抛错,小数 floor
+ok('occlusion walls guard nav parity',
+  throws(()=>occlusionModel(NaN,5))&&throws(()=>occlusionModel(-1,5))
+  &&throws(()=>occlusionModel(Infinity,5))&&throws(()=>occlusionModel('2',5))
+  &&throws(()=>binauralCues(0,5,{walls:NaN}))&&throws(()=>binauralCues(0,5,{walls:-1}))
+  &&occlusionModel(1.9,5).gain===occlusionModel(1,5).gain
+  &&occlusionModel(1.9,5).lowpassHz===occlusionModel(1,5).lowpassHz);
+
+// ---- 第6轮M组:极端量级(envAdsr 段长溢出 / biquad gainDb 域+系数溢出) ----
+// a=1e308 旧版整段 NaN;gainDb=20000 旧版系数 Inf/NaN 毒化 state。
+ok('M envAdsr magnitude guard',
+  throws(() => envAdsr(100, { a: 1e308 }, 48000))
+  && throws(() => envAdsr(100, { d: 1e308 }, 48000))
+  && envAdsr(100, { a: 2e303, d: 2e303, r: 0 }, 48000).every(Number.isFinite)
+  && envAdsr(100, { a: .01, d: .05, s: .7, r: .08 }, 48000).every(Number.isFinite));
+{const st = { s1: .1, s2: -.2 };
+ const k60 = biquadCoeffs('peaking', 1000, .7, 60, 48000);
+ ok('M biquad gainDb domain + coeff overflow guard, state untouched',
+   throws(() => biquadCoeffs('peaking', 1000, .7, 20000, 48000))
+   && throws(() => biquadCoeffs('peaking', 1000, .7, 61, 48000))
+   && throws(() => biquadCoeffs('peaking', 1000, .7, -61, 48000))
+   && throws(() => biquadCoeffs('lowpass', 1000, 1e-320, 0, 48000))
+   && Object.values(k60).every(Number.isFinite)
+   && throws(() => biquad(new Float32Array([1, 0]), { type: 'peaking', f0: 1000, gainDb: 20000 }, 48000, st))
+   && st.s1 === .1 && st.s2 === -.2);}
+
+
+// ---- A线(2026-12-19)客观声学量测:FFT谱斜率/扫频截止/混音峰值(听感仍UNVERIFIED) ----
+{
+  const SR48=48000;
+  const fftMag2=x=>{const n=x.length,re=Float64Array.from(x),im=new Float64Array(n);
+    for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+      if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
+    for(let len=2;len<=n;len<<=1){const ang=-TAU/len;
+      for(let i=0;i<n;i+=len)for(let k=0;k<len/2;k++){
+        const wr=Math.cos(ang*k),wi=Math.sin(ang*k),ur=re[i+k],ui=im[i+k];
+        const vr=re[i+k+len/2]*wr-im[i+k+len/2]*wi,vi=re[i+k+len/2]*wi+im[i+k+len/2]*wr;
+        re[i+k]=ur+vr;im[i+k]=ui+vi;re[i+k+len/2]=ur-vr;im[i+k+len/2]=ui-vi;}}
+    const out=new Float64Array(n/2);
+    for(let i=0;i<n/2;i++)out[i]=re[i]*re[i]+im[i]*im[i];return out;};
+  const slope=x=>{const seg=8192,acc=new Float64Array(seg/2);let cnt=0;
+    for(let s=0;s+seg<=x.length;s+=seg/2){const w=new Float64Array(seg);
+      for(let i=0;i<seg;i++)w[i]=x[s+i]*(.5-.5*Math.cos(TAU*i/(seg-1)));
+      const m=fftMag2(w);for(let i=0;i<seg/2;i++)acc[i]+=m[i];cnt++;}
+    const binHz=SR48/seg,pts=[];
+    for(let f=100;f<=8000;f*=2){let s=0,c=0;
+      for(let i=Math.floor(f/binHz);i<Math.floor(2*f/binHz);i++){s+=acc[i];c++;}
+      pts.push([Math.log2(f),10*Math.log10(s/c)]);}
+    const mx=pts.reduce((a,p)=>a+p[0],0)/pts.length,my=pts.reduce((a,p)=>a+p[1],0)/pts.length;
+    return pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/pts.reduce((a,p)=>a+(p[0]-mx)**2,0);};
+  const n2=SR48*2;
+  ok('A 噪声谱斜率 white~0 pink~-3.01 brown~-6 dB/oct',
+    Math.abs(slope(noise('white',n2,mulberry32(1))))<.3
+    &&Math.abs(slope(noise('pink',n2,mulberry32(1)))+3.01)<.3
+    &&Math.abs(slope(noise('brown',n2,mulberry32(1)))+6.02)<.3);
+  // 扫频稳态增益 vs 系数解析 |H(e^jw)|,及 LP 在 f0 处 -3.01dB
+  const sweptDb=(fn,f)=>{const x=oscillator('sine',f,SR48,SR48),y=fn(x);
+    return 20*Math.log10(rms(y.slice(SR48/2))/rms(x.slice(SR48/2)));};
+  const analyticDb=(k,f)=>{const w=TAU*f/SR48;
+    const nr=k.b0+k.b1*Math.cos(w)+k.b2*Math.cos(2*w),ni=-(k.b1*Math.sin(w)+k.b2*Math.sin(2*w));
+    const dr=1+k.a1*Math.cos(w)+k.a2*Math.cos(2*w),di=-(k.a1*Math.sin(w)+k.a2*Math.sin(2*w));
+    return 10*Math.log10((nr*nr+ni*ni)/(dr*dr+di*di));};
+  let maxDev=0;
+  for(const[type,f0,Q,g]of[['lowpass',1000,.707,0],['highpass',500,.707,0],
+      ['bandpass',2000,2,0],['peaking',1000,1,6]]){
+    const k=biquadCoeffs(type,f0,Q,g,SR48);
+    for(const f of[f0/2,f0,f0*2])
+      maxDev=Math.max(maxDev,Math.abs(
+        sweptDb(x=>biquad(x,{type,f0,Q,gainDb:g},SR48),f)-analyticDb(k,f)));}
+  ok('A biquad 扫频=解析传递函数(<0.01dB)',maxDev<.01);
+  ok('A biquad LP f0 处 -3.01dB',
+    Math.abs(sweptDb(x=>biquad(x,{type:'lowpass',f0:1000,Q:.707},SR48),1000)+3.01)<.05);
+  // 遮挡截止可测:声称 lowpassHz 处实测增益应 -3.01dB(旧单极点 fc=16k 时偏 x1.49)
+  let occDev=0;
+  for(const[walls,dist]of[[0,0],[0,5],[1,0],[1,20],[2,5],[3,0]]){
+    const occ=occlusionModel(walls,dist);
+    const cues={itdSec:0,gainL:1,gainR:1,lowpassHzL:occ.lowpassHz,lowpassHzR:occ.lowpassHz};
+    occDev=Math.max(occDev,Math.abs(
+      sweptDb(x=>applyBinaural(x,cues,SR48).left,occ.lowpassHz)+3.01));}
+  ok('A 遮挡低通声称截止处实测 -3.01dB(±0.1)',occDev<.1);
+  // 混音全预设峰值<=0.95,storm 响度(RMS)最高
+  const stems={sea:ambienceBed('sea',SR48,SR48,3,1),rain:ambienceBed('rain',SR48,SR48,4,1),
+    wind:ambienceBed('wind',SR48,SR48,5,1),crowd:ambienceBed('stream',SR48,SR48,6,.8),
+    music:padCluster([220,330,440],7,SR48,SR48),steps:footstep('gravel',SR48,3)};
+  let peakOk=true;const rmsBy={};
+  for(const p of Object.keys(MIXER_PRESETS)){const mix=mixStems(stems,p);
+    let pk=0;for(const v of mix)pk=Math.max(pk,Math.abs(v));
+    if(pk>.95+1e-9)peakOk=false;rmsBy[p]=rms(mix);}
+  ok('A 混音全预设峰值<=0.95 且 storm RMS 最高',peakOk
+    &&Object.entries(rmsBy).every(([p,v])=>p==='storm'||v<rmsBy.storm));
+}
+
 console.log(`audio-scape: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

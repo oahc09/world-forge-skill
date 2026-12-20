@@ -1,7 +1,7 @@
 # swash-foam-sea @approx PARTIAL
 
 > 参考实现（可移植）：理论/参数见 spec/swash-system.md §11，本文件只留用法与验证记录。
-来源: 2026-12-18 swash 深入轮，机制提炼自 Zicore/swash（MIT）公开原理，原创重写（f64 零依赖）；单测 tests/swash-foam-sea.test.mjs 69/69
+来源: 2026-12-18 swash 深入轮，机制提炼自 Zicore/swash（MIT）公开原理，原创重写（f64 零依赖）；单测 tests/swash-foam-sea.test.mjs 72/72
 精确度: @approx PARTIAL 泡沫 lace 气泡光学+缓坡远海场成立，实渲 validation/swash-deep-20261218/foam-sea（未随包），512m 全域未实测（离线预计算定位），未独立盲评 PARTIAL 不摘
 
 ## 机制

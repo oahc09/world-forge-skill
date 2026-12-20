@@ -101,7 +101,7 @@ EV 曝光公式与 lux 锚点见其 §6.3；dithering 见其 §6.7。
 
 ## 7. 价值场诊断与 composer 输出变换（2026-12-16 tech v2 实测）
 
-偏暗先分三层查，顺序不可换（与 spec/water-rendering.md §17.1 同族）：
+偏暗先分三层查，顺序不可换（与 spec/water-detail.md §17.1 同族）：
 
 1. **输出变换是否真的缺失——用探针判，不靠读链猜。** 已知线性值色条
    （0.01/0.05/0.18/0.5 的 MeshBasicMaterial）分别走直出与目标 composer

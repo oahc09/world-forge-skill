@@ -25,3 +25,5 @@ scroll 位置是唯一状态，派生而非累积；exact progress 管导航/无
 
 ## 7. 相机飞行交付契约（2026-12-19 Astra Worlds）
 世界交付标准是「能被拍」不是「能看截图」：飞行时长预算开工前声明（20s 单飞行/72s loop/九镜头组三档参考，作者自述非定数）；镜头表逐镜登记（起止姿态/时长/揭示对象），与 §3 章节台账同构合并；揭示语法：建立（语境全景）→接近（主体）→环绕细节（符号锚点特写）→拉回语境，loop 须闭合（首尾姿态/速度连续）；walkthrough 提交级 ≤3min。验收：飞行全程主体不丢、锚点逐个入画、loop 接缝无跳变；只交静帧不交飞行判 PARTIAL（静态原型除外）。世界包契约：自包含禁 CDN、preview 图、包体上限声明、沙箱可运行；previs 分工（世界定布局/相机、视频模型给 look、stand-in+character sheet 保跨镜同一人）为下游选项，未实测 PARTIAL。
+
+- 画廊回指针：跟随手感/防穿地/前馈与负空间取景见 spec/astra-gallery-mechanisms.md §6（生成件 systems/camera-feel，PARTIAL 单测/未实渲/未独立评审），世界包外壳/降级/回放惯例见 §8（detail/delivery-kernels、detail/software-raster，PARTIAL）；相机所有权与 §7 交付契约仍以本文件为准；包体双账已裁决（画廊 §15 第 4 项）：§8 大包体数字是带作品号的描述性观察、永不升格为许可，首屏包络（§3）为默认规范带，总包体上限逐项目 declare 声明、超首屏部分须分块/懒加载。
