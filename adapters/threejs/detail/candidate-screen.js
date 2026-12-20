@@ -34,6 +34,8 @@ export function candidateDiversity(vecs){ // vecs:数值数组数组
 // 筛选增益诚实账:胜者-候选均值=筛选增益,不冒充整体变强(均值即协议水平)
 export function screeningGain(cands){
   const scores=cands.map(c=>weightedScore(c.scores));
-  const mean=scores.reduce((a,b)=>a+b,0)/scores.length;
-  return{mean:+mean.toFixed(3),best:+Math.max(...scores).toFixed(3),
-    gain:+(Math.max(...scores)-mean).toFixed(3)};}
+  if (!scores.length) return { mean: null, best: null, gain: null };
+  const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  const best = screenCandidates(cands).winner?.score ?? null;
+  return { mean: +mean.toFixed(3), best, gain: best == null ? null : +(best - mean).toFixed(3) };
+}

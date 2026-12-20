@@ -107,6 +107,10 @@ test('candidate-screen pareto/多样性/增益账', () => {
   const g = screeningGain([{ scores: all(3) }, { scores: all(4) }]);
   assert.deepEqual(g, { mean: 3.5, best: 4, gain: 0.5 },
     '增益=胜者-均值,不冒充整体水平');
+  const rejected = { id: 'rejected', scores: { ...all(5), material: 2 } };
+  assert.deepEqual(screeningGain([rejected, { id: 'kept', scores: all(3.8) }]),
+    { mean: 4.025, best: 3.8, gain: -0.225 });
+  assert.deepEqual(screeningGain([rejected]), { mean: 4.25, best: null, gain: null });
 });
 
 // ---- detail/color-order:HSL 解析锚与份额/饱和/冷暖判读 ----

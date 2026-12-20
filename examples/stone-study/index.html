@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>岩石标本</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101923; color: #e8eef2; }
+    body { margin: 0; }
+    main { max-width: 768px; margin: 8vh auto 5vh; padding: 0 1rem; }
+    h1 { margin: 0 0 1rem; font: 600 clamp(1.6rem, 5vw, 2.2rem) Georgia, serif; }
+    #viewport { aspect-ratio: 8 / 5; background: #273744; overflow: hidden; border-radius: 0.375rem; }
+    canvas { display: block; width: 100%; height: auto; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1rem; }
+    label { display: flex; align-items: center; gap: 0.35rem; }
+    button { font: inherit; padding: 0.5rem 0.85rem; border: 0; border-radius: 0.3rem; color: #152431; background: #dfecf3; }
+    button:disabled { opacity: 0.5; }
+    #status { margin: 0; color: #c0ccd4; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>岩石标本</h1>
+    <div id="viewport"></div>
+    <div class="controls">
+      <label><input id="graybox" type="checkbox" disabled>灰模</label>
+      <button id="download" type="button" disabled>导出 PNG</button>
+      <p id="status" role="status">正在渲染</p>
+    </div>
+  </main>
+  <script type="module" src="/scene.js"></script>
+</body>
+</html>

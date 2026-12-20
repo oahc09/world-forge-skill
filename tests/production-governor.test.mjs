@@ -1,5 +1,6 @@
 // production-governor 单测：并发分波/资产去重/中间文件回收/渲染阶梯/缺帧/增长审计/实例化内存
 import * as G from '../adapters/threejs/detail/production-governor.js';
+import assert from 'node:assert/strict';
 let pass=0,fail=0;const ok=(n,c)=>{c?pass++:(fail++,console.log('FAIL',n));};
 const near=(n,a,b,e=1e-9)=>ok(n,Math.abs(a-b)<=e);
 // 并发：128GB reserve .2 → cap 102.4；14 个 20GB job → 每波 5 个
@@ -11,6 +12,12 @@ const near=(n,a,b,e=1e-9)=>ok(n,Math.abs(a-b)<=e);
  const over=G.planConcurrency({ramGB:16,jobs:[{id:'big',peakRamGB:64}]});
  ok('超顶单独成波标over',over.waves[0].overBudget===true&&over.waves.length===1);
  let threw=false;try{G.planConcurrency({ramGB:16,reserve:1,jobs:[]});}catch{threw=true;}ok('reserve越界抛错',threw);}
+for (const peakVramGB of [NaN, Infinity, -1, null]) {
+  assert.throws(() => G.planConcurrency({ ramGB: 16, vramGB: 8,
+    jobs: [{ id: 'gpu-job', peakRamGB: 2, peakVramGB }] }), /gpu-job peakVramGB/);
+}
+assert.throws(() => G.planConcurrency({ ramGB: 16, vramGB: NaN, jobs: [] }), /vramGB/);
+assert.throws(() => G.planConcurrency({ ramGB: 16, jobs: [{ id: 'cpu-job', peakRamGB: -1 }] }), /peakRamGB/);
 // 去重：3 镜头共享建筑 10GB + 各自 1GB 独有
 {const d=G.dedupAssets([
   {id:'b1',hash:'h',bytes:10e9,shots:['s1']},{id:'b2',hash:'h',bytes:10e9,shots:['s2']},
@@ -20,6 +27,11 @@ const near=(n,a,b,e=1e-9)=>ok(n,Math.abs(a-b)<=e);
  ok('引用合并',d.unique[0].shots.join()==='s1,s2,s3'&&d.unique[0].aliases.length===2);
  let threw=false;try{G.dedupAssets([{id:'a',hash:'h',bytes:1},{id:'b',hash:'h',bytes:2}]);}catch{threw=true;}
  ok('hash同bytes异抛错',threw);}
+const unhashed = G.dedupAssets([
+  { id: 'a', bytes: 1024 }, { id: 'b', bytes: 1024 }, { id: 'c', hash: ' ', bytes: 1024 },
+]);
+assert.deepEqual(unhashed.unique.map(asset => asset.id), ['a', 'b', 'c']);
+assert.equal(unhashed.savedBytes, 0);
 // 回收：source/final/引用不删，过期中间+多余备份回收
 {const r=G.retentionPlan([
   {path:'src',bytes:5,kind:'source',ageDays:99},{path:'fin',bytes:5,kind:'final',ageDays:99},

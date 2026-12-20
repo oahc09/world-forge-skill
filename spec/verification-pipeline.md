@@ -41,7 +41,7 @@
 node tools/verify.mjs --level smoke
 # 标准层跑一集（全量单测+基线门+复跑+历史配对定数）
 node tools/verify.mjs --level standard --set heldout
-# 新鲜独立评审选优（scores 含 scorer{role,blind}）
+# 新鲜独立评审选优（每个候选包含 reviews 与原始分）
 node tools/verify.mjs --level standard --set smoke --scores scores.json
 # 新场景帧门束（段7/8 机械化）：lint+frame/pixel/form+density+绑定+人工声明
 node tools/verify.mjs --level standard --set smoke \
@@ -120,12 +120,16 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
    参考、结论 UNVERIFIED；实测以复跑时
    页面 `window.__worldforgeStats` 读取为准（rerun 记 statsMeasured，
    读不到记 UNVERIFIED，不拿自报文件冒充）。
-3. **candidates scorer schema**（first-draft-gate 既有，通路 L3 强制）：
-   五维（hook/composition/light/material/motion）须齐全、有限、
-   0–5，不适用维须预声明 notApplicableDims+notApplicableReason，
-   缺维/越界/未知维一律 PARTIAL；scorer 必须独立评审+盲评+稳定
-   id 去重（匿名重复不算双人），author/单评/非盲/缺 scorer/缺 id
-   一律 PARTIAL 永不 SELECTED；胜者 <3.5 一稿未成立。
+3. **候选原始评分**由 first-draft-gate 核验。每个候选填写
+   `candidates[].reviews`，单条记录为 `{id, role, blind, scores}`。
+   `id` 为稳定且非空的评审标识，同一候选内须唯一。`role` 填
+   `independent` 或 `reviewer`，`blind` 为 `true`。
+   `scores` 含 `hook`、`composition`、`light`、`material`、`motion`
+   五项有限数值（0–5）。不适用维由顶层 `notApplicableDims` 和
+   `notApplicableReason` 预声明。每个候选至少两条完整的独立盲评，
+   以逐维均值计算排名并报告逐维和加权总分极差。作者评分、重复标识、
+   非盲评、缺项和旧版汇总分均使结论降为 `PARTIAL`。胜者分低于 3.5
+   记一稿未成立。无合格胜者或独立盲评记录不全时，筛选增益留空。
 4. **图码绑定**（`verify.mjs binding` + rerun 每题记录）：
    入口 html 与截图 sha256 + 参数（query/viewport/wait）合成指纹，
    旧图冒充新代码可核对；入口哈希与 registry 登记不一致时
@@ -209,8 +213,10 @@ variantScores`），来源必须是可指认的独立评审记录（scores.json
 指路，不编造；自评、专项分、机制专项分不冒充总分；变体分记
 variantScores 不错配基线 id；集级定数（setScores）与逐题分开，
 达标比/胜场按 validation-protocol §6 口径，A/B 级提示词不混算
-不声明。L3 历史配对只用 bare/skill 同题逐题分算 Δ/胜场/灾难
-退步，并标注历史非新鲜。
+不声明。L3 历史配对限本轮实际选定的题，可在同集合查回该题的
+bare 或 skill 另一臂。报告列出配对案例 ID 和选题覆盖数，再按
+有效配对算 Δ、胜场、灾难退步。缺配对或同一臂有多条时记证据缺口。
+历史配对分始终标注非本轮新鲜盲评。
 
 ## 6. 性能：并行、超时、缓存
 

@@ -539,15 +539,16 @@ function negativeControls() {
     add('lint-comment-swallow', r.code !== 0, tail(r.out));
     const authorScores = join(dir, 'scores.json');
     writeFileSync(authorScores, JSON.stringify({
-      scorer: { role: 'author', blind: false },
-      candidates: [
-        { id: 'A', scores: { hook: 4, composition: 4, light: 4, material: 4, motion: 4 } },
-        { id: 'B', scores: { hook: 3, composition: 3, light: 3, material: 3, motion: 3 } },
-        { id: 'C', scores: { hook: 3, composition: 3, light: 3, material: 3, motion: 3 } },
-      ],
+      candidates: ['A', 'B', 'C'].map(id => ({ id, reviews: [
+        { id: 'author', role: 'author', blind: true,
+          scores: { hook: 4, composition: 4, light: 4, material: 4, motion: 4 } },
+        { id: 'reviewer', role: 'independent', blind: true,
+          scores: { hook: 4, composition: 4, light: 4, material: 4, motion: 4 } },
+      ] })),
     }));
     r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'candidates', authorScores], 60000);
-    add('candidates-author-scorer', r.code !== 0 && /PARTIAL/.test(r.out), tail(r.out));
+    add('candidates-author-scorer',
+      r.code === 1 && /PARTIAL/.test(r.out) && /independent role/.test(r.out), tail(r.out));
     const badDeclare = parseDeclare('# declare\n随便写写, 没有靶没有预算。', false);
     add('declare-missing-required', !badDeclare.ok, JSON.stringify(badDeclare.missing));
     const dirDeclare = parseDeclare(JSON.stringify({
@@ -586,9 +587,10 @@ function negativeControls() {
     const missDim = join(dir, 'scores-missdim.json');
     const dims4 = { hook: 5, composition: 5, light: 5, material: 5 };
     writeFileSync(missDim, JSON.stringify({
-      scorer: [{ role: 'reviewer', blind: true },
-               { role: 'reviewer', blind: true }],
-      candidates: ['A', 'B', 'C'].map(id => ({ id, scores: dims4 })) }));
+      candidates: ['A', 'B', 'C'].map(id => ({ id, reviews: [
+        { role: 'reviewer', blind: true, scores: dims4 },
+        { id: 'j2', role: 'reviewer', blind: true, scores: dims4 },
+      ] })) }));
     r = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'candidates', missDim], 60000);
     add('candidates-missing-dim-anon-reviewers',
       r.code !== 0 && /PARTIAL/.test(r.out), tail(r.out));
@@ -1401,10 +1403,17 @@ if (!skip.has('L3')) {
       push('L3', 'candidates', 'BLOCKED', `scores 文件不存在: ${scoresPath}`);
     } else {
       const r = runNode([join(TOOLS, 'first-draft-gate.mjs'),
-        'candidates', scoresPath], 60000);
+        'candidates', scoresPath, '--json'], 60000);
+      let review = null;
+      try { review = JSON.parse(r.out); } catch { /* retain gate diagnostic */ }
       push('L3', 'candidates-scorer-gate',
-        r.code === 0 ? 'PASS' : /PARTIAL/.test(r.out) ? 'UNVERIFIED' : 'FAIL',
-        tail(r.out), { ms: r.ms, evidence: resolve(scoresPath) });
+        r.code === 0 ? 'PASS' : review?.verdict === 'PARTIAL' ? 'UNVERIFIED' : 'FAIL',
+        review ? [
+          `${review.verdict}; 胜者 ${review.winner?.id ?? '—'}; 候选均值 ${review.candidateMean ?? '—'}; 筛选增益 ${review.screeningGain ?? '—'}`,
+          ...review.ranking.map(row =>
+            `${row.id}: ${row.reviewers.length} 位有效评审, 加权分极差 ${row.disagreement?.weighted ?? '—'}`),
+          ...review.partialReasons, review.establishedNote,
+        ].join('; ') : tail(r.out), { ms: r.ms, evidence: resolve(scoresPath), value: review });
       // 候选帧登记机械核: candidates[].frame|shot|image 登记时查
       // 存在+哈希互异 (变体同图冒充真不同可抓); 未登记记 WARN
       // 明示变体真不同未机械核, 不默认成立.
@@ -1439,31 +1448,34 @@ if (!skip.has('L3')) {
       }
     }
   } else if (registry) {
-    // 历史独立定数配对: 同题 bare vs skill 逐题分 (registry score)
-    const byTopic = new Map();
+    // 选定的是案例，历史比较的单位是同集合的题。允许查回该题另一臂。
+    const topicKey = c => c.title
+      ? JSON.stringify([c.set, c.top, c.title])
+      : JSON.stringify([c.id]);
+    const byTopic = new Map(sel.map(c => [topicKey(c), { bare: [], skill: [] }]));
     for (const c of registry.cases) {
-      if (c.score == null || !['bare', 'skill'].includes(c.arm)) continue;
-      if (setName !== 'all' && setName !== 'smoke' && c.set !== setName) continue;
-      const key = `${c.top}/${c.title}`;
-      if (!byTopic.has(key)) byTopic.set(key, {});
-      byTopic.get(key)[c.arm] = c;
+      if (!c.title || !Number.isFinite(c.score) || !['bare', 'skill'].includes(c.arm)) continue;
+      byTopic.get(topicKey(c))?.[c.arm].push(c);
     }
-    const pairs = [...byTopic.values()].filter(p => p.bare && p.skill);
+    const pairs = [...byTopic.values()]
+      .filter(p => p.bare.length === 1 && p.skill.length === 1)
+      .map(p => ({ bare: p.bare[0], skill: p.skill[0] }));
     if (pairs.length) {
       const delta = pairs.reduce((a, p) => a + (p.skill.score - p.bare.score), 0) / pairs.length;
       const wins = pairs.filter(p => p.skill.score > p.bare.score).length;
       const disaster = pairs.filter(p => p.bare.score - p.skill.score >= 0.5).length;
-      const setScore = registry.setScores?.[setName] || null;
+      const pairIds = pairs.map(p => ({ bare: p.bare.id, skill: p.skill.id }));
+      const complete = pairs.length === byTopic.size && selMissingIds.length === 0;
       push('L3', 'historical-paired-scores',
-        delta > 0 && wins > pairs.length / 2 && disaster === 0 ? 'PASS' : 'WARN',
-        `历史独立定数配对 ${pairs.length} 题: Δ=${delta.toFixed(2)} 胜场 ${wins}/${pairs.length} ` +
-        `灾难退步 ${disaster}` +
-        (setScore?.astra ? `; 集级达标比见 setScores.${setName}` : '') +
+        !complete ? 'UNVERIFIED' : delta > 0 && wins > pairs.length / 2 && disaster === 0 ? 'PASS' : 'WARN',
+        `本轮选定题历史配对 ${pairs.length}/${byTopic.size} 题: Δ=${delta.toFixed(2)} 胜场 ${wins}/${pairs.length} ` +
+        `灾难退步 ${disaster}; 案例 ${pairIds.map(p => `${p.bare} / ${p.skill}`).join(', ')}` +
         '; 历史分非本轮新鲜评审, 新鲜结论须 --scores 独立盲评',
-        { value: { pairs: pairs.length, delta: +delta.toFixed(3), wins, disaster } });
+        { value: { pairs: pairs.length, selectedTopics: byTopic.size, pairIds,
+          delta: +delta.toFixed(3), wins, disaster } });
     } else {
       push('L3', 'independent-review', 'UNVERIFIED',
-        '无 --scores 且 registry 无该集 bare/skill 配对定数: 独立评审未跑');
+        '本轮选定题无可唯一配对的历史 bare/skill 分数，且未提交 --scores');
     }
   } else {
     push('L3', 'independent-review', 'UNVERIFIED',

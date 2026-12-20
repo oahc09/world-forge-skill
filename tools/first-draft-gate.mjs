@@ -30,8 +30,8 @@
  *    camera.clearanceM<=0 (buried) or camera.subjectVisibleFrac
  *    below min (default 0.55) = OVER.
  *  candidates <scores.json>   floor-dim gate + weighted ranking + gain;
- *    scorer{role,blind} schema enforced: author / single / non-blind /
- *    missing scorer = PARTIAL (never SELECTED), winner <3.5 = not
+ *    candidates[].reviews[{id,role,blind,scores}] requires two independent
+ *    blind reviews per candidate. Incomplete evidence = PARTIAL; winner <3.5 = not
  *    established, candidate count != 3 warns.
  * Zero dependencies; PNG decoder shared with pixel-assert.mjs.
  * Exit: 0 pass, 1 FAIL/OVER/PARTIAL/MISS, 2 usage/IO.
@@ -670,12 +670,58 @@ function perfVerdict(s) {
       : [] };
 }
 const RUBRIC = { hook: 0.2, composition: 0.2, light: 0.2, material: 0.25, motion: 0.15 };
-const AUTHOR_ROLES = new Set(['author', 'self', 'creator', '作者', '自评']);
-// Schema: scorer {role, blind, id?} at top level (object or array) or
-// per candidate. Author scores never SELECT; a single reviewer, a
-// non-blind scorer, or a missing scorer (legacy files) is PARTIAL,
-// never a crash and never SELECTED. Winner < 3.5 = not established
-// (一稿未成立, first-draft-protocol §6). Candidate count != 3 warns.
+const REVIEWER_ROLES = new Set(['independent', 'reviewer', '独立评审', '评审']);
+
+function validScores(scores, applicable, label, partialReasons) {
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
+    partialReasons.push(label + ' scores must be an object');
+    return false;
+  }
+  const before = partialReasons.length;
+  for (const k of Object.keys(scores)) {
+    if (!Object.hasOwn(RUBRIC, k)) partialReasons.push(label + ' unknown score dim: ' + k);
+  }
+  for (const k of applicable) {
+    const value = scores[k];
+    if (!Number.isFinite(value) || value < 0 || value > 5) {
+      partialReasons.push(label + ' dim ' + k + ' missing/invalid (need finite 0-5); declare N/A in advance');
+    }
+  }
+  return partialReasons.length === before;
+}
+
+const roundScore = value => +value.toFixed(3);
+const spread = values => roundScore(Math.max(...values) - Math.min(...values));
+const weighted = (scores, dims) =>
+  dims.reduce((sum, k) => sum + scores[k] * RUBRIC[k], 0)
+  / dims.reduce((sum, k) => sum + RUBRIC[k], 0);
+
+function readCandidateReviews(candidate, dims, label, partialReasons, roles) {
+  const reviews = new Map();
+  if (Array.isArray(candidate?.reviews)) {
+    for (const review of candidate.reviews) {
+      const id = typeof review?.id === 'string' ? review.id.trim() : '';
+      const role = typeof review?.role === 'string' ? review.role.trim().toLowerCase() : '';
+      if (!id || !REVIEWER_ROLES.has(role) || review.blind !== true) {
+        partialReasons.push(label + ' review requires a stable id, independent role and blind:true');
+        continue;
+      }
+      if (reviews.has(id)) {
+        partialReasons.push(label + ' duplicate reviewer id: ' + id);
+        continue;
+      }
+      if (validScores(review.scores, dims, label + ' reviewer ' + id, partialReasons)) {
+        reviews.set(id, review.scores);
+        roles.add(role);
+      }
+    }
+  }
+  if (reviews.size < 2) {
+    partialReasons.push(label + ' needs two independent blind reviews with raw scores');
+  }
+  return reviews;
+}
+
 function screen(cands, meta = {}) {
   const warnings = [], partialReasons = [];
   if (!Array.isArray(cands)) { cands = []; partialReasons.push('candidates must be an array'); }
@@ -691,7 +737,7 @@ function screen(cands, meta = {}) {
     partialReasons.push('notApplicableDims requires notApplicableReason (pre-declared)');
   const applicable = Object.keys(RUBRIC).filter(k => !naDims.includes(k));
   if (!applicable.length) partialReasons.push('all rubric dims declared not-applicable');
-  const seenIds = new Set();
+  const seenIds = new Set(), roles = new Set();
   const rows = cands.map((c, ci) => {
     const id = c?.id;
     if (id === undefined || id === null || String(id).trim() === '')
@@ -699,80 +745,49 @@ function screen(cands, meta = {}) {
     else if (seenIds.has(String(id)))
       partialReasons.push(`duplicate candidate id: ${id}`);
     else seenIds.add(String(id));
-    const scores = (c && typeof c.scores === 'object' && !Array.isArray(c.scores))
-      ? c.scores : null;
-    if (!scores) partialReasons.push(`candidate ${id ?? ci} scores must be an object`);
-    for (const k of Object.keys(scores || {}))
-      if (!Object.hasOwn(RUBRIC, k))
-        partialReasons.push(`candidate ${id ?? ci} unknown score dim: ${k}`);
-    let sum = 0, w = 0;
-    const valid = [];
-    for (const k of applicable) {
-      const v = scores?.[k];
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 5) {
-        partialReasons.push(
-          `candidate ${id ?? ci} dim ${k} missing/invalid (need finite 0-5, got ${JSON.stringify(v)}); declare notApplicableDims+reason in advance if N/A`);
-      } else { sum += v * RUBRIC[k]; w += RUBRIC[k]; valid.push([k, v]); }
-    }
-    const floor = valid.length
-      ? valid.reduce((a, b) => b[1] < a[1] ? b : a) : [null, 0];
-    return { id: id ?? null, score: w ? +(sum / w).toFixed(3) : null,
-      floorDim: floor[0], floor: floor[1] };
+    const label = `candidate ${id ?? ci}`;
+    const reviews = readCandidateReviews(c, applicable, label, partialReasons, roles);
+    const ballots = [...reviews.values()];
+    // Keep legacy aggregate scores readable as a provisional ranking.
+    const scores = ballots.length
+      ? Object.fromEntries(applicable.map(k => [k,
+        ballots.reduce((sum, ballot) => sum + ballot[k], 0) / ballots.length]))
+      : c?.scores;
+    const hasScores = applicable.length > 0
+      && (ballots.length > 0 || validScores(scores, applicable, label, partialReasons));
+    const floorDim = hasScores
+      ? applicable.reduce((a, b) => scores[b] < scores[a] ? b : a)
+      : null;
+    const disagreement = ballots.length >= 2 && applicable.length
+      ? { dims: Object.fromEntries(applicable.map(k => [k, spread(ballots.map(s => s[k]))])),
+        weighted: spread(ballots.map(s => weighted(s, applicable))) }
+      : null;
+    return { id: id ?? null, score: hasScores ? roundScore(weighted(scores, applicable)) : null,
+      floorDim, floor: floorDim ? scores[floorDim] : 0, reviewers: [...reviews.keys()], disagreement };
   });
   const scored = rows.filter(r => r.score !== null);
-  const kept = scored.filter(r => r.floor >= 3.0).sort((a, b) => b.score - a.score);
-  const ranked = [...scored].sort((a, b) => b.score - a.score);
+  const ranked = scored.sort((a, b) => b.score - a.score);
   const mean = scored.length ? scored.reduce((a, r) => a + r.score, 0) / scored.length : null;
-  const winner = kept[0] || ranked[0] || null;
+  const winner = ranked.find(r => r.floor >= 3.0) ?? null;
   if (cands.length !== 3)
     warnings.push(`candidate count ${cands.length} != 3 (default 3 candidates; fewer/more needs a stated reason)`);
-  const entries = [];
-  const pushScorers = (v, source) => {
-    if (v == null) return;
-    (Array.isArray(v) ? v : [v]).forEach(sc =>
-      entries.push({ sc: (sc && typeof sc === 'object') ? sc : {}, source }));
-  };
-  pushScorers(meta.scorer ?? meta.scorers, 'top');
-  cands.forEach(c => pushScorers(c?.scorer ?? c?.scorers, 'candidate'));
-  let reviewers = 0;
-  if (!entries.length)
-    partialReasons.push('scorer missing: schema requires scorer{role,blind,id}; legacy scores without it are PARTIAL, not SELECTED');
-  else {
-    if (entries.some(e => !e.sc.role || e.sc.blind === undefined))
-      partialReasons.push('scorer schema incomplete: every scorer needs {role, blind, id}');
-    if (entries.some(e => AUTHOR_ROLES.has(String(e.sc.role || '').toLowerCase())))
-      partialReasons.push('author/self scores cannot SELECT (inflation 0.2-0.7); independent blind review required');
-    if (entries.some(e => e.sc.blind !== true))
-      partialReasons.push('scorer not blind (blind !== true): selection is PARTIAL');
-    // Stable reviewer identity: array position / role never proves
-    // independence. Missing id = unprovable; duplicate id = one reviewer.
-    if (entries.some(e => e.sc.id === undefined || e.sc.id === null
-        || String(e.sc.id).trim() === ''))
-      partialReasons.push('scorer id missing: independence unprovable without stable reviewer id (anonymous duplicates do not count as two reviewers)');
-    reviewers = new Set(entries
-      .filter(e => e.sc.id !== undefined && e.sc.id !== null
-        && String(e.sc.id).trim() !== '')
-      .map(e => String(e.sc.id))).size;
-    if (reviewers < 2)
-      partialReasons.push('single reviewer: PARTIAL until a second independent blind scorer (distinct id) is added');
-  }
+  const reviewers = new Set(rows.flatMap(row => row.reviewers)).size;
+  const submittedReviews = cands.flatMap(c => Array.isArray(c?.reviews) ? c.reviews : []);
   if (!cands.length) partialReasons.push('no candidates');
   const verdict = partialReasons.length ? 'PARTIAL'
-    : kept.length ? 'SELECTED' : 'ALL_BELOW_FLOOR';
+    : winner ? 'SELECTED' : 'ALL_BELOW_FLOOR';
   const established = verdict === 'SELECTED' && !!winner && winner.score >= 3.5;
   return { ranking: ranked, winner,
-    candidateMean: mean == null ? null : +mean.toFixed(3),
-    screeningGain: ranked[0] && mean != null
-      ? +(ranked[0].score - mean).toFixed(3) : null,
+    candidateMean: mean == null ? null : roundScore(mean),
+    screeningGain: verdict === 'SELECTED' ? roundScore(winner.score - mean) : null,
     verdict, partialReasons, warnings, established,
     establishedNote: established ? 'winner >= 3.5: established'
       : verdict !== 'SELECTED' ? `verdict ${verdict}: not established`
       : 'winner < 3.5: not established (一稿未成立)',
-    floorGate: kept.length ? 'OK' : 'ALL_BELOW_FLOOR',
+    floorGate: winner ? 'OK' : 'ALL_BELOW_FLOOR',
     applicableDims: applicable, notApplicableDims: naDims,
-    scorer: { reviewers,
-      roles: [...new Set(entries.map(e => e.sc.role).filter(Boolean))],
-      blind: entries.length > 0 && entries.every(e => e.sc.blind === true) } };
+    scorer: { reviewers, roles: [...roles],
+      blind: submittedReviews.length > 0 && submittedReviews.every(review => review?.blind === true) } };
 }
 // Bypass / fake-mechanism check: two PNGs, MAD + changed fraction +
 // mean difference. With --expect-change, changedFrac near zero means
@@ -1073,14 +1088,14 @@ try {
     process.exit(v.verdict === 'OVER' || v.verdict === 'INVALID' ? 1 : 0);
   } else if (cmd === 'candidates') {
     const c = JSON.parse(readFileSync(args.find(a => !a.startsWith('--')), 'utf8'));
-    const v = screen(Array.isArray(c) ? c : c.candidates || [],
-      Array.isArray(c) ? {} : c);
+    const v = screen(Array.isArray(c) ? c : c?.candidates || [],
+      Array.isArray(c) ? {} : (c ?? {}));
     emit(v, [`candidates ${v.verdict} winner=${v.winner?.id} score=${v.winner?.score} mean=${v.candidateMean} gain=${v.screeningGain} established=${v.established}`,
       ...(v.established ? [] : ['  ' + v.establishedNote]),
       ...v.partialReasons.map(r => '  PARTIAL ' + r),
       ...(v.errors || []).map(e => '  INVALID ' + e),
       ...v.warnings.map(w => '  WARN ' + w),
-      ...v.ranking.map(r => `  ${r.id} score=${r.score} floor=${r.floorDim}:${r.floor}`)]);
+      ...v.ranking.map(r => `  ${r.id} score=${r.score} floor=${r.floorDim}:${r.floor} reviewers=${r.reviewers.length} disagreement=${r.disagreement?.weighted ?? 'N/A'}`)]);
     process.exit(v.verdict === 'SELECTED' && v.established ? 0 : 1);
   } else {
     console.error('usage: first-draft-gate.mjs target|form <png> [--hero-color rrggbb|--no-hero <reason>] [--ambient n --strength n --bounce-fill] [--advisory] | lint <files|--self-test> | diff <a.png> <b.png> [--expect-change [minChangedFrac]] | perf <stats.json> | candidates <scores.json> [--json]');

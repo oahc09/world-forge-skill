@@ -4,7 +4,7 @@
 
 面向 AI agent 的世界生成技能：先落规格与中间表示，再程序化生成，用可观察反馈（灰模门、机械门、像素门、独立评审、视觉逆向诊断）收敛，而不是一次生成碰运气。规格与引擎无关（可移植 C++/Java/C#/Unity/Unreal），`adapters/threejs/` 为 Three.js 参考实现。入口读 `SKILL.md`，安装与触发见 `spec/install-and-trigger.md`，效果定数与口径警告见 `spec/evidence-ledger.md`。
 
-**安装**（零依赖，只需 Node）：`git clone https://github.com/oahc09/world-forge-skill.git`，把整个目录放进 host 的 skills 目录（各 host 路径与触发验证见 `spec/install-and-trigger.md`；只拷 `SKILL.md` 等于没装）。
+**安装**时用 `git clone https://github.com/oahc09/world-forge-skill.git` 获取仓库，将整个目录放进 host 的 skills 目录。包内工具和测试以 Node.js 24 为验证基线，无需安装 npm 依赖。各 host 路径与触发验证见 [安装与触发](spec/install-and-trigger.md)。
 
 **English**
 
@@ -13,13 +13,15 @@
 - **Portability**: specs are engine-agnostic (C++/Java/C#/Unity/Unreal); `adapters/threejs/` is the reference implementation, with THREE injected by the host. Zero npm dependencies.
 - **Status (as is)**: several mechanisms are PARTIAL pending independent review; real-GPU frame times are UNVERIFIED (developed under software rendering); on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
 
-快速自检（零依赖，只需 Node）：
+在仓库根目录运行包内自检。
 
 ```bash
 node tools/drift-check.mjs --strict   # 文档/引用/计数漂移检查
-node tools/verify.mjs --level smoke   # 验证通路冒烟
-for t in tests/*.test.mjs; do node "$t" || break; done
+node tools/verify.mjs self-test       # 包内机械门负对照
+node --test "tests/*.test.mjs"        # 全量单测
 ```
+
+运行 [岩石标本示例](examples/stone-study/README.md) 可查看规格和 IR、导出灰模与材质 PNG，并用随包工具验帧。示例使用 Three.js 0.160.1。具备包外案例库时，可用 `node tools/verify.mjs --level smoke --case-lib <path>` 复跑案例，详见 [验证通路](spec/verification-pipeline.md)。
 
 状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，真实 GPU 帧时间 UNVERIFIED（开发环境为软件渲染），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；版本号待首发 tag 确定；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
 

@@ -8,18 +8,25 @@ const finite = (v, name) => {
   if (!Number.isFinite(v)) throw new TypeError(`${name} must be finite, got ${v}`);
   return v;
 };
+const nonnegative = (v, name) => {
+  if (finite(v, name) < 0) throw new RangeError(`${name} must be nonnegative`);
+  return v;
+};
 
 // 1) 并发分波：jobs 按 priority 降序贪心装入波次，每波峰值 RAM/VRAM 不超
 //    budget*(1-reserve)。单 job 超顶不丢弃：单独成波并标 overBudget（须降规格或换机）。
 export function planConcurrency({ ramGB, vramGB = Infinity, reserve = 0.2, jobs }) {
-  finite(ramGB, 'ramGB'); finite(reserve, 'reserve');
+  nonnegative(ramGB, 'ramGB');
+  if (vramGB !== Infinity) nonnegative(vramGB, 'vramGB');
+  finite(reserve, 'reserve');
   if (reserve < 0 || reserve >= 1) throw new RangeError('reserve in [0,1)');
   const capRam = ramGB * (1 - reserve), capVram = vramGB === Infinity ? Infinity : vramGB * (1 - reserve);
   const sorted = [...jobs].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
   const waves = [];
   for (const job of sorted) {
-    finite(job.peakRamGB, `job ${job.id} peakRamGB`);
-    const peakVram = job.peakVramGB ?? 0;
+    nonnegative(job.peakRamGB, `job ${job.id} peakRamGB`);
+    const peakVram = nonnegative(job.peakVramGB === undefined ? 0 : job.peakVramGB,
+      `job ${job.id} peakVramGB`);
     let placed = false;
     for (const w of waves) {
       if (w.peakRamGB + job.peakRamGB <= capRam && w.peakVramGB + peakVram <= capVram) {
@@ -37,17 +44,22 @@ export function planConcurrency({ ramGB, vramGB = Infinity, reserve = 0.2, jobs 
 // 2) 资产引用去重：同 hash 只存一份，shots 改引用。返回唯一资产、节省字节、引用表。
 //    hash 相同但 bytes 不同 = 数据不一致，抛错（防把不同资产误合并）。
 export function dedupAssets(assets) {
-  const byHash = new Map(); let naiveBytes = 0;
+  const byHash = new Map(), unique = [];
+  let naiveBytes = 0;
   for (const a of assets) {
-    finite(a.bytes, `asset ${a.id} bytes`); naiveBytes += a.bytes;
-    const prev = byHash.get(a.hash);
+    naiveBytes += nonnegative(a.bytes, `asset ${a.id} bytes`);
+    const hash = typeof a.hash === 'string' && a.hash.trim() ? a.hash : null;
+    const prev = hash === null ? null : byHash.get(hash);
     if (prev) {
       if (prev.bytes !== a.bytes) throw new Error(`hash ${a.hash} bytes mismatch ${prev.bytes} vs ${a.bytes}`);
       prev.aliases.push(a.id);
       for (const s of a.shots ?? []) if (!prev.shots.includes(s)) prev.shots.push(s);
-    } else byHash.set(a.hash, { id: a.id, hash: a.hash, bytes: a.bytes, aliases: [], shots: [...(a.shots ?? [])] });
+    } else {
+      const asset = { id: a.id, hash: a.hash, bytes: a.bytes, aliases: [], shots: [...(a.shots ?? [])] };
+      unique.push(asset);
+      if (hash !== null) byHash.set(hash, asset);
+    }
   }
-  const unique = [...byHash.values()];
   const storedBytes = unique.reduce((s, a) => s + a.bytes, 0);
   return { unique, naiveBytes, storedBytes, savedBytes: naiveBytes - storedBytes,
            savedRatio: naiveBytes ? (naiveBytes - storedBytes) / naiveBytes : 0 };
