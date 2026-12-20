@@ -30,8 +30,10 @@ SKILL.md 入口 + spec、catalog、adapters、tools、tests 各层），安装 =
 安装动作（通用）：整目录复制（不要只拷 SKILL.md——spec/catalog/
 adapters/tools 是流程本体，只拷入口等于没装）；复制后确认
 `world-forge-skill/SKILL.md` frontmatter 的 `name: world-forge-skill` 与目录名一致；
-在包根跑 `node tools/drift-check.mjs --strict` 应 PASS（零依赖，
-只需 Node），证明包完整未丢文件。
+用已验证的 Node.js 24 在包根运行 `node tools/drift-check.mjs --strict`
+及 `node tools/verify.mjs self-test`，检查包内引用和门禁负对照。
+需要验证浏览器接入时，按 [岩石标本示例](../examples/stone-study/README.md)
+生成画面并过门。
 
 ## 3. 触发词（description 匹配面）
 
@@ -64,8 +66,8 @@ description 保持简洁：一句话形态清单 + 一句方法（先规格/IR �
    并先走路由定档/定原型（spec/routing.md）再开工；若直接写代码
    未读 SKILL.md，即未触发，检查 description 匹配面或显式点名
    「用 world-forge-skill 技能」再试，并把结果记为该 host 的触发事实。
-3. **完整性验证**：包根 `node tools/drift-check.mjs --strict`
-   PASS + 任一 tools 门 `--self-test`（如 first-draft-gate lint
-   负对照）能跑，证明装的是完整包而非只有入口文件。
+3. **完整性验证**：包根运行 `node tools/drift-check.mjs --strict`
+   与 `node tools/verify.mjs self-test`。需要复跑历史案例时再按
+   spec/verification-pipeline.md 配置包外案例库。
 4. 验证结论只对该 host、该版本成立；换 host/升级 host 后重验，
    不把本机已注册事实外推为「到处自动触发」。

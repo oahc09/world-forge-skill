@@ -188,6 +188,49 @@ try {
   ok('不存在案例 dry-run FAIL (P1-2)',
     r.code === 1 && /rerun-dry-run/.test(r.out) && /FAIL/.test(r.out),
     r.out.slice(-500));
+  const historyLib = join(dir, 'history-lib');
+  mkdirSync(historyLib);
+  const hist = (id, title, arm, score, set = 'heldout') =>
+    ({ id, title, arm, score, set, top: 'sample', status: 'rerunnable' });
+  writeFileSync(join(historyLib, 'registry.json'), JSON.stringify({
+    sets: { smoke: ['incomplete'] },
+    cases: [
+      hist('incomplete', 'first', 'skill', 3),
+      hist('other-bare', 'second', 'bare', 2.5),
+      hist('other-skill', 'second', 'skill', 4),
+      hist('cross-set', 'second', 'bare', 4.8, 'versus'),
+    ],
+  }));
+  const historyArgs = ['--level', 'standard', '--case-lib', historyLib,
+    '--skip', 'L0,L1,L2', '--skip-reason', '只验证历史评分', '--out', join(dir, 'out-history'), '--json'];
+  r = run(...historyArgs, '--set', 'heldout', '--case', 'incomplete');
+  ok('单题缺配对时不会借用别题历史评分',
+    r.json?.items.some(item => item.name === 'independent-review' && item.status === 'UNVERIFIED'),
+    r.out.slice(-800));
+  r = run(...historyArgs, '--set', 'heldout', '--case', 'other-skill');
+  const historic = r.json?.items.find(item => item.name === 'historical-paired-scores');
+  ok('单题只取同集合另一臂并列出案例 ID', historic?.status === 'PASS'
+    && historic?.value.delta === 1.5 && historic?.value.pairIds[0].bare === 'other-bare',
+    r.out.slice(-800));
+  r = run(...historyArgs, '--set', 'smoke');
+  ok('smoke 集也以实际选定题为范围',
+    r.json?.items.some(item => item.name === 'independent-review' && item.status === 'UNVERIFIED'),
+    r.out.slice(-800));
+  r = run(...historyArgs, '--set', 'heldout', '--limit', '1');
+  ok('历史评分按 limit 截断选题',
+    r.json?.items.some(item => item.name === 'independent-review' && item.status === 'UNVERIFIED'),
+    r.out.slice(-800));
+  const scores = write('reviewed-scores.json', JSON.stringify({ candidates: [
+    { id: 'A', reviews: [4, 3.8].map((score, i) => ({
+      id: `j${i + 1}`, role: 'independent', blind: true,
+      scores: { hook: score, composition: score, light: score, material: score, motion: score },
+    })) },
+  ] }));
+  r = run(...historyArgs, '--scores', scores);
+  const scorerGate = r.json?.items.find(item => item.name === 'candidates-scorer-gate');
+  ok('L3 JSON 报告保留逐候选评审 ID 与分歧', scorerGate?.status === 'PASS'
+    && scorerGate?.value.winner.reviewers.join() === 'j1,j2'
+    && scorerGate?.value.winner.disagreement.weighted === 0.2, r.out.slice(-800));
   // 本轮 rerun 失败 + 旧成功报告在场: L2 必须 FAIL (P0-1)
   writeFileSync(join(lib, 'rerun.mjs'), 'process.exit(1);\n');
   r = run('--level', 'standard', '--set', 'smoke', '--case-lib', lib,

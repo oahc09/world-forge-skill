@@ -286,73 +286,62 @@ try {
   ok('diff 尺寸不一致 exit2', r.code === 2, r.out.slice(0, 200));
 
   // ---------- candidates: scorer schema ----------
-  const dims = v => ({ hook: v, composition: v, light: v,
-    material: v, motion: v });
+  const dims = v => ({ hook: v, composition: v, light: v, material: v, motion: v });
   const cand = (id, v) => ({ id, scores: dims(v) });
-  const three = [cand('A', 4.0), cand('B', 3.6), cand('C', 3.2)];
+  const three = [cand('A', 4), cand('B', 3.6), cand('C', 3.2)];
   const scoresFile = (name, obj) => write(name, JSON.stringify(obj));
+  const twoBlind = [{ role: 'independent', blind: true, id: 'j1' },
+    { role: 'independent', blind: true, id: 'j2' }];
+  const ballots = (candidates, reviewers = twoBlind) => candidates.map(({ id, scores }) =>
+    ({ id, reviews: reviewers.map(reviewer => ({ ...reviewer, scores })) }));
+  const runCandidates = (name, candidates, meta = {}) =>
+    run('candidates', scoresFile(name, { ...meta, candidates }), '--json');
 
   r = run('candidates', scoresFile('legacy.json', three), '--json');
-  ok('candidates 旧 scores 无 scorer PARTIAL 不崩',
+  ok('candidates 旧分数保留临时排序，结论 PARTIAL',
+    r.code === 1 && r.json.verdict === 'PARTIAL' && r.json.ranking.length === 3
+      && r.json.ranking[0].id === 'A' && r.json.screeningGain === null, r.out.slice(0, 300));
+  r = runCandidates('legacy-scorers.json', three, { scorer: twoBlind });
+  ok('candidates 旧双评名单缺逐候选原始分，结论 PARTIAL',
+    r.code === 1 && r.json.verdict === 'PARTIAL', r.out.slice(0, 300));
+  r = runCandidates('author.json', ballots(three,
+    [{ role: 'author', blind: true, id: 'me' }, twoBlind[1]]));
+  ok('candidates 作者评分无法成立双评',
     r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.ranking.length === 3 && r.json.winner.id === 'A',
-    r.out.slice(0, 300));
-  r = run('candidates', scoresFile('author.json',
-    { scorer: [{ role: 'author', blind: true, id: 'me' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: three }), '--json');
-  ok('candidates author 分不得 SELECTED',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.partialReasons.some(x => x.includes('author')),
-    r.out.slice(0, 300));
-  r = run('candidates', scoresFile('single.json',
-    { scorer: { role: 'independent', blind: true, id: 'j1' },
-      candidates: three }), '--json');
-  ok('candidates 单评审 PARTIAL',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.partialReasons.some(x => x.includes('single reviewer')),
-    r.out.slice(0, 300));
-  r = run('candidates', scoresFile('nonblind.json',
-    { scorer: [{ role: 'independent', blind: false, id: 'j1' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: three }), '--json');
+      && r.json.partialReasons.some(x => x.includes('independent role')), r.out.slice(0, 300));
+  r = runCandidates('single.json', three.flatMap((c, i) => ballots([c], [twoBlind[i % 2]])));
+  ok('candidates 整批两人但每个候选仅一人时为 PARTIAL',
+    r.code === 1 && r.json.verdict === 'PARTIAL' && r.json.scorer.reviewers === 2
+      && r.json.ranking.every(row => row.reviewers.length === 1), r.out.slice(0, 300));
+  r = runCandidates('nonblind.json', ballots(three, [...twoBlind, { ...twoBlind[0], id: 'j3', blind: false }]));
   ok('candidates 非盲评 PARTIAL',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.partialReasons.some(x => x.includes('not blind')),
+    r.code === 1 && r.json.verdict === 'PARTIAL' && !r.json.scorer.blind
+      && r.json.partialReasons.some(x => x.includes('blind:true')), r.out.slice(0, 300));
+  const reviewed = ballots(three);
+  reviewed[0].reviews[1].scores = dims(3.8);
+  r = runCandidates('ok.json', reviewed);
+  ok('candidates 双盲评成立并报告分歧',
+    r.code === 0 && r.json.verdict === 'SELECTED' && r.json.established
+      && r.json.winner.score === 3.9 && r.json.winner.disagreement.dims.material === 0.2,
     r.out.slice(0, 300));
-  r = run('candidates', scoresFile('ok.json',
-    { scorer: [{ role: 'independent', blind: true, id: 'j1' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: three }), '--json');
-  ok('candidates 双盲评胜者>=3.5 SELECTED exit0',
-    r.code === 0 && r.json.verdict === 'SELECTED'
-      && r.json.established === true && r.json.warnings.length === 0,
-    r.out.slice(0, 300));
-  r = run('candidates', scoresFile('weak.json',
-    { scorer: [{ role: 'independent', blind: true, id: 'j1' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: [cand('A', 3.4), cand('B', 3.2), cand('C', 3.1)] }),
-    '--json');
+  r = runCandidates('weak.json', ballots([cand('A', 3.4), cand('B', 3.2), cand('C', 3.1)]));
   ok('candidates 胜者<3.5 标未成立 exit1',
-    r.code === 1 && r.json.established === false
-      && r.json.establishedNote.includes('not established'),
+    r.code === 1 && !r.json.established && r.json.establishedNote.includes('not established'),
     r.out.slice(0, 300));
-  r = run('candidates', scoresFile('two.json',
-    { scorer: [{ role: 'independent', blind: true, id: 'j1' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: [cand('A', 4.0), cand('B', 3.6)] }), '--json');
+  r = runCandidates('two.json', ballots(three.slice(0, 2)));
   ok('candidates 候选数!=3 警告但可选优',
-    r.code === 0 && r.json.verdict === 'SELECTED'
-      && r.json.warnings.some(w => w.includes('!= 3')),
+    r.code === 0 && r.json.verdict === 'SELECTED' && r.json.warnings.some(w => w.includes('!= 3')),
     r.out.slice(0, 300));
-  r = run('candidates', scoresFile('floor.json',
-    { scorer: [{ role: 'independent', blind: true, id: 'j1' },
-               { role: 'independent', blind: true, id: 'j2' }],
-      candidates: [cand('A', 2.5), cand('B', 2.4), cand('C', 2.3)] }),
-    '--json');
-  ok('candidates 全地板下 ALL_BELOW_FLOOR exit1',
-    r.code === 1 && r.json.verdict === 'ALL_BELOW_FLOOR',
-    r.out.slice(0, 300));
+  r = runCandidates('floor.json', ballots([cand('A', 2.5), cand('B', 2.4), cand('C', 2.3)]));
+  ok('candidates 全地板下没有胜者与增益',
+    r.code === 1 && r.json.verdict === 'ALL_BELOW_FLOOR'
+      && r.json.winner === null && r.json.screeningGain === null, r.out.slice(0, 300));
+  r = runCandidates('gain.json', ballots([
+    { id: 'A', scores: { ...dims(5), material: 2 } }, cand('B', 3.8), cand('C', 3.6),
+  ]));
+  ok('candidates 增益使用过地板门的胜者',
+    r.code === 0 && r.json.ranking[0].id === 'A' && r.json.winner.id === 'B'
+      && r.json.screeningGain === -0.083, r.out.slice(0, 300));
 
   // ---------- perf: probeCapture ----------
   const stats = (name, obj) => write(name, JSON.stringify(obj));
@@ -518,56 +507,33 @@ try {
   ok('perf 机位净空/可见率达标不误杀',
     r.code === 0 && r.json.fails.length === 0, r.out.slice(0, 300));
 
-  const twoBlind = [{ role: 'reviewer', blind: true, id: 'j1' },
-                    { role: 'reviewer', blind: true, id: 'j2' }];
-  const dims4 = { hook: 5, composition: 5, light: 5, material: 5 };
-  r = run('candidates', scoresFile('missdim.json',
-    { scorer: twoBlind,
-      candidates: ['A', 'B', 'C'].map(id => ({ id, scores: dims4 })) }),
-    '--json');
-  ok('candidates 缺 motion 维 PARTIAL 不选胜者 (P0-3)',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.established === false
-      && r.json.partialReasons.some(x => x.includes('motion')),
-    r.out.slice(0, 400));
-  r = run('candidates', scoresFile('na.json',
-    { scorer: twoBlind, notApplicableDims: ['motion'],
-      notApplicableReason: '静态场景无运动',
-      candidates: ['A', 'B', 'C'].map((id, i) =>
-        ({ id, scores: { ...dims4, hook: 5 - i } })) }), '--json');
+  const noMotion = three.map(({ id, scores: { motion, ...scores } }) => ({ id, scores }));
+  r = runCandidates('missdim.json', ballots(noMotion));
+  ok('candidates 缺 motion 维 PARTIAL',
+    r.code === 1 && r.json.verdict === 'PARTIAL' && !r.json.established
+      && r.json.partialReasons.some(x => x.includes('motion')), r.out.slice(0, 400));
+  r = runCandidates('na.json', ballots(noMotion),
+    { notApplicableDims: ['motion'], notApplicableReason: '静态场景无运动' });
   ok('candidates NA 维预声明后可选优',
-    r.code === 0 && r.json.verdict === 'SELECTED'
-      && r.json.winner.id === 'A', r.out.slice(0, 300));
-  r = run('candidates', scoresFile('na-noreason.json',
-    { scorer: twoBlind, notApplicableDims: ['motion'],
-      candidates: ['A', 'B', 'C'].map(id => ({ id, scores: dims4 })) }),
-    '--json');
+    r.code === 0 && r.json.verdict === 'SELECTED' && r.json.winner.id === 'A',
+    r.out.slice(0, 300));
+  r = runCandidates('na-noreason.json', ballots(noMotion), { notApplicableDims: ['motion'] });
   ok('candidates NA 维无理由 PARTIAL',
     r.code === 1 && r.json.verdict === 'PARTIAL', r.out.slice(0, 300));
-  r = run('candidates', scoresFile('range.json',
-    { scorer: twoBlind,
-      candidates: [cand('A', 9), cand('B', 4), cand('C', 3)] }), '--json');
+  r = runCandidates('range.json', ballots([cand('A', 9), three[1], three[2]]));
   ok('candidates 分值越界 PARTIAL',
     r.code === 1 && r.json.verdict === 'PARTIAL', r.out.slice(0, 300));
-  r = run('candidates', scoresFile('dupcand.json',
-    { scorer: twoBlind,
-      candidates: [cand('A', 4), cand('A', 4), cand('C', 3)] }), '--json');
+  r = runCandidates('dupcand.json', ballots([three[0], three[0], three[2]]));
   ok('candidates 重复 id PARTIAL',
     r.code === 1 && r.json.verdict === 'PARTIAL', r.out.slice(0, 300));
-  r = run('candidates', scoresFile('anon.json',
-    { scorer: [{ role: 'reviewer', blind: true },
-               { role: 'reviewer', blind: true }],
-      candidates: three }), '--json');
-  ok('candidates 重复匿名评审不算双人 (P0-4)',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.scorer.reviewers === 0, r.out.slice(0, 400));
-  r = run('candidates', scoresFile('duprev.json',
-    { scorer: [{ role: 'reviewer', blind: true, id: 'j1' },
-               { role: 'reviewer', blind: true, id: 'j1' }],
-      candidates: three }), '--json');
-  ok('candidates 同 id 评审去重为一人 PARTIAL',
-    r.code === 1 && r.json.verdict === 'PARTIAL'
-      && r.json.scorer.reviewers === 1, r.out.slice(0, 300));
+  r = runCandidates('anon.json', ballots(three, [
+    { role: 'reviewer', blind: true }, { role: 'reviewer', blind: true },
+  ]));
+  ok('candidates 重复匿名评审不算双人',
+    r.code === 1 && r.json.verdict === 'PARTIAL' && r.json.scorer.reviewers === 0, r.out.slice(0, 400));
+  r = runCandidates('duprev.json', ballots(three, [twoBlind[0], { ...twoBlind[0], id: ' j1 ' }]));
+  ok('candidates 重复评审 id 无法成立双评',
+    r.code === 1 && r.json.verdict === 'PARTIAL' && r.json.scorer.reviewers === 1, r.out.slice(0, 300));
 
   // ---------- density-gate 直测 (verify L1 聚合本门) ----------
   const densGate = join(dirname(fileURLToPath(import.meta.url)),

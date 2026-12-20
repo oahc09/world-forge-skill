@@ -19,3 +19,8 @@
 
 纯函数核（噪声/密度/散布/标定公式/路由匹配）与语言无关，逐行可译；
 只换几何/材质/纹理/实例化 API。THREE 由调用方注入，本目录零外部依赖。
+
+[岩石标本示例](../../examples/stone-study/README.md) 使用 Three.js 0.160.1
+和 WebGL 2。其他系统的兼容性见各模块说明，涉及 shader 注入时应按实际
+宿主版本复核。历史校准中已有 r160 和 r186 的独立记录，见
+[Filament 材质](systems/filament-system.md)和 [CSM 阴影](systems/csm-system.md)。
