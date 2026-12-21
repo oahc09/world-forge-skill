@@ -13,6 +13,8 @@ height/tint 程序化场（微观结构：冰裂纹/砖缝/织物经纬…）为
 grass 叶条纹只进 height 不进 tint 防地面摩尔纹；冰大体积关 transmission；
 玻璃窗 transmission 降档防洗白。路由验证见 tests/material-router.test.mjs（断言数运行得数，不在此存放）。玻璃 env 本表 1.6 为建筑窗/幕墙档,分场景口径见 spec/render-systems.md §2/§3。tile 米制标定见 material-router `TILE_METERS`（32 类全覆盖，surfaceMeters 反推 repeat，禁止猜 repeat）。
 
+**逐件强制引用（改进1，2026-12-20）**：hero/support 件与占幅 ≥2% 的件必须在 declare 逐件声明 materialClass（本表 32 类之一，无命中不猜、custom 带标定来源）+ calibrationRef（指回本表/router/recipes）+ surfaceMeters + 三图（base/normal/rough），参数须落在由本表类参数与场景因子推导的起始带内（公式与门判据 spec/material-recipes.md §7，机械检查 tools/material-floor-gate.mjs 直接 import router CATALOG 核对本表数值，不复制防双源）。路线 E 真实 PBR 默认启用条件同 §7.1。
+
 ### 自然 10 类
 
 |类|中文|基色|rough|metal|env|normal|roughBase/Amp/Mode|physical扩展|匹配词|失败模式/备注|

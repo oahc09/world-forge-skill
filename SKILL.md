@@ -16,13 +16,13 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 1 路由 | 题材/意图 | 档位+原型+启用表+资产清单 | 先判形态再开工；四要素缺一不开工 | spec/routing.md 原型矩阵命中、资产查 catalog/asset-index.md | 回查路由表换形式/资产，不临场发明 | 亲眼（查表） |
 | 1.5 视觉设计 | 路由产出+题材（有参考先查 spec/visual-reference-library.md） | 概念方案集+选优记录+胜案（输案留档） | 路由后、declare 前；六维至少三维真不同（主体尺度/机位/结构/数量/风格/核心技术），同骨架换光色是段 4 变体不算概念案；spec/visual-design.md | 每案六字段齐（体验一句话/主角/构图机位/视觉机制/技术拆解/潜力判据）；概念量表五维选优，判者声明（独立评审默认，亲眼判须声明降级） | 同质凑数重定案；全灭回本段换输案，不原地深挖 | 独立评审（或亲眼声明） |
 | 1.6 主体结构研究 | 1.5 胜案（主角/核心技术）+真实对象/参考 | 对象规格（silhouette/结构层/附属结构/材质/光照五组，spec/object-analysis.md §2）+身份特征清单+逐结构表示选型；研究期步 1–5 在 declare 前，原型期步 6–7 在段 3、步 8 即段 5 | 先研究真实结构再生成；熟悉题材可缩研究深度，五组字段与四关对 hero 主体不撤；选型汇总进 declare assetRoute | 五组字段齐、身份签名非形容词、部件非球/锥/盒团块、尺度大/中/小带来源分级 | 回步 2 补结构研究；身份靠发光/颜色撑回 1.5 段 | 亲眼（查真实结构/参考） |
-| 2 declare 数值靶/预算 | 参考图或起始带 | declare 块：光色/曝光/色板靶+性能预算档+不变量+conceptId/subjectBudget 主体优先份额/assetRoute 路线声明（spec/visual-design.md §4、spec/visual-reference-library.md §5） | 有参考先 tools/first-draft-gate.mjs target 采样抄靶，禁凭印象；数字只能被 check 证据移动 | 靶值落盘、预算档+数值顶声明（默认 desktop 三角1.5M/draw300，declare 顶是硬顶）+前景占幅/资产尺度/机位三账、spec/first-draft-protocol.md | 补采样/补声明，不进下一段 | 机械门采样+亲眼定靶 |
+| 2 declare 数值靶/预算 | 参考图或起始带 | declare 块：光色/曝光/色板靶+性能预算档+不变量+conceptId/subjectBudget 主体优先份额/assetRoute 路线声明（spec/visual-design.md §4、spec/visual-reference-library.md §5）+prompt 保真清单 items（身份/数量/硬约束/场景身份/交互逐条回扣 prompt 原文）与 representation 表示默认（空间类默认 3d/isometric/perspective、平面须 styleReason、2d 域明示 domain 豁免）/densityBudget 密度预算（主体内密度 vs 背景均匀撒点+负空间占幅靶）/hud 纪律（禁 generic-black-label）三声明（spec/validation-protocol.md §15，段 8 以 tools/prompt-fidelity-gate.mjs 复核） | 有参考先 tools/first-draft-gate.mjs target 采样抄靶，禁凭印象；数字只能被 check 证据移动 | 靶值落盘、预算档+数值顶声明（默认 desktop 三角1.5M/draw300，declare 顶是硬顶）+前景占幅/资产尺度/机位三账、spec/first-draft-protocol.md | 补采样/补声明，不进下一段 | 机械门采样+亲眼定靶 |
 | 3 灰模形体门（轮廓关+结构关） | declare+IR+对象规格 | 主体独立原型灰模帧+中性光结构帧（步 6）+参考图对照记录（步 7） | 材质/纹理/粒子/Bloom/发光之前；形体表示法先声明（spec/geometry-theory.md）；四关定义 spec/object-analysis.md §4 | 亲眼依次判：①轮廓关单色灰模纯背景剪影可命名/姿态不对称成立；②结构关中性光简单材质下外膜/内层/边缘/内部组织与附属结构逐件真实存在，禁简单几何代替重要组织；再配角非团块/纵深三层；机械查灰模帧在场+特效开关声明+form 主角 bbox/占幅带必填+前景无细节巨面门（低梯度后缀≥0.35 FAIL，代理不代替看图） | FAIL 回 1.6 段改结构/换表示，禁纹理/粒子/Bloom/配角补偿；主体两轮未过回 1.5 段换概念案 | 亲眼+机械门 |
 | 4 多候选（变体级） | 灰模通过的骨架（概念胜案） | 候选变体轴（Standard 3 / Lite 1 / Pro 3–5，光色×构图至少一维真不同） | 灰模门后、材质细化前定变体；与 1.5 段概念级两级并存（概念选方向、变体选微调）；spec/multi-candidate.md、spec/search-protocol.md | 变体真不同、量表与地板维预声明 | 变体同质化则重定轴；全灭回 1.5 段换输案，不凑数不深挖 | 亲眼定轴 |
 | 5 生成组装（步 8 完整场景组装） | IR+候选轴+资产+过两关的主体原型 | 可运行产物（逐候选出帧） | 原型过轮廓/结构关+参考图对照后才组装配角环境；资产优先组装（§8 路由表）；种子流独立；降级只降采样不降真实性；材质扩展查 spec/material-extensions.md、显式 API 映射查 spec/explicit-api.md | 产物可运行、混合体来源逐项声明；组装中发现主体结构问题回步 6 不就地打补丁 | 换已验证资产或声明新写理由，不硬凑 | 亲眼组装 |
 | 6 渲染质量链（材质关+信息保留关） | 产物帧+前两关 PASS 记录+重要形体清单 | 达标帧+保留关记录 | 结构关过后才查材质：透射/反射/粗糙度/光照/颜色/细节对对象规格登记（spec/object-analysis.md §4 关 3），特效此时才准叠加且叠加后轮廓仍可读；各候选达到同等的目标完成度后再评审，按 spec/render-quality.md 质量链逐项核，色彩管理链查 spec/color-management.md，移动端查 spec/mobile-tbdr.md 带宽/分档；收尾过关 4 信息保留关：灰模（诊断 02）可见的重要形体在最终帧（10）仍可指认才 PASS，FAIL 用诊断模式逐层定位（spec/diagnostic-views.md、systems/diagnostic-views）回材质/光照/合成层修、不回结构 | §8 路由表对应 spec 的可测判据+身份光学条目可指认+重要形体逐件保留勾选 | 按病灶回对应 spec 修机制，一轮一变量；不许改结构迁就材质、不许特效掩盖结构 FAIL、保留 FAIL 不许回结构加形体补偿 | 亲眼+机械门 |
 | 7 机械门禁 lint/perf | 代码+场景计数 | lint/perf 报告 | 交付前必跑；改门禁规则后跑 lint --self-test 负对照 | tools/first-draft-gate.mjs lint 无吞代码/计数器只在注释，perf 不超预算档/declare 顶、资产尺度 0.4–2.5x、机位不埋坡且主体可见率达标（声明了就判，超限 OVER 禁交付） | 修代码/降采样降级，不改预算口径 | 机械门 |
-| 8 像素/帧门 | 诊断帧截图 | frame/pixel/density/separation 报告 | 负对照须 FAIL 才算门有效 | tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/subject-separation-gate.mjs（declared 框真判、无框 UNVERIFIED）全过且亲眼看帧 | 回第 5/6 段修画面，不调阈值过关 | 机械门+亲眼 |
+| 8 像素/帧门 | 诊断帧截图 | frame/pixel/density/separation 报告 | 负对照须 FAIL 才算门有效 | tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/subject-separation-gate.mjs（declared 框真判、无框 UNVERIFIED）、tools/prompt-fidelity-gate.mjs（保真清单/表示默认/密度负空间/HUD 纪律/composition 主体占幅靶+大平面盘点+背景语境，违硬约束/身份缺失/数量不符/场景身份错/空白大面 FAIL、unverified PARTIAL，spec/validation-protocol.md §15）与材质/校准三声明门经 tools/verify.mjs L1 聚合全过（显式 --fidelity/--material/--calibration 或 declare JSON 对应段，无输入 UNVERIFIED 不假 PASS）+组装率/检索账 assembly-ledger 对账（adaptersUsed×entry import、specsRead 真实文件）且亲眼看帧 | 回第 5/6 段修画面，不调阈值过关 | 机械门+亲眼 |
 | 9 独立评审选优 | 候选帧+规格 | 五维质量+地板维+五维卓越（并列不合并）评分、胜者 | 评审只看规格与产物，档位要求以 spec/routing.md 为准。正式选优逐候选提交至少两名独立评审的原始盲评分，同批匿名含标尺锚样本并报告分歧。跨轮只用轮内配对与锚校正（spec/validation-protocol.md §10）。分维不取平均掩盖短板；卓越量表 spec/score-loop.md §8，机械 PASS 不冒充优秀；评审同时产 VRE 差异清单（目标/当前同模板分解+诊断十模式，spec/visual-reverse-engineering.md §1–§3），FAIL 项落成可观察差异行带初步归因与验证方法，不只给分数 | 地板维过门、tools/first-draft-gate.mjs candidates 增益账诚实、差异行三件套齐 | 无胜者回第 4 段重定变体轴；质量过门但卓越判「正确但平庸」回 1.5 段换概念 | 独立评审 |
 | 10 只修 FAIL | 评审 FAIL 项+VRE 差异清单 | 修正版+知识五级登记 | VRE 回环执行（spec/visual-reverse-engineering.md §4/§5）：每差异先生成竞争假设 A/B/C/D、单变量实验淘汰错误假设，禁直接改最终版碰运气；构图症状改机位前先查地面/天空盒边界→埋坡/可见率→前景占幅，同症状一轮无效下一轮换机制类；成立改动才合入，keep/change 限定改动面；一轮一机制变量；改动前留回滚点 | FAIL 项逐项复验、差异行状态更新附复核帧、知识按五级登记、spec/audit-checklist.md 八项报数值 | 同项两轮无提升转停机归因（假设全灭回 1.6 段、方向性差异回 1.5 段） | 亲眼+机械门复验 |
 | 11 停机/报告 | 全程账本 | 结论+成本账+未验证清单 | 停机三选一：达标/连续两轮无提升/预算耗尽 | 瓶颈归因（先验还是机制）、BLOCKED/UNVERIFIED 逐条列 | 不达标如实报，不缩分母不改口径 | 独立评审终判+亲眼报告 |
@@ -86,7 +86,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 
 ### 5.4 视觉门（数值审计不代替看图）
 - 交付前 headless 截图亲眼看首帧与诊断帧，五维自评（hook/构图/光色/材质/运动）；空画面/全黑/主体不可读直接 FAIL。
-- 可执行门：tools/frame-gate.mjs（主色占比>0.65 或中心亮度 SD<8 判空、暗像素占比>0.50 判全黑，18 张实拍校准零误杀；近白只 WARN）；tools/pixel-assert.mjs（暗/过曝/主体/色板断言，负对照须 FAIL）；tools/subject-separation-gate.mjs（主体分离地板门，declare subjectBox 声明框真判占幅/有效分离/ΔE/轮廓，无框 verify 记 UNVERIFIED/PARTIAL）。分离门测分得开/够大，不测轮廓可命名与遮挡，PASS 不代替看图。
+- 可执行门：tools/frame-gate.mjs（主色占比>0.65 或中心亮度 SD<8 判空、暗像素占比>0.50 判全黑，18 张实拍校准零误杀；近白只 WARN；光照四维审计 `--scene night|bright`+`--ground-roi/--expect-reflection` 查中间调饥饿/洗白/平涂/地面反光代理，declare lighting4 块，spec/render-quality.md §5，PARTIAL n=3 校准）；tools/pixel-assert.mjs（暗/过曝/主体/色板断言，负对照须 FAIL）；tools/subject-separation-gate.mjs（主体分离地板门，declare subjectBox 声明框真判占幅/有效分离/ΔE/轮廓，无框 verify 记 UNVERIFIED/PARTIAL）。分离门测分得开/够大，不测轮廓可命名与遮挡，PASS 不代替看图。
 - 作者评审分离：评审只看规格与产物；分维度评分不取平均掩盖短板；critic MAJOR 计数停机（0 MAJOR 或轮次上限）。
 - 判优与判错分离：五维质量量表判够不够好、卓越量表（惊艳/宣传图表现力/构图设计感/材质辨识度/第一眼停留，spec/score-loop.md §8）判值不值得停，两表并列不合并；机械门（density/frame/pixel）只判错，PASS≠优秀。
 - 机械门禁与像素/帧门顺序见流程链第 7/8 段；测量/推导/近似/搜索调参/循环作弊分开标注，未验证逐条 BLOCKED/UNVERIFIED。
@@ -122,7 +122,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree（阔叶乔木） |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑光束不对位 | spec/canopy-system.md（空隙一等实体四类+四指标+遮挡一场三用，PARTIAL） | systems/canopy（Forest>Stand>Crown>Branch>Cluster>Leaf，gapDose=0 叶墙 bypass） |
 | 地面单色平/树岩插地无落地/水岸硬切/落叶碎石均匀撒 | spec/ground-contact-system.md（Environment Field 单一事实源+地表材质/接触/湿带/环境散布四机制，PARTIAL） | systems/environment-field（高度/坡度/距水/tau/湿度/散布势+自定义通道/墙脚·路径·背风势工厂）+systems/ground-contact（B/C/D/E，地面位移/kinds 注入/pathBand，dose=0 bypass；接触影复用 systems/contact-patch） |
-| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（四道配方）、systems/post-system |
+| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（四道配方）、systems/vfx-forms（实体形态表示:侵蚀壳/隧道/芯晕管/花芽）、systems/vfx-stage（特效舞台三概念案/暗舞台）、systems/asset-detail（资产精细度四档（final=hi 骨+病灶修复+克制光色）：高精PBR四图/侵蚀图集/主体纹理/真凹槽几何，PARTIAL）、systems/post-system |
 | 天气/雨雪/雾/风暴锋面/闪电/昼夜季节/湿地面/积雪 | spec/weather-system.md（单一状态源:六控制通道+历史通道+太阳几何+锋面采样+单雾纪律,PARTIAL 已实渲标定/未盲评） | systems/weather-system（状态机+雨丝/雪/接触/雾团/闪电五层+云影/高度雾参数;天空外观仍 systems/skybox、氛围粒子仍 systems/particle-system） |
 | 影视级素材/磨损历史/多尺度派生 | spec/cinematic-assets.md | systems/pbr-texture、materials/material-router |
 | 齿轮/轴承/连杆/精密机械/拉丝 | spec/mechanical-assets.md | systems/mechanical-system |
@@ -265,18 +265,23 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 |---|---|
 | catalog/asset-index.md | 资产索引：题材词→生成件、精确度标签、来源 |
 | catalog/material-catalog.md | 32 类材质参数目录 |
+| catalog/asset-evidence.md | 资产来源与证据档案：逐件来源/实测/盲评/历史判定（当前状态以 asset-index 为准） |
+| catalog/test-coverage.md | 单测覆盖与 PARTIAL 标注：无直引单测生成件逐件登记+直引覆盖计数 |
 | tools/first-draft-gate.mjs | 一稿门禁：target/form（hero 占幅带+前景巨面门）/lint/perf（declare 预算/资产尺度/机位硬门）/candidates 五子命令 |
-| tools/frame-gate.mjs | 首帧门：空画面/全黑判定 |
+| tools/frame-gate.mjs | 首帧门：空画面/全黑判定+构图 lint（黑块常开、声明式剪影团块/接触悬浮/椭圆轴比/文字溢框，未声明不判）+光照四维像素审计（--scene night/bright 中间调/洗白/平涂、--ground-roi 地面反光代理，spec/render-quality.md §5 PARTIAL） |
 | tools/pixel-assert.mjs | 像素断言：暗/过曝/主体/色板，负对照须 FAIL |
 | tools/density-gate.mjs | 密度审计门，缺指标 PARTIAL |
 | tools/subject-separation-gate.mjs | 主体分离门：占幅/有效分离/ΔE/轮廓梯度，已接入 verify L1 聚合（declared 框 --subject > declare subjectBox > registry subjectBox；无框 UNVERIFIED/PARTIAL 不假 PASS；单测 tests/subject-separation-gate.test.mjs，校准 n=16+held-out 3） |
 | tools/drift-check.mjs | 文档-代码漂移检查：引用存在/计数声明对账（件数重导+断言数指针化）/孤儿可见 |
-| tools/verify.mjs | 验证通路单一入口：--level smoke/standard/full 聚合各门+案例库复跑+独立评审，declare/stats/binding/self-test 子命令 |
+| tools/verify.mjs | 验证通路单一入口：--level smoke/standard/full 聚合各门+案例库复跑+独立评审，L1 含保真/材质/校准三声明门聚合（--fidelity/--material/--calibration 或 declare JSON 段）与 assembly-ledger 组装率/检索对账，declare/stats/binding/self-test/ledger/budget/assembly 子命令（ledger=prompt+演示双齐入选门，budget=等预算 D 列账，spec/validation-protocol.md §14/§15.6-15.7、spec/verification-pipeline.md §4.10） |
+| tools/material-floor-gate.mjs | 材质地板门：路线 E 默认启用判定/逐件材质类标定强制引用/起始带公式/地板不靠均值（spec/material-recipes.md §7，PARTIAL 待 held-out 材质盲评） |
+| tools/score-calibration-gate.mjs | 自评校准硬门：交付分盲评口径、自评扣 0.4 区间、差>0.2 冻结复评（spec/score-loop.md §10，PARTIAL） |
+| tools/prompt-fidelity-gate.mjs | prompt 保真门：保真清单逐条核对（身份/数量/硬约束/场景身份/交互，违硬约束/身份缺失/数量不符/场景身份错 FAIL、unverified 与 present 无 evidence PARTIAL、覆盖率+逐项报告）+representation 表示默认（空间类默认 3d/isometric/perspective、平面须 styleReason、2d 域明示 domain 豁免）+densityBudget 密度预算（主体内密度/背景均匀撒点/负空间占幅靶，tuned 起始带）+hud 纪律（generic-black-label 禁止）+composition 构图三声明（主体占幅靶+实测/大平面低细节面盘点/背景语境层，2026-12-21 10 轮回填）（spec/validation-protocol.md §15，门查声明不查像素、须亲眼/盲评合用，已接入 verify L1 聚合） |
 
 ## 9. 引擎分层（引擎无关）
 
 - **规格层 spec/**：流程、路由、审计、数值靶、材质/光照参数表——与引擎无关，C++/Java/C#/Unity/Unreal/Three.js 通用，先读这层。
-- **目录层 catalog/**：资产索引与 32 类材质目录（PBR 参数/贴图规格/匹配词），参数可直接抄进任何引擎的材质系统。
+- **目录层 catalog/**：资产索引、32 类材质目录（PBR 参数/贴图规格/匹配词，参数可直接抄进任何引擎的材质系统）、资产证据档案与单测覆盖清单。
 - **适配层 adapters/**：参考实现。当前只有 adapters/threejs/（THREE 由调用方注入，纯函数核可单测）；移植到其他引擎时按 spec/engine-adapter.md 接口规格+catalog 参数表重写生成件，保留纯函数核逻辑（噪声/密度/散布/标定公式与语言无关），只换几何/材质/纹理 API；MAGE 无资料未适配，待填实区见该文件 §6。
-- **工具层 tools/**：7 件必备门——tools/subject-separation-gate.mjs（主体分离门，已接入 verify L1；declare 写 subjectBox:[x0,y0,x1,y1] 归一化紧贴主体，无框记 UNVERIFIED/PARTIAL）、tools/verify.mjs（验证通路单一入口，spec/verification-pipeline.md）、tools/first-draft-gate.mjs（一稿门禁 target/form/lint/perf/candidates）、tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/drift-check.mjs；零依赖 Node，输入截图 PNG 与文档，与渲染引擎无关。
+- **工具层 tools/**：10 件必备门——tools/prompt-fidelity-gate.mjs（prompt 保真门，段 2 declare 清单+三声明、段 8 复核，spec/validation-protocol.md §15）、tools/material-floor-gate.mjs（材质地板门）、tools/score-calibration-gate.mjs（自评校准硬门）、tools/subject-separation-gate.mjs（主体分离门，已接入 verify L1；declare 写 subjectBox:[x0,y0,x1,y1] 归一化紧贴主体，无框记 UNVERIFIED/PARTIAL）、tools/verify.mjs（验证通路单一入口，spec/verification-pipeline.md）、tools/first-draft-gate.mjs（一稿门禁 target/form/lint/perf/candidates）、tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/drift-check.mjs；零依赖 Node，输入截图 PNG 与文档，与渲染引擎无关。
 - **测试层 tests/**：纯函数核单测，零外部依赖；需宿主引擎的几何测试在各适配层内自备。

@@ -357,6 +357,22 @@ ok('petal axes orthogonal', ortho);
       || Math.hypot(b[0] - a[0], b[2] - a[2]) < 0.35) forkOk = false;
   }
   ok('bolt forks start on trunk and end midair outward', forkOk);
+  // jag 锯齿: 默认 0 与无 jag 字段逐位一致; jag>0 两端仍锚定且
+  // 中段折角偏移显著 (节点哈希), 芯/晕同层参数对齐
+  const jagLayer = fxLayer({ motion: 'bolt', radius: 1.3, height: 5.6,
+    offset: 0.08, spread: 0.05, jag: 0.17 });
+  const plainLayer = fxLayer({ motion: 'bolt', radius: 1.3, height: 5.6,
+    offset: 0.08, spread: 0.05 });
+  ok('bolt jag default 0', plainLayer.jag === 0);
+  const jt = boltPoint(jagLayer, p0, 0), jb = boltPoint(jagLayer, p0, 1);
+  ok('bolt jag anchored ends', Math.abs(jt[1] - 5.68) < 1e-9
+    && Math.abs(jb[1] - 0.08) < 1e-9, [jt, jb]);
+  let maxDev = 0;
+  for (let t = 0.05; t < 1; t += 0.02) {
+    const a = boltPoint(jagLayer, p0, t), b = boltPoint(plainLayer, p0, t);
+    maxDev = Math.max(maxDev, Math.hypot(a[0] - b[0], a[2] - b[2]));
+  }
+  ok('bolt jag mid deviation', maxDev > 0.08, String(maxDev));
 }
 
 

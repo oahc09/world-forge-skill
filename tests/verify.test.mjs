@@ -442,6 +442,207 @@ try {
     '--out', join(dir, 'out-sep-noshot'));
   ok('--subject 无 --shot BLOCKED 不静默丢弃',
     /separation-gate:explicit \| BLOCKED/.test(r.out), r.out.slice(-1200));
+
+  // 入选双齐门 ledger (validation §14): 双齐 PASS, 重构/缺演示/
+  // 日期出窗未核实/Lite 效果/外部输入未声明降级 FAIL, 缺口 PARTIAL
+  const ledgerCase = (id, over = {}) => ({
+    id, title: 't', author: 'a', sourceUrl: 'https://example.invalid/p',
+    attributionEvidence: 'author original post',
+    promptKind: 'verbatim', promptText: 'make a scene',
+    promptEvidence: 'original post full prompt',
+    demoKind: 'video', demoRef: 'https://example.invalid/v',
+    publishedDate: '2026-12-12', dateVerified: true,
+    dateSource: 'original-post', domain: 'visual-world',
+    externalInputs: [], status: 'selected', ...over });
+  const ledger = (cases, planOver = {}) => write(
+    `ledger-${Math.random().toString(36).slice(2)}.json`,
+    JSON.stringify({ plan: { targetN: 2,
+      window: { from: '2026-12-11', to: '2026-12-14' },
+      renderTier: 'full', claim: 'effect', ...planOver }, cases }));
+  r = run('ledger', ledger([ledgerCase('c1'),
+    ledgerCase('c2', { demoKind: 'screenshot',
+      promptText: undefined, promptRef: 'prompts/c2.txt',
+      promptSha256: 'a'.repeat(64) }),
+    { id: 'c3', status: 'rejected', rejectReason: 'prompt 为转载重构' }]),
+    '--json');
+  ok('ledger 双齐+淘汰记分母 PASS',
+    r.code === 0 && r.json?.verdict === 'PASS'
+      && r.json.selected === 2 && r.json.rejected === 1,
+    r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1', { promptKind: 'reconstructed' }),
+    ledgerCase('c2')]), '--json');
+  ok('ledger 重构 prompt FAIL (旧 B 级口径作废)',
+    r.code === 1 && r.json.errors.some(e => e.includes('非 verbatim')),
+    r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1', { demoKind: 'link-only',
+    demoRef: '' }), ledgerCase('c2')]), '--json');
+  ok('ledger 演示类型/引用缺失 FAIL',
+    r.code === 1 && r.json.errors.some(e => e.includes('demoKind'))
+      && r.json.errors.some(e => e.includes('demoRef')),
+    r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1', {
+    publishedDate: '2026-12-20', dateVerified: false,
+    dateSource: 'index' }), ledgerCase('c2')]), '--json');
+  ok('ledger 日期出窗+未核实+索引来源 FAIL',
+    r.code === 1 && r.json.errors.length >= 3, r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1'), ledgerCase('c2')],
+    { renderTier: 'lite-software-single-frame' }), '--json');
+  ok('ledger Lite 单帧效果结论 FAIL',
+    r.code === 1 && r.json.errors
+      .some(e => e.includes('render-tier-not-full')), r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1')]), '--json');
+  ok('ledger 入选不足 targetN PARTIAL 不凑数',
+    r.code === 1 && r.json?.verdict === 'PARTIAL', r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1',
+    { externalInputs: ['tts-api-key'] }), ledgerCase('c2')]), '--json');
+  ok('ledger 外部输入未声明降级 FAIL',
+    r.code === 1 && r.json.errors.some(e => e.includes('未声明降级')),
+    r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1',
+    { externalInputs: ['tts-api-key'],
+      degradationDeclared: '无 key 时静音降级, 两臂同口径' }),
+    ledgerCase('c2')]), '--json');
+  ok('ledger 外部输入已声明降级 PASS 带警告',
+    r.code === 0 && r.json.warnings.some(w => w.includes('降级已声明')),
+    r.out.slice(-400));
+  r = run('ledger', ledger([ledgerCase('c1'), ledgerCase('c1')]), '--json');
+  ok('ledger 重复 id FAIL', r.code === 1
+    && r.json.errors.some(e => e.includes('duplicate')), r.out.slice(-400));
+
+  // 等预算账 budget (validation §14.3): 等额 PASS+胜率单列,
+  // 不等额/超上限/D 未用满无理由 FAIL, Δgross>0 而 Δnet<=0 判未证实
+  const budget = (cases, scores) => write(
+    `budget-${Math.random().toString(36).slice(2)}.json`,
+    JSON.stringify({ plan: { caps: { rounds: 4, candidates: 3,
+      timeMin: 60, tokens: 200000 } }, cases, scores }));
+  const arm = (over = {}) => ({ spent: { rounds: 4, candidates: 3,
+    timeMin: 55, tokens: 180000 }, ...over });
+  const budgetCase = (id, skillOver = {}, dOver = {}) => ({ id, arms: {
+    skill: arm(skillOver), bareEqual: arm(dOver) } });
+  r = run('budget', budget([budgetCase('c1'), budgetCase('c2')],
+    [{ id: 'c1', skill: 3.5, bareEqual: 3.0, bareCasual: 2.0 },
+     { id: 'c2', skill: 3.0, bareEqual: 3.0, bareCasual: 2.5 }]), '--json');
+  ok('budget 等额 PASS + 胜率/Δnet 单列',
+    r.code === 0 && r.json?.verdict === 'PASS'
+      && r.json.scoring.skillVsBareEqual.win === 1
+      && r.json.scoring.skillVsBareEqual.draw === 1
+      && r.json.scoring.skillVsBareEqual.winRate === 0.5
+      && r.json.scoring.skillVsBareCasual.winRate === 1
+      && Math.abs(r.json.scoring.skillVsBareEqual.meanDelta - 0.25) < 1e-9,
+    r.out.slice(-500));
+  ok('budget 胜场未过半净增益 not-supported',
+    r.json.scoring.netGain === 'not-supported'
+      && r.json.scoring.netGainReasons.some(x => x.includes('未过半')),
+    r.out.slice(-500));
+  r = run('budget', budget([budgetCase('c1', {},
+    { caps: { rounds: 1, candidates: 1, timeMin: 10, tokens: 20000 } })]),
+    '--json');
+  ok('budget D 列上限不等额 FAIL',
+    r.code === 1 && r.json.errors.some(e => e.includes('不等额')),
+    r.out.slice(-400));
+  r = run('budget', budget([budgetCase('c1',
+    { spent: { rounds: 5, candidates: 3, timeMin: 55, tokens: 180000 } })]),
+    '--json');
+  ok('budget 实耗超上限 FAIL',
+    r.code === 1 && r.json.errors.some(e => e.includes('超上限')),
+    r.out.slice(-400));
+  r = run('budget', budget([budgetCase('c1', {},
+    { spent: { rounds: 1, candidates: 1, timeMin: 10, tokens: 20000 } })]),
+    '--json');
+  ok('budget D 未用满无 stopReason FAIL',
+    r.code === 1 && r.json.errors.some(e => e.includes('stopReason')),
+    r.out.slice(-400));
+  r = run('budget', budget([budgetCase('c1'), budgetCase('c2')],
+    [{ id: 'c1', skill: 3.0, bareEqual: 3.2, bareCasual: 2.0 },
+     { id: 'c2', skill: 3.1, bareEqual: 3.1, bareCasual: 2.2 }]), '--json');
+  ok('budget Δgross>0 而 Δnet<=0 判投入不对称未证实',
+    r.code === 0 && r.json.scoring.netGain === 'not-supported'
+      && r.json.warnings.some(w => w.includes('投入不对称')),
+    r.out.slice(-500));
+  r = run('budget', budget([budgetCase('c1'), budgetCase('c2')],
+    [{ id: 'c1', skill: 4.0, bareEqual: 3.0 }]), '--json');
+  ok('budget scores 缺题 FAIL 不挑题',
+    r.code === 1 && r.json.errors.some(e => e.includes('scores 缺 c2')),
+    r.out.slice(-400));
+  // 三声明门聚合 + 组装/检索账 (2026-12-21 根因回填):
+  // declare JSON 全段 -> 四 item 进 L1; 无段 -> UNVERIFIED
+  const fullDeclare = write('declare-full.json', JSON.stringify({
+    heroColor: 'c8281c', heroWidth: [0.4, 0.8], budgetTier: 'desktop',
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45],
+      hiSat: [0.005, 0.08] }, ambient: [0.32, 0.45],
+    conceptId: 'A', subjectBudget: [50, 20, 15, 10, 5],
+    assetRoute: 'hybrid', subjectBox: [0.15, 0.1, 0.85, 0.9],
+    assembly: { adaptersUsed: ['systems/lighting'],
+      handwritten: ['scene-glue'] },
+    specsRead: ['spec/visual-design.md', 'spec/routing.md'],
+    fidelity: {
+      items: [{ id: 'hero', kind: 'identity', label: '主体',
+        status: 'present', evidence: '首帧主体可指认' }],
+      representation: { domain: 'spatial', mode: '3d' },
+      densityBudget: { subjectDensityShare: 0.7,
+        backgroundScatterShare: 0.15, negativeSpaceShare: 0.3 },
+      hud: { mode: 'none' },
+      composition: {
+        subjectOccupancy: { target: [0.35, 0.75], actual: 0.56,
+          evidence: 'subjectBox bbox 面积份额' },
+        largePlanes: [{ id: 'ground', share: 0.2, detail: 'treated',
+          treatment: '噪点+伸缩缝' }],
+        backgroundContext: { mode: 'context', layers: ['远山'],
+          evidence: '帧上缘剪影' } } },
+    material: { style: 'stylized', blindMaterialScore: 3.5,
+      routeEContext: { heroSurfaceShare: 0.1 },
+      pieces: [{ id: 'hero', role: 'hero', screenShare: 0.4,
+        materialClass: 'stone', source: 'procedural',
+        calibrationRef: 'catalog/material-catalog.md#stone',
+        surfaceMeters: [3, 3],
+        maps: { baseColor: true, normal: true, roughness: true,
+          ao: true } }] },
+    calibration: {
+      selfDims: { hook: 3.6, material: 3.4 },
+      blindDims: { hook: 3.5, material: 3.4 },
+      blindMeta: { independent: true, judges: 2, anonymous: true },
+      delivery: { basis: 'blind', mean: 3.45,
+        floorDim: 'material', floor: 3.4 } },
+  }));
+  const entryAsm = write('scene-asm.html',
+    '<script type="module">import { x } from '
+    + '"../adapters/threejs/systems/lighting.js";</script>');
+  r = run(...skipL013, '--declare', fullDeclare, '--entry', entryAsm,
+    '--shot', sepGood, '--manual', manualGood,
+    '--out', join(dir, 'out-full-declare'));
+  ok('三声明门聚合进 L1 (保真 PASS/材质非 FAIL/校准 PASS)',
+    /fidelity-gate \| PASS/.test(r.out)
+      && /material-floor-gate \| (PASS|WARN)/.test(r.out)
+      && /score-calibration-gate \| PASS/.test(r.out),
+    r.out.slice(-1500));
+  ok('assembly-ledger 对账 PASS 带组装率',
+    /assembly-ledger \| PASS/.test(r.out) && /组装率=0\.5/.test(r.out),
+    r.out.slice(-1500));
+  r = run(...skipL013, '--declare', goodJson,
+    '--out', join(dir, 'out-bare-declare'));
+  ok('declare 无三段记 UNVERIFIED 不假 PASS',
+    /fidelity-gate \| UNVERIFIED/.test(r.out)
+      && /material-floor-gate \| UNVERIFIED/.test(r.out)
+      && /score-calibration-gate \| UNVERIFIED/.test(r.out)
+      && /assembly-ledger \| UNVERIFIED/.test(r.out),
+    r.out.slice(-1500));
+  // assembly 子命令: 声明组装未兑现 FAIL
+  const asmFakeDecl = write('declare-asm-fake.json', JSON.stringify({
+    heroColor: 'c8281c', budgetTier: 'desktop', assetRoute: 'hybrid',
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45],
+      hiSat: [0.005, 0.08] },
+    assembly: { adaptersUsed: ['systems/lighting'],
+      handwritten: [] },
+    specsRead: ['spec/visual-design.md'] }));
+  r = run('assembly', asmFakeDecl, entryHtml, '--json');
+  ok('assembly 子命令抓声明未兑现 FAIL',
+    r.code === 1 && r.json?.verdict === 'FAIL'
+      && r.json.fails.some(f => f.includes('未兑现')),
+    r.out.slice(-400));
+  r = run('assembly', fullDeclare, entryAsm, '--json');
+  ok('assembly 子命令齐全 PASS 组装率 0.5',
+    r.code === 0 && r.json?.verdict === 'PASS'
+      && r.json.assemblyRate === 0.5, r.out.slice(-400));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

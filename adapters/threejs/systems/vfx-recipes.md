@@ -6,7 +6,7 @@
 
 ## 机制
 - **四道配方** explosion/portal/lightning/heal：layer 栈（particle-fx）+ 地面反馈 + 点光节拍 + shotTime + beat/failure 元数据。分层纪律：烟壳层序在火焰后段（二次爆/茎/芯之前，留火光窗口；太前只露顶盖、太后成黑球）；爆炸外焰/烟壳用 normal 混合 nova 球壳给剪影、内芯 additive，纯 additive 火球只会洗成黄白光斑；治愈双螺旋 bandCount=2+column 剖面+柔边光柱（双端淡出，硬边截顶读成灯罩）；能量预算中心重叠 30+ 时单粒子 glow ≤0.35 量级防白爆。
-- **成形体层** makeVortexDisc（暗 normal 内盘打底+additive 螺旋滚动+rim 环管+符文刻度）、makeLightColumn（中心亮柔边柱+纵向双端淡出），Unity mesh/quad output 等价物。
+- **成形体层** makeVortexDisc（暗 normal 内盘打底+additive 螺旋滚动+rim 环管+符文刻度）、makeLightColumn（中心亮柔边柱+纵向双端淡出），Unity mesh/quad output 等价物。round5 起主体实体形态在 systems/vfx-forms（侵蚀壳/隧道/芯晕管/花芽），本件配方为粒子层+地面+点光节拍，配套隐藏主体粒子层。
 - **点光节拍** vfxLightIntensity：peak 时刻+指数衰减，或 breathe 呼吸；peak 按物理 candela 标定（爆炸 10/闪电 27/传送门 11/治愈 8.5，tuned；环境闪光须同步抬半球光）。
 - portal 层局部 XZ 平面为门面，调用方旋转 group 到竖直并压缩 height/offset 为法向厚度（演示页做法）。
 

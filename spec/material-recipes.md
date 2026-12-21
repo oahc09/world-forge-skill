@@ -41,3 +41,60 @@ metalness=1，color=F0 线性（钢0.56,0.57,0.58；黄铜0.89,0.72,0.36；金1.
 200% 三义分开标注（每维2×/Auto min(DPR,2)/相对原生）；renderer 与 composer pixelRatio 同步；纹理由投影覆盖定（1200px显半tile→2400px tile起步）；4096² RGBA8 全mip≈85.3MiB；KTX2 减GPU存储、WebP只减网络；高模三尺度分工（轮廓几何/表面形几何位移/微细节贴图）、LOD 投影+滞回、压缩≠减面。
 
 验收：每材质近/掠/远三查+shimmer+对比度 std；数值入包标 tuned，fresh 题复验后升级。
+
+## 7. 材质地板专项（改进1，2026-12-20；72h 10 例盲评材质 1.55 全线地板）
+
+病灶：胜出靠信息密度/构图/光色，材质精致度没跟上；旧机制有
+32 类 catalog 与路线 E 实测（+0.88，spec/representation-routes.md），
+但用不用 E、逐件引没引用标定、参数离带多远全靠自觉。本节三件
+机械化，门工具 tools/material-floor-gate.mjs（纯核+CLI，单测
+tests/material-floor-gate.test.mjs），declare 形状见工具注释。
+
+### 7.1 路线 E 真实 PBR 默认启用条件
+写实/半写实风格 +（hero 材质表面占幅 ≥0.15 或近景表面投影长边
+≥400px）+ 有合法授权对题材资产（CC0 优先）⇒ E 默认启用
+（required），未启用须 waiver{reason,fallback} 且结论封顶
+PARTIAL，不许静默跳过。降级条件：flat-illustration/ui 风格或
+无大面积/近景表面 ⇒ not-required（E 平铺无掩膜/物种错位反噬，
+见 representation-routes 机制结论 4）；无合法资产 ⇒ waiver 路径
++程序化三件套兜底、PARTIAL；程序化件已有盲评材质 ≥3.0 证据
+⇒ E 降 recommended。阈值 0.15/400px 为 tuned 起始带，held-out
+后回写。E 资产逐项三账+授权账强制：license+sourceUrl、mask
+（掩膜）、speciesCheck（物种/身份校正）、valueAlign（明度对齐），
+缺一 FAIL。
+
+### 7.2 逐件材质类标定强制引用
+hero/support 件（不可豁免）与占幅 ≥2% 的件逐件声明：id/role/
+screenShare、materialClass（catalog 32 类之一；无命中不猜，
+custom 须带标定来源）、calibrationRef（指向
+catalog/material-catalog.md / material-router / 本文件 /
+render-systems / color-and-light 的指针）、source
+（routeE-pbr/procedural/flat；hero/support 平涂直接 FAIL）、
+surfaceMeters（repeat 由 TILE_METERS 反推，声明 repeat 与反推
+比值出 [0.5,2] 判尺度脱钩 FAIL）、三图 baseColor/normal/
+roughness（缺一 FAIL，ao 缺 WARN）。background/ui 件可 exempt
+声明理由（如 sky 非 PBR）。覆盖率=已标定强制件占幅/总声明占幅，
+随报告报，不靠件数充数。
+
+### 7.3 起始带：范围+公式，非死值
+带由 catalog 类参数与场景因子推导（startingBand 纯核，公式随
+报告输出可复核）：rough 带心=roughBase−0.35·wetness（金属
+0.10·wetness）+0.12·dust，半宽=max(0.12,roughAmp)+0.08·
+stylization；metalness=catalog±0.15（导体/介电身份不漂移）；
+env=catalog env·iblScale·(1−0.3·dust)×[0.6,1.5]；normal=
+catalog×[0.5,1.6]；albedo 线性亮度物理带 [0.02,0.95]（贴边
+[0.04,0.9] 外 WARN，口径 color-and-light §13.1）。场景因子
+wetness/dust/stylization/iblScale 在 declare 声明、逐件可覆盖；
+带外参数有 deviation{param,reason,sceneFactor} 记录降 WARN，
+无记录 FAIL——带是起始预算不是普适常数（color-and-light §13
+标定不定死值），但出带必须说清为什么。
+
+### 7.4 材质地板门判据与 PARTIAL 边界
+FAIL：E required 未启用无 waiver、强制件缺类/缺引用/缺三图/
+缺 surfaceMeters、repeat 尺度脱钩、E 资产账缺、参数出带无
+deviation、albedo 出物理带、claimPolished 且盲评材质维 <3.0
+（地板不靠均值补偿）。无盲评材质分或 E waiver ⇒ 结论封顶
+PARTIAL（声明门 PASS≠材质地板过门）。诚实边界：本门查声明
+齐全/参数在带/资产账，不看图；声明造假抓不到，须与
+frame-gate+盲评材质维合用。验证目标：held-out 新题材质维
+盲评 ≥3.0（未验证前本节标 PARTIAL 机制）。

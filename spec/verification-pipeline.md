@@ -205,6 +205,29 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
    占幅/有效分离/ΔE/轮廓对比，不测轮廓可命名/遮挡/主体选对，
    PASS 不代替亲眼看图（人工项 legibility 仍在）。
 
+10. **保真/材质/校准三声明门 + 组装/检索账进通路**
+    （2026-12-21 根因回填：三门此前不在单一入口，跑不跑
+    靠执行者记得；145 adapter 实渲组装率 0/145 无人对账）。
+    L1 item `fidelity-gate`/`material-floor-gate`/
+    `score-calibration-gate` 输入来源：显式
+    `--fidelity/--material/--calibration <json>` > declare
+    JSON 对应段（`fidelity` 或顶层 items / `material` 或
+    顶层 pieces / `calibration`）；给了 `--declare` 或
+    standard/full 却无输入记 UNVERIFIED/PARTIAL 进分母，
+    smoke 无 declare 记 SKIPPED 不降级；门 verdict
+    PARTIAL 记 UNVERIFIED 不计 PASS。`assembly-ledger`
+    item 机械对账 declare `assembly{adaptersUsed[],
+    handwritten[]}` + `specsRead[]` 与 `--entry` 实际
+    import：声明用了 entry 没 import FAIL、
+    `assetRoute=hybrid` 零组装 FAIL、`specsRead` 指向
+    包内不存在文件 FAIL、实际 import 未入账 WARN；
+    组装率 = adaptersUsed/(adaptersUsed+handwritten)
+    只报告不判阈值（先入账积累分布，无标定靶不编造
+    及格线）；`verify.mjs assembly <declare> [entry]`
+    单查。负对照同批进 L1（空白大面+虚空背景、平涂
+    hero、自评交付、组装声明未兑现、hybrid 零组装+
+    检索造假、齐全组装账 PASS）。
+
 ## 5. 定数结构化与口径
 
 逐题定数在案例库 registry（`score/scoreSrc/scoreKind/dims/

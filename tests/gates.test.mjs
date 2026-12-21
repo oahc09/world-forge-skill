@@ -576,6 +576,181 @@ try {
   r = runDens(join(dir, 'dens-good.json'));
   ok('density 文本模式向后兼容',
     r.code === 0 && /^PASS density-gate/.test(r.out), r.out.slice(0, 200));
+
+  // ---------- frame-gate 构图/剪影 lint 负对照 (2026-12-20 改进3+4) ----------
+  // 合成样本: 团块/黑块/椭圆拉伸/悬浮/无接触影/文字溢框必须 FAIL,
+  // 分件剪影/圆主体声明/落地带影/文字在框内必须不误杀。
+  const frameGate = join(dirname(fileURLToPath(import.meta.url)),
+    '..', 'tools', 'frame-gate.mjs');
+  const runFrame = (...args) => {
+    const rr = spawnSync(process.execPath, [frameGate, ...args],
+      { encoding: 'utf8' });
+    let json = null;
+    try { json = JSON.parse(rr.stdout); } catch { /* text mode */ }
+    return { code: rr.status, out: rr.stdout + rr.stderr,
+             json: json && json[0] };
+  };
+  const lintRow = (r, name) => r.json?.lint?.find(x => x.name === name);
+  // 背景: 三带中调色 + 棋盘微纹 (避空帧/近白/黑块误触发)
+  const sceneBg = (x, y) => {
+    const chk = ((x >> 3) + (y >> 3)) % 2 ? 8 : -8;
+    const base = y < W * 0.45 ? [120, 165, 190]
+      : y < W * 0.78 ? [105, 150, 105] : [150, 135, 110];
+    return base.map(v => v + chk);
+  };
+  const SUBJ = [40, 70, 66]; // 37463e 同族深青
+  const subjPx = (x, y) => SUBJ.map(v => v + (((x >> 4) + (y >> 4)) % 2 ? 16 : -16));
+  // 分件剪影: 头圆+躯干+斜臂+双腿 (腿间/臂下负空间)
+  const articulated = (x, y) => {
+    const head = Math.hypot(x - 246, y - 125) < 40;
+    const torso = x > 232 && x < 282 && y > 160 && y < 325;
+    const armL = Math.abs((y - 195) + (x - 232) * 0.85) < 11 && x < 232 && x > 130;
+    const armR = Math.abs((y - 205) - (x - 282) * 0.55) < 11 && x > 282 && x < 385;
+    const legL = Math.abs(x - (242 - (y - 325) * 0.35)) < 13 && y >= 325 && y < 455;
+    const legR = Math.abs(x - (272 + (y - 325) * 0.18)) < 13 && y >= 325 && y < 440;
+    return (head || torso || armL || armR || legL || legR) ? subjPx(x, y) : sceneBg(x, y);
+  };
+  const artPng = write('lint-articulated.png', png(W, W, articulated));
+  r = runFrame(artPng, '--subject', '0.22,0.16,0.78,0.89',
+    '--subject-color', '284642', '--expect-parts', '4', '--json');
+  ok('lint 分件剪影 blob PASS 不误杀',
+    r.code === 0 && lintRow(r, 'silhouette-blob')?.verdict === 'PASS', r.out);
+  // 团块: 单一平滑椭圆冒充多部件主体 -> FAIL
+  const blobPng = write('lint-blob.png', png(W, W, (x, y) =>
+    (((x - 256) / 115) ** 2 + ((y - 270) / 135) ** 2 < 1) ? subjPx(x, y) : sceneBg(x, y)));
+  r = runFrame(blobPng, '--subject', '0.27,0.26,0.73,0.80',
+    '--subject-color', '284642', '--expect-parts', '4', '--json');
+  ok('lint 团块剪影 FAIL exit1',
+    r.code === 1 && lintRow(r, 'silhouette-blob')?.verdict === 'FAIL', r.out);
+  r = runFrame(blobPng, '--subject', '0.27,0.26,0.73,0.80',
+    '--subject-color', '284642', '--expect-parts', '1',
+    '--round-ok', 'planet body', '--json');
+  ok('lint 圆主体声明 round-ok 不误杀',
+    r.code === 0 && lintRow(r, 'silhouette-blob')?.verdict === 'PASS', r.out);
+  r = runFrame(blobPng, '--subject', '0.27,0.26,0.73,0.80',
+    '--subject-color', '284642', '--json');
+  ok('lint 团块未声明部件数仅 WARN',
+    r.code === 0 && lintRow(r, 'silhouette-blob')?.verdict === 'WARN', r.out);
+  // 负空间孔: 环形主体有孔 PASS, 实心冒充有孔 FAIL
+  const ringPng = write('lint-ring.png', png(W, W, (x, y) => {
+    const d = Math.hypot(x - 256, y - 270);
+    return (d < 150 && d > 70) ? subjPx(x, y) : sceneBg(x, y);
+  }));
+  r = runFrame(ringPng, '--subject', '0.20,0.23,0.80,0.82',
+    '--subject-color', '284642', '--expect-holes', '1', '--round-ok', 'ring', '--json');
+  ok('lint 负空间孔在场 PASS',
+    lintRow(r, 'silhouette-holes')?.verdict === 'PASS', r.out);
+  r = runFrame(blobPng, '--subject', '0.27,0.26,0.73,0.80',
+    '--subject-color', '284642', '--expect-holes', '1', '--round-ok', 'x', '--json');
+  ok('lint 声明负空间孔缺失 FAIL',
+    r.code === 1 && lintRow(r, 'silhouette-holes')?.verdict === 'FAIL', r.out);
+  // mask 不可信: 声明色不存在 -> WARN UNVERIFIED 不假判
+  r = runFrame(artPng, '--subject', '0.22,0.16,0.78,0.89',
+    '--subject-color', 'ff00ff', '--expect-parts', '4', '--json');
+  ok('lint mask 不可信 WARN 不 FAIL',
+    r.code === 0 && lintRow(r, 'silhouette')?.verdict === 'WARN', r.out);
+  // 黑块: 右下大面积平涂黑矩形 -> FAIL; 声明豁免 -> WARN; 好图无黑块
+  const blockPng = write('lint-blackblock.png', png(W, W, (x, y) =>
+    (x > W * 0.65 && y > W * 0.32) ? [6, 8, 20] : sceneBg(x, y)));
+  r = runFrame(blockPng, '--json');
+  ok('lint 黑块 FAIL exit1',
+    r.code === 1 && r.json.metrics.blackBlockShare > 0.08, r.out);
+  r = runFrame(blockPng, '--dark-block-ok', 'cave interior declared', '--json');
+  ok('lint 黑块声明豁免降 WARN',
+    r.code === 0 && r.json.verdict === 'WARN', r.out);
+  r = runFrame(artPng, '--json');
+  ok('lint 好图黑块占比近零',
+    r.json.metrics.blackBlockShare < 0.01, r.out);
+  // 椭圆轴比: 正圆声明 PASS, 拉伸声明圆 FAIL
+  r = runFrame(artPng, '--ellipse', '0.35,0.35,0.65,0.65:1.0', '--json');
+  ok('lint 椭圆轴比合声明 PASS',
+    lintRow(r, 'ellipse')?.verdict === 'PASS', r.out);
+  r = runFrame(artPng, '--ellipse', '0.39,0.30,0.61,0.60:1.0', '--json');
+  ok('lint 圆被拉成椭圆 FAIL',
+    r.code === 1 && lintRow(r, 'ellipse')?.verdict === 'FAIL', r.out);
+  // 悬浮/落地/地平线
+  r = runFrame(artPng, '--contact', '0.40,0.30,0.60,0.60:0.80', '--json');
+  ok('lint 悬浮间隙 FAIL',
+    r.code === 1 && lintRow(r, 'contact-gap')?.verdict === 'FAIL', r.out);
+  r = runFrame(artPng, '--contact', '0.40,0.30,0.60,0.80:0.80',
+    '--horizon', '0.70', '--json');
+  ok('lint 落地+地平线一致 PASS',
+    r.code === 0 && lintRow(r, 'contact-gap')?.verdict === 'PASS', r.out);
+  r = runFrame(artPng, '--contact', '0.40,0.20,0.60,0.50:0.50',
+    '--horizon', '0.70', '--json');
+  ok('lint 支撑面在地平线之上 FAIL',
+    r.code === 1 && lintRow(r, 'horizon')?.verdict === 'FAIL', r.out);
+  // 接触影代理: 浅色地面, 有影 PASS / 无影 FAIL
+  const groundScene = shadow => (x, y) => {
+    if (y > W * 0.80) {
+      const inShadow = shadow && x > W * 0.38 && x < W * 0.62 && y < W * 0.86;
+      return inShadow ? [70, 65, 60] : [185, 175, 155];
+    }
+    return articulated(x, y);
+  };
+  const shadowPng = write('lint-shadow.png', png(W, W, groundScene(true)));
+  const noShadowPng = write('lint-noshadow.png', png(W, W, groundScene(false)));
+  r = runFrame(shadowPng, '--contact', '0.40,0.30,0.60,0.80:0.80:shadow', '--json');
+  ok('lint 接触影在场 PASS',
+    lintRow(r, 'contact-shadow')?.verdict === 'PASS', r.out);
+  r = runFrame(noShadowPng, '--contact', '0.40,0.30,0.60,0.80:0.80:shadow', '--json');
+  ok('lint 接触影缺失 FAIL',
+    r.code === 1 && lintRow(r, 'contact-shadow')?.verdict === 'FAIL', r.out);
+  // 文字溢框: 黑 pill + 白字条, 框外同行白条 -> FAIL; 全在框内 PASS
+  const textScene = overflow => (x, y) => {
+    const pill = x > 30 && x < 300 && y > 30 && y < 90;
+    const glyph = y > 48 && y < 72 &&
+      ((x > 55 && x < 95) || (x > 120 && x < 160) || (x > 185 && x < 225));
+    const outGlyph = overflow && y > 48 && y < 72 && x > 315 && x < 375;
+    if (glyph || outGlyph) return [245, 245, 245];
+    return pill ? [8, 8, 10] : sceneBg(x, y);
+  };
+  const textOkPng = write('lint-text-ok.png', png(W, W, textScene(false)));
+  const textBadPng = write('lint-text-overflow.png', png(W, W, textScene(true)));
+  r = runFrame(textOkPng, '--text-box', '0.055,0.055,0.59,0.18', '--json');
+  ok('lint 文字在框内 PASS',
+    r.code === 0 && lintRow(r, 'text-overflow')?.verdict === 'PASS', r.out);
+  r = runFrame(textBadPng, '--text-box', '0.055,0.055,0.59,0.18', '--json');
+  ok('lint 文字溢框 FAIL',
+    r.code === 1 && lintRow(r, 'text-overflow')?.verdict === 'FAIL', r.out);
+  // 光照四维审计 (2026-12-21 render-quality §5): 夜景中间调饥饿/亮景洗白/地面反光代理
+  const nightStarved = write('light-night-starved.png', png(W, W, (x, y) =>
+    (x % 97 < 3 && y % 89 < 3) ? [255, 40, 180] : [8, 10, 26]));
+  r = runFrame(nightStarved, '--scene', 'night', '--json');
+  ok('lighting 夜景中间调饥饿 FAIL',
+    r.code === 1 && lintRow(r, 'lighting-midtone')?.verdict === 'FAIL', r.out);
+  const nightOk = write('light-night-ok.png', png(W, W, (x, y) =>
+    [40 + (x % 60), 55 + (y % 50), 95 + ((x + y) % 40)]));
+  r = runFrame(nightOk, '--scene', 'night', '--json');
+  ok('lighting 夜景中间调成立不误杀',
+    lintRow(r, 'lighting-midtone')?.verdict === 'PASS', r.out);
+  const brightWashed = write('light-bright-washed.png', png(W, W, () => [238, 232, 224]));
+  r = runFrame(brightWashed, '--scene', 'bright', '--json');
+  ok('lighting 亮景洗白 WARN',
+    lintRow(r, 'lighting-washed')?.verdict === 'WARN', r.out);
+  const groundFlat = write('light-ground-flat.png', png(W, W, (x, y) =>
+    y > W * 0.6 ? [90, 92, 96] : sceneBg(x, y)));
+  r = runFrame(groundFlat, '--ground-roi', '0.1,0.65,0.9,0.95',
+    '--expect-reflection', '--json');
+  ok('lighting 声明反光但地面无读数 WARN',
+    lintRow(r, 'ground-reflection')?.verdict === 'WARN', r.out);
+  const groundStreak = write('light-ground-streak.png', png(W, W, (x, y) =>
+    y > W * 0.6 ? (x % 40 < 8 ? [255, 40, 160] : [30, 40, 90]) : sceneBg(x, y)));
+  r = runFrame(groundStreak, '--ground-roi', '0.1,0.65,0.9,0.95',
+    '--expect-reflection', '--json');
+  ok('lighting 地面彩色反光条 PASS',
+    lintRow(r, 'ground-reflection')?.verdict === 'PASS', r.out);
+  ok('lighting 未声明 scene 不出光照判定',
+    !runFrame(nightStarved, '--json').json?.[0]?.lint
+      ?.some(row => row.name.startsWith('lighting-')));
+  ok('lighting 坏 scene exit2',
+    runFrame(nightOk, '--scene', 'dusk').code === 2);
+  // 用法错误
+  ok('lint subject 缺颜色 exit2',
+    runFrame(artPng, '--subject', '0.2,0.2,0.8,0.8').code === 2);
+  ok('lint 坏 ellipse exit2',
+    runFrame(artPng, '--ellipse', '0.2,0.2,0.8,0.8').code === 2);
+  ok('lint 未知 flag exit2', runFrame(artPng, '--bogus').code === 2);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

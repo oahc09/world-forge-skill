@@ -9,6 +9,8 @@
  *       [--declare <file>] [--stats <file>] [--density <metrics.json>]
  *       [--lint <file>[,<file>...]] [--shot <shot.png> [--night]]
  *       [--entry <index.html>] [--bypass <shot.png>] [--manual <review.json>]
+ *       [--fidelity <declare.json>] [--material <declare.json>]
+ *       [--calibration <scores.json>]
  *       [--subject x0,y0,x1,y1] [--subject-waive <reason>]
  *       [--jobs n] [--cache|--no-cache]
  *       [--skip L2,L3 --skip-reason <text>] [--dry-run] [--out <dir>] [--json]
@@ -18,7 +20,24 @@
  *   node tools/verify.mjs separation <shot.png> [--subject x0,y0,x1,y1]
  *       [--declare <file>] [--waive <reason>] [--json]
  *   node tools/verify.mjs binding <entry.html> <shot.png> [--query q] [--json]
+ *   node tools/verify.mjs ledger <ledger.json> [--json]
+ *   node tools/verify.mjs budget <budget.json> [--json]
+ *   node tools/verify.mjs assembly <declare.json> [entry.html] [--json]
  *   node tools/verify.mjs self-test [--json]
+ * 保真/材质/校准三声明门进 L1 聚合 (2026-12-21 根因: 三门
+ * 不在单一入口, 跑不跑靠执行者记得): 输入来源 = 显式
+ * --fidelity/--material/--calibration 文件 > --declare JSON
+ * 对应段 (fidelity/items、material/pieces、calibration);
+ * 给了 --declare 或 standard/full 却无输入记 UNVERIFIED/
+ * PARTIAL 不假 PASS, smoke 无 declare 记 SKIPPED 不降级。
+ * 组装率/检索入账同批: declare assembly{adaptersUsed,
+ * handwritten}+specsRead[] 与 --entry 实际 import 机械对账
+ * (声明用了却没 import = FAIL; assetRoute=hybrid 零组装
+ * = FAIL; specsRead 指向不存在文件 = FAIL), 组装率只报告
+ * 不设阈值 (无标定靶, 先入账后定标)。
+ * ledger/budget: 入选双齐门与 D 列等预算账机械校验
+ * (spec/validation-protocol.md §14; 旧口径 B 级转述/题材重构/
+ * Lite 单帧效果结论/随手 bare 净增益均作废, 本门按新口径判).
  *
  * 层级: L0 静态 / L1 机械门 / L2 复跑对照 / L3 独立评审 / L4 终判报告.
  * 报告 schema v1: items[] 每项 status PASS/FAIL/WARN/BLOCKED/
@@ -160,6 +179,10 @@ export function parseDeclare(text, isJson) {
     // 归一化紧贴主体, 或 subject:{box:[...]}; subjectWaive 豁免理由.
     d.subjectBox = j.subjectBox ?? j.subject?.box ?? j.subjectBbox ?? null;
     d.subjectWaive = j.subjectWaive ?? j.subject?.waive ?? null;
+    // 组装率/检索账 (2026-12-21): assembly{adaptersUsed[],
+    // handwritten[]} + specsRead[] 实际读入 spec 清单
+    d.assembly = j.assembly ?? null;
+    d.specsRead = j.specsRead ?? null;
     Object.assign(d.targets, j.targets || {});
     for (const k of ['meanLstar', 'neutral', 'hiSat', 'flat', 'darkBand', 'midBand'])
       if (j[k] !== undefined) d.targets[k] = j[k];
@@ -207,6 +230,17 @@ export function parseDeclare(text, isJson) {
       d.subjectBox = 'invalid-format';
     const swv = text.match(/subjectWaive\s*[:：=]\s*([^\n]+)/i);
     d.subjectWaive = swv ? swv[1].trim() : null;
+    // declare.md 组装/检索账行: adaptersUsed: a, b / handwritten: c
+    // / specsRead: spec/x.md, spec/y.md (逗号或顿号分隔)
+    const listLine = name => {
+      const m = text.match(new RegExp(name + '\\s*[:：=]\\s*([^\\n]+)', 'i'));
+      return m ? m[1].split(/[,、]/).map(s => s.trim().replace(/`/g, ''))
+        .filter(Boolean) : null;
+    };
+    const au = listLine('adaptersUsed'), hw = listLine('handwritten');
+    d.assembly = (au || hw)
+      ? { adaptersUsed: au ?? [], handwritten: hw ?? null } : null;
+    d.specsRead = listLine('specsRead');
     const t = d.targets;
     t.meanLstar = band(/meanLstar\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
     t.neutral = band(/中性\s*([\d.]+)\s*[–—-]\s*([\d.]+)/);
@@ -273,6 +307,12 @@ export function parseDeclare(text, isJson) {
     d.missing.push('subjectBox-invalid([x0,y0,x1,y1] 归一化 0-1 且 x1>x0,y1>y0)');
   else if (!d.subjectBox && !d.subjectWaive)
     d.warnings.push('subjectBox 主体框未声明 (separation 分离门记 UNVERIFIED/PARTIAL, 不假 PASS)');
+  // 组装/检索账缺失只 WARN (历史 declare 不追溯 FAIL; L1
+  // assembly-ledger 项记 UNVERIFIED/PARTIAL 进分母)
+  if (!d.assembly)
+    d.warnings.push('assembly 组装账未声明 (adaptersUsed/handwritten; 组装率未入账, 资产库用了几件不可知)');
+  if (!Array.isArray(d.specsRead) || !d.specsRead.length)
+    d.warnings.push('specsRead 检索账未声明 (实际读入 spec 清单; 漏读与缺陷无法对照)');
   d.ok = d.missing.length === 0;
   return d;
 }
@@ -430,6 +470,122 @@ function mergeMeasuredEdge(declared, measuredEdge) {
   return { metrics: m, note };
 }
 
+/* ---------- 组装率/检索入账: 声明 × 实际 import 对账 ---------- */
+// 病灶 (2026-12-21 根因): 145 个 adapter 最近完整实渲使用率
+// 0/145, declare assetRoute 与实际 import 无人对账; 72 份
+// spec 实际读了哪几份无账, 漏读与缺陷分不开。本核只做机械
+// 对账: 声明 adaptersUsed 必须能在 entry 文本 import 里指认
+// (basename 或全串), assetRoute=hybrid 零组装 FAIL,
+// specsRead 必须指向包内真实文件。组装率 =
+// adaptersUsed/(adaptersUsed+handwritten) 只报告不判阈值
+// (无标定靶, 先入账积累分布再定标, 不编造及格线)。
+export function extractImports(text) {
+  const specs = new Set();
+  const re = /(?:import\s+(?:[^'"]*?\s+from\s+)?|import\s*\(\s*|src\s*=\s*)['"]([^'"]+)['"]/g;
+  let m;
+  while ((m = re.exec(String(text || '')))) specs.add(m[1]);
+  // importmap 值也是实际组装路径
+  const re2 = /['"]([^'"]*adapters\/[^'"]+\.(?:js|mjs))['"]/g;
+  while ((m = re2.exec(String(text || '')))) specs.add(m[1]);
+  return [...specs];
+}
+const adapterBase = s => String(s).split('/').pop()
+  .replace(/\.(js|mjs)$/, '');
+export function checkAssembly(input = {}, entryText = null,
+    specExists = null) {
+  const fails = [], warns = [], partials = [], notes = [];
+  const asm = input.assembly ?? null;
+  const used = Array.isArray(asm?.adaptersUsed) ? asm.adaptersUsed : null;
+  const handwritten = Array.isArray(asm?.handwritten)
+    ? asm.handwritten : null;
+  if (!asm) {
+    partials.push('assembly 未声明: 组装率未入账 (adaptersUsed/handwritten), 结论封顶 PARTIAL');
+  } else if (!used) {
+    fails.push('assembly.adaptersUsed 非数组: 组装账形态无效');
+  } else {
+    if (input.assetRoute === 'hybrid' && !used.length)
+      fails.push('assetRoute=hybrid 但 adaptersUsed 为空: 声明混合资产路线却零组装 (资产库使用率 0 不许冒充 hybrid)');
+    if (input.assetRoute === 'procedural' && used.length)
+      warns.push(`assetRoute=procedural 但 adaptersUsed ${used.length} 件: 路线声明与组装账不一致, 改声明或改账`);
+    if (!handwritten)
+      partials.push('assembly.handwritten 未声明: 组装率分母不全 (手写系统清单), 结论封顶 PARTIAL');
+  }
+  let importedAdapters = [];
+  if (entryText === null || entryText === undefined) {
+    partials.push('无 --entry: adaptersUsed 与实际 import 未对账, 结论封顶 PARTIAL');
+  } else {
+    importedAdapters = extractImports(entryText)
+      .filter(s => s.includes('adapters/'));
+    const importedBases = new Set(importedAdapters.map(adapterBase));
+    if (used) {
+      for (const u of used) {
+        if (!importedBases.has(adapterBase(u))
+            && !String(entryText).includes(String(u)))
+          fails.push(`adaptersUsed 声明 ${u} 但 entry import 无此件: 声明组装未兑现 (声明查声明的洞在此堵)`);
+      }
+      const declaredBases = new Set(used.map(adapterBase));
+      const undeclared = importedAdapters
+        .filter(s => !declaredBases.has(adapterBase(s)));
+      if (undeclared.length)
+        warns.push(`entry 实际 import adapter 未入账: ${undeclared.join(', ')} (组装账不全)`);
+    }
+  }
+  const specsRead = input.specsRead ?? null;
+  if (!Array.isArray(specsRead) || !specsRead.length) {
+    partials.push('specsRead 未声明: 实际读入 spec 清单未入账 (检索精度无数据), 结论封顶 PARTIAL');
+  } else {
+    if (new Set(specsRead).size !== specsRead.length)
+      warns.push('specsRead 有重复条目: 检索账去重后再报');
+    if (specExists) {
+      for (const p of specsRead)
+        if (!specExists(p))
+          fails.push(`specsRead 指向不存在文件 ${p}: 检索账造假或路径错 (读没读先能指认)`);
+    }
+    notes.push(`specsRead ${specsRead.length} 份`);
+  }
+  const assemblyRate = used && handwritten
+    && (used.length + handwritten.length) > 0
+    ? +(used.length / (used.length + handwritten.length)).toFixed(3)
+    : null;
+  if (assemblyRate !== null)
+    notes.push(`组装率 ${used.length}/${used.length + handwritten.length}=${assemblyRate} (只报告不判阈值)`);
+  const verdict = fails.length ? 'FAIL' : partials.length ? 'PARTIAL'
+    : warns.length ? 'WARN' : 'PASS';
+  return { verdict, ok: verdict !== 'FAIL', assemblyRate,
+    adaptersUsed: used, handwritten, importedAdapters,
+    specsRead, fails, warns, partials, notes };
+}
+// 包内路径存在性 (specsRead 对账): 只许包内相对路径
+function packageFileExists(p) {
+  if (typeof p !== 'string' || p.includes('..')) return false;
+  const abs = resolve(ROOT, p);
+  return abs.startsWith(resolve(ROOT)) && existsSync(abs);
+}
+
+/* ---------- 三声明门聚合: 子进程跑既有门, 不重写判定 ---------- */
+function runGateJson(toolFile, obj) {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-gate-'));
+  try {
+    const p = join(dir, 'input.json');
+    writeFileSync(p, JSON.stringify(obj ?? {}));
+    const r = runNode([join(TOOLS, toolFile), p, '--json'], 60000);
+    let parsed = null;
+    try { parsed = JSON.parse(r.out); } catch { /* exit 兜底 */ }
+    const verdict = parsed?.verdict
+      || (r.code === 0 ? 'WARN' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+    const bad = parsed
+      ? [...(parsed.fails || []), ...(parsed.partials || [])]
+      : [];
+    return { verdict, code: r.code, ms: r.ms, result: parsed,
+      tail: parsed
+        ? `${verdict}${bad.length ? ': ' + bad.slice(0, 4).join('; ') : ''}`
+          + `${parsed.warns?.length ? '; WARN ' + parsed.warns.slice(0, 2).join('; ') : ''}`
+        : tail(r.out) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const gateVerdictStatus = v => v === 'PASS' ? 'PASS' : v === 'WARN' ? 'WARN'
+  : v === 'FAIL' ? 'FAIL' : v === 'BLOCKED' ? 'BLOCKED' : 'UNVERIFIED';
+
 /* ---------- 人工项声明校验: 判断人工, 完整性机械 ---------- */
 // 亲眼看图/灰模剪影/构图/主体可读不能机械化; --manual review.json
 // 只机械校验声明完整性: reviewer、frames (路径存在或 sha256)、
@@ -460,6 +616,245 @@ export function validateManual(j) {
     else missing.push(`checks.${k}(pass|fail)`);
   }
   return { ok: missing.length === 0 && failed.length === 0, missing, failed };
+}
+
+/* ---------- 入选双齐门 + D 列等预算账 (validation §14) ---------- */
+// 纯核: 输入为台账/预算账 JSON 对象, 输出 verdict+errors+warnings.
+// 本门只查字段/枚举/窗口/等额等机械事实, 不查 prompt 是否真的
+// 逐字、演示是否真的最终效果——那靠入账时的人工核实与证据链接,
+// 机械门保证的是「没核实/没声明的进不了分母」.
+export const DEMO_KINDS = ['video', 'screenshot', 'playable', 'renders'];
+export const DATE_SOURCES = ['original-post', 'repo-commit',
+  'author-page', 'publisher-page'];
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const nonEmpty = v => typeof v === 'string' && v.trim().length > 0;
+function parseDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  return Number.isNaN(d.getTime())
+    || d.toISOString().slice(0, 10) !== s ? null : s;
+}
+
+// 入选清单校验: prompt 逐字 + 最终效果演示双齐、日期逐个核实且
+// 落冻结窗口、自包含 (外部输入须声明降级)、画面/世界域、
+// 完整流程实渲档 (effect 结论只认 full, Lite 单帧作废).
+export function validateCaseLedger(j) {
+  const errors = [], warnings = [];
+  if (!isObj(j)) return { ok: false, verdict: 'FAIL',
+    errors: ['ledger-object'], warnings, selected: 0, rejected: 0 };
+  const plan = isObj(j.plan) ? j.plan : {};
+  if (!Number.isInteger(plan.targetN) || plan.targetN < 1)
+    errors.push('plan.targetN(>=1 整数)');
+  const win = isObj(plan.window) ? plan.window : {};
+  const from = parseDate(win.from), to = parseDate(win.to);
+  if (!from || !to || from > to)
+    errors.push('plan.window{from,to}(YYYY-MM-DD 且 from<=to, 开跑前冻结)');
+  const claim = plan.claim ?? 'effect';
+  if (!['effect', 'process-only'].includes(claim))
+    errors.push('plan.claim(effect|process-only)');
+  if (!['full', 'lite-software-single-frame'].includes(plan.renderTier))
+    errors.push('plan.renderTier(full|lite-software-single-frame)');
+  else if (claim === 'effect' && plan.renderTier !== 'full')
+    errors.push('render-tier-not-full: Lite/软件单帧不得作效果结论 (§14.1)');
+  else if (plan.renderTier !== 'full')
+    warnings.push('lite-tier-process-only: 只证流程完整性, 结论 PARTIAL');
+  const cases = Array.isArray(j.cases) ? j.cases : null;
+  if (!cases || !cases.length) errors.push('cases>=1');
+  const seen = new Set();
+  let selected = 0, rejected = 0;
+  for (const c of cases ?? []) {
+    const id = nonEmpty(c?.id) ? c.id : '(no-id)';
+    if (!nonEmpty(c?.id)) { errors.push('case.id'); continue; }
+    if (seen.has(c.id)) errors.push(`${id}: duplicate-id (同作品只计一题)`);
+    seen.add(c.id);
+    if (c.status === 'rejected') {
+      rejected++;
+      if (!nonEmpty(c.rejectReason))
+        errors.push(`${id}: rejectReason (淘汰也记分母, 理由必填)`);
+      continue;
+    }
+    if (c.status !== 'selected') {
+      errors.push(`${id}: status(selected|rejected)`); continue;
+    }
+    selected++;
+    for (const f of ['title', 'author', 'sourceUrl', 'attributionEvidence'])
+      if (!nonEmpty(c[f])) errors.push(`${id}: ${f}`);
+    // prompt 双齐之一: 逐字标记, 重构/转述/英译一律不入选
+    if (c.promptKind !== 'verbatim')
+      errors.push(`${id}: promptKind=${c.promptKind ?? '(缺)'} 非 verbatim`
+        + ' (重构/转述/翻译作废, §14.1)');
+    if (!nonEmpty(c.promptEvidence))
+      errors.push(`${id}: promptEvidence (逐字证据出处)`);
+    const hasText = nonEmpty(c.promptText);
+    const hasRef = nonEmpty(c.promptRef)
+      && typeof c.promptSha256 === 'string'
+      && /^[0-9a-f]{64}$/i.test(c.promptSha256);
+    if (!hasText && !hasRef)
+      errors.push(`${id}: promptText 或 promptRef+promptSha256(64hex)`);
+    // 演示双齐之二: 最终效果演示类型+引用
+    if (!DEMO_KINDS.includes(c.demoKind))
+      errors.push(`${id}: demoKind(${DEMO_KINDS.join('|')})`);
+    if (!nonEmpty(c.demoRef)) errors.push(`${id}: demoRef (演示证据引用)`);
+    // 日期核实: 逐个核实 + 来源非索引 + 落冻结窗口
+    const pub = parseDate(c.publishedDate);
+    if (!pub) errors.push(`${id}: publishedDate(YYYY-MM-DD 真日期)`);
+    else if (from && to && (pub < from || pub > to))
+      errors.push(`${id}: publishedDate ${pub} 在冻结窗口外`
+        + ` [${from},${to}] (窗口外不得冒充, 扩窗须重新冻结)`);
+    if (c.dateVerified !== true)
+      errors.push(`${id}: dateVerified!=true (日期须逐个核实)`);
+    if (!DATE_SOURCES.includes(c.dateSource))
+      errors.push(`${id}: dateSource(${DATE_SOURCES.join('|')};`
+        + ' 索引日期不算核实)');
+    if (c.domain !== 'visual-world')
+      errors.push(`${id}: domain=visual-world (画面/世界类适用域)`);
+    const ext = Array.isArray(c.externalInputs) ? c.externalInputs : null;
+    if (ext === null) errors.push(`${id}: externalInputs[] (无则空数组)`);
+    else if (ext.length && !nonEmpty(c.degradationDeclared))
+      errors.push(`${id}: 外部输入 ${ext.join(',')} 未声明降级`
+        + ' (bare/skill 须同输入复现)');
+    else if (ext.length)
+      warnings.push(`${id}: 外部输入降级已声明: ${c.degradationDeclared}`);
+    if (c.runTier !== undefined && c.runTier !== plan.renderTier)
+      errors.push(`${id}: runTier=${c.runTier} 与 plan.renderTier`
+        + `=${plan.renderTier} 不一致 (档位混比作废)`);
+    if (c.caveats !== undefined && !Array.isArray(c.caveats))
+      errors.push(`${id}: caveats[]`);
+    for (const cv of Array.isArray(c.caveats) ? c.caveats : [])
+      warnings.push(`${id}: caveat: ${cv}`);
+  }
+  let verdict = errors.length ? 'FAIL' : 'PASS';
+  if (verdict === 'PASS' && selected < plan.targetN) {
+    verdict = 'PARTIAL';
+    warnings.push(`入选 ${selected} < targetN ${plan.targetN}:`
+      + ' 缺口如实报, 不降入选条件凑数');
+  }
+  if (verdict === 'PASS' && plan.renderTier !== 'full')
+    verdict = 'PARTIAL';
+  return { ok: verdict === 'PASS', verdict, errors, warnings,
+    selected, rejected, targetN: plan.targetN ?? null,
+    claim, renderTier: plan.renderTier ?? null };
+}
+
+// D 列等预算账校验: skill 臂与等预算 bare 臂 (D) 上限四字段
+// (轮次/候选/时间/token) 逐项等额, 实耗不超上限, D 未用满
+// 轮次须声明停止理由 (防投入不对称复发). 带 scores 时算胜率
+// 单列与净增益判读 (Δnet=skill−D; Δgross=skill−随手 bare
+// 只报不判). 本核判读只覆盖预算+分数两项, 入选门与 full 档
+// 另由 validateCaseLedger 判, 全判据见 §14.3.
+export const BUDGET_FIELDS = ['rounds', 'candidates', 'timeMin', 'tokens'];
+export function validateBudgetLedger(j) {
+  const errors = [], warnings = [];
+  if (!isObj(j)) return { ok: false, verdict: 'FAIL',
+    errors: ['budget-object'], warnings };
+  const caps = isObj(j.plan?.caps) ? j.plan.caps : {};
+  for (const f of BUDGET_FIELDS) {
+    const v = caps[f];
+    if (!Number.isFinite(v) || v <= 0)
+      errors.push(`plan.caps.${f}(>0 数值, 两臂共享上限)`);
+    else if ((f === 'rounds' || f === 'candidates')
+        && !Number.isInteger(v))
+      errors.push(`plan.caps.${f}(整数)`);
+  }
+  const cases = Array.isArray(j.cases) ? j.cases : null;
+  if (!cases || !cases.length) errors.push('cases>=1');
+  const seen = new Set();
+  for (const c of cases ?? []) {
+    const id = nonEmpty(c?.id) ? c.id : '(no-id)';
+    if (!nonEmpty(c?.id)) { errors.push('case.id'); continue; }
+    if (seen.has(c.id)) errors.push(`${id}: duplicate-id`);
+    seen.add(c.id);
+    const arms = isObj(c.arms) ? c.arms : {};
+    for (const arm of ['skill', 'bareEqual']) {
+      const a = arms[arm];
+      if (!isObj(a)) { errors.push(`${id}: arms.${arm} 缺失`); continue; }
+      if (a.caps !== undefined)
+        for (const f of BUDGET_FIELDS)
+          if (a.caps?.[f] !== caps[f])
+            errors.push(`${id}: arms.${arm}.caps.${f}=${a.caps?.[f]}`
+              + ` 与共享上限 ${caps[f]} 不等额 (等预算判据)`);
+      const spent = isObj(a.spent) ? a.spent : {};
+      for (const f of BUDGET_FIELDS) {
+        const v = spent[f];
+        if (!Number.isFinite(v) || v < 0)
+          errors.push(`${id}: arms.${arm}.spent.${f}(>=0 数值, 实耗必填)`);
+        else if (Number.isFinite(caps[f]) && v > caps[f])
+          errors.push(`${id}: arms.${arm}.spent.${f}=${v}`
+            + ` 超上限 ${caps[f]}`);
+        else if ((f === 'rounds' || f === 'candidates')
+            && !Number.isInteger(v))
+          errors.push(`${id}: arms.${arm}.spent.${f}(整数)`);
+      }
+      if (arm === 'bareEqual'
+          && Number.isFinite(spent.rounds)
+          && Number.isFinite(caps.rounds)
+          && spent.rounds < caps.rounds
+          && !nonEmpty(a.stopReason))
+        errors.push(`${id}: D 列未用满轮次 (${spent.rounds}/${caps.rounds})`
+          + ' 且无 stopReason (收敛/预算耗尽须声明, 否则投入不对称不可判)');
+    }
+    const s = arms.skill?.spent, d = arms.bareEqual?.spent;
+    if (isObj(s) && isObj(d))
+      for (const f of ['tokens', 'timeMin'])
+        if (Number.isFinite(s[f]) && Number.isFinite(d[f])
+            && s[f] > 0 && d[f] < 0.5 * s[f])
+          warnings.push(`${id}: D 列实耗 ${f}=${d[f]} 不足 skill 臂`
+            + ` ${s[f]} 的一半, 判读须带 stopReason 声明`);
+  }
+  // 分数: 胜率单列 + 净增益判读 (可选段, 给了就全分母)
+  let scoring = null;
+  if (j.scores !== undefined) {
+    const scores = Array.isArray(j.scores) ? j.scores : [];
+    const byId = new Map(scores.map(x => [x?.id, x]));
+    for (const id of seen)
+      if (!byId.has(id))
+        errors.push(`scores 缺 ${id} (分母全记录, 不挑题)`);
+    const tally = key => {
+      let win = 0, draw = 0, loss = 0, sum = 0, n = 0;
+      const disasters = [];
+      for (const x of scores) {
+        if (!Number.isFinite(x?.skill) || !Number.isFinite(x?.[key]))
+          continue;
+        const d = x.skill - x[key];
+        sum += d; n++;
+        if (d > 0) win++; else if (d < 0) loss++; else draw++;
+        if (key === 'bareEqual' && d <= -0.5) disasters.push(x.id);
+      }
+      return n ? { win, draw, loss, n, winRate: win / n,
+        meanDelta: sum / n, disasters } : null;
+    };
+    for (const x of scores)
+      if (!Number.isFinite(x?.skill) || !Number.isFinite(x?.bareEqual))
+        errors.push(`scores.${x?.id}: skill/bareEqual 分数必填`);
+    const vsEqual = tally('bareEqual');
+    const vsCasual = tally('bareCasual');
+    const reasons = [];
+    if (vsEqual) {
+      if (!(vsEqual.meanDelta > 0))
+        reasons.push(`Δnet=${vsEqual.meanDelta.toFixed(3)}<=0`);
+      if (!(vsEqual.win * 2 > vsEqual.n))
+        reasons.push(`D 列胜场 ${vsEqual.win}/${vsEqual.n} 未过半`);
+      if (vsEqual.disasters.length)
+        reasons.push(`灾难退步题: ${vsEqual.disasters.join(',')}`
+          + ' (skill 低于 D >=0.5, 须记录根因另判)');
+    }
+    scoring = {
+      skillVsBareEqual: vsEqual,
+      skillVsBareCasual: vsCasual,
+      netGain: vsEqual && !reasons.length
+        ? 'supported-by-budget-and-scores' : 'not-supported',
+      netGainReasons: reasons,
+      note: 'Δgross (vs 随手 bare) 只报不判; 净增益全判据'
+        + ' 另含入选双齐门 PASS + full 实渲档 (§14.3)',
+    };
+    if (vsCasual && vsEqual
+        && vsCasual.meanDelta > 0 && vsEqual.meanDelta <= 0)
+      warnings.push('Δgross>0 而 Δnet<=0: 提升来自投入不对称,'
+        + ' 技能净增益未证实');
+  }
+  const verdict = errors.length ? 'FAIL' : 'PASS';
+  return { ok: verdict === 'PASS', verdict, errors, warnings,
+    cases: seen.size, caps, scoring };
 }
 
 /* ---------- 负对照合成样本 (门失效先报门坏) ---------- */
@@ -633,6 +1028,132 @@ function negativeControls() {
     add('separation-declared-good-pass',
       sepGood.verdict === 'PASS' && sepGood.code === 0, JSON.stringify(sepGood),
       '好样本 PASS 不误杀 (门有效)');
+    // 入选双齐门负对照: 重构 prompt / 日期未核实出窗 / Lite 效果
+    // 结论必被抓; 双齐好样本必 PASS 不误杀 (validation §14).
+    const ledgerBase = {
+      plan: { targetN: 1, window: { from: '2026-12-11', to: '2026-12-14' },
+        renderTier: 'full', claim: 'effect' },
+      cases: [{ id: 'c1', title: 't', author: 'a',
+        sourceUrl: 'https://example.invalid/p',
+        attributionEvidence: 'author original post',
+        promptKind: 'verbatim', promptText: 'make a scene',
+        promptEvidence: 'original post full prompt',
+        demoKind: 'video', demoRef: 'https://example.invalid/v',
+        publishedDate: '2026-12-12', dateVerified: true,
+        dateSource: 'original-post', domain: 'visual-world',
+        externalInputs: [], status: 'selected' }] };
+    add('ledger-dual-complete-good-pass',
+      validateCaseLedger(ledgerBase).verdict === 'PASS',
+      JSON.stringify(validateCaseLedger(ledgerBase).errors),
+      '双齐好样本 PASS 不误杀 (门有效)');
+    const recon = structuredClone(ledgerBase);
+    recon.cases[0].promptKind = 'reconstructed';
+    add('ledger-reconstructed-prompt-rejected',
+      validateCaseLedger(recon).verdict === 'FAIL'
+        && validateCaseLedger(recon).errors
+          .some(e => e.includes('非 verbatim')),
+      JSON.stringify(validateCaseLedger(recon).errors));
+    const badDate = structuredClone(ledgerBase);
+    badDate.cases[0].publishedDate = '2026-12-01';
+    badDate.cases[0].dateVerified = false;
+    badDate.cases[0].dateSource = 'index';
+    add('ledger-unverified-out-of-window-date-rejected',
+      validateCaseLedger(badDate).errors.length >= 3,
+      JSON.stringify(validateCaseLedger(badDate).errors));
+    const lite = structuredClone(ledgerBase);
+    lite.plan.renderTier = 'lite-software-single-frame';
+    add('ledger-lite-effect-claim-rejected',
+      validateCaseLedger(lite).verdict === 'FAIL',
+      JSON.stringify(validateCaseLedger(lite).errors));
+    // 等预算账负对照: 上限不等额 / D 未用满无停止理由必被抓.
+    const budgetBase = {
+      plan: { caps: { rounds: 4, candidates: 3, timeMin: 60,
+        tokens: 200000 } },
+      cases: [{ id: 'c1', arms: {
+        skill: { spent: { rounds: 4, candidates: 3, timeMin: 55,
+          tokens: 180000 } },
+        bareEqual: { spent: { rounds: 4, candidates: 3, timeMin: 58,
+          tokens: 190000 } } } }],
+      scores: [{ id: 'c1', skill: 3.5, bareEqual: 3.0, bareCasual: 2.0 }] };
+    add('budget-equal-good-pass',
+      validateBudgetLedger(budgetBase).verdict === 'PASS'
+        && validateBudgetLedger(budgetBase).scoring
+          .skillVsBareEqual.winRate === 1,
+      JSON.stringify(validateBudgetLedger(budgetBase).errors),
+      '等额好样本 PASS 不误杀 (门有效)');
+    const unequal = structuredClone(budgetBase);
+    unequal.cases[0].arms.bareEqual.caps =
+      { rounds: 1, candidates: 1, timeMin: 10, tokens: 20000 };
+    add('budget-unequal-caps-rejected',
+      validateBudgetLedger(unequal).verdict === 'FAIL'
+        && validateBudgetLedger(unequal).errors
+          .some(e => e.includes('不等额')),
+      JSON.stringify(validateBudgetLedger(unequal).errors));
+    const idle = structuredClone(budgetBase);
+    idle.cases[0].arms.bareEqual.spent.rounds = 1;
+    add('budget-idle-d-no-stop-reason-rejected',
+      validateBudgetLedger(idle).verdict === 'FAIL',
+      JSON.stringify(validateBudgetLedger(idle).errors));
+    // 三声明门聚合负对照: 空白大面/平涂 hero/自评交付必 FAIL,
+    // 组装声明未兑现/hybrid 零组装/specsRead 造假必 FAIL,
+    // 齐全组装账 PASS 不误杀 (2026-12-21 根因回填)。
+    const fidBad = runGateJson('prompt-fidelity-gate.mjs', {
+      items: [{ id: 'hero', kind: 'identity', label: '主体',
+        status: 'present', evidence: '帧中可见' }],
+      representation: { domain: 'spatial', mode: '3d' },
+      densityBudget: { subjectDensityShare: 0.7,
+        backgroundScatterShare: 0.15, negativeSpaceShare: 0.3 },
+      hud: { mode: 'none' },
+      composition: {
+        subjectOccupancy: { target: [0.35, 0.75], actual: 0.55,
+          evidence: 'bbox 份额' },
+        largePlanes: [{ id: 'canopy-roof', share: 0.25,
+          detail: 'plain' }],
+        backgroundContext: { mode: 'void' } } });
+    add('fidelity-blank-plane-void-bg-fail',
+      fidBad.verdict === 'FAIL' && fidBad.code !== 0,
+      JSON.stringify(fidBad.result?.fails));
+    const matBad = runGateJson('material-floor-gate.mjs', {
+      pieces: [{ id: 'hero', role: 'hero', screenShare: 0.4,
+        source: 'flat' }] });
+    add('material-flat-hero-fail',
+      matBad.verdict === 'FAIL' && matBad.code !== 0,
+      JSON.stringify(matBad.result?.fails));
+    const calBad = runGateJson('score-calibration-gate.mjs', {
+      selfDims: { hook: 4, material: 4 },
+      delivery: { basis: 'self', mean: 4 } });
+    add('calibration-self-delivery-fail',
+      calBad.verdict === 'FAIL' && calBad.code !== 0,
+      JSON.stringify(calBad.result?.fails));
+    const asmFake = checkAssembly({
+      assetRoute: 'hybrid',
+      assembly: { adaptersUsed: ['systems/lighting'],
+        handwritten: ['scene'] },
+      specsRead: ['spec/visual-design.md'] },
+      '<script>import * as THREE from "three";</script>',
+      packageFileExists);
+    add('assembly-declared-not-imported-fail',
+      asmFake.verdict === 'FAIL'
+        && asmFake.fails.some(f => f.includes('未兑现')),
+      JSON.stringify(asmFake.fails));
+    const asmHybrid0 = checkAssembly({
+      assetRoute: 'hybrid',
+      assembly: { adaptersUsed: [], handwritten: ['all'] },
+      specsRead: ['spec/no-such-spec.md'] },
+      '<html>x</html>', packageFileExists);
+    add('assembly-hybrid-zero-and-fake-spec-fail',
+      asmHybrid0.verdict === 'FAIL' && asmHybrid0.fails.length >= 2,
+      JSON.stringify(asmHybrid0.fails));
+    const asmGood = checkAssembly({
+      assetRoute: 'hybrid',
+      assembly: { adaptersUsed: ['systems/lighting'],
+        handwritten: ['scene-glue'] },
+      specsRead: ['spec/visual-design.md', 'spec/routing.md'] },
+      'import { x } from "../adapters/threejs/systems/lighting.js";',
+      packageFileExists);
+    add('assembly-good-pass', asmGood.verdict === 'PASS'
+      && asmGood.assemblyRate === 0.5, JSON.stringify(asmGood),
+      '齐全组装账 PASS 不误杀, 组装率入账 (门有效)');
     add('separation-bad-box-rejected',
       parseSubjectArg('0.9,0.9,0.1,0.1') === null
         && parseSubjectArg('0.3,0.25,0.7,0.75') !== null
@@ -650,7 +1171,8 @@ function negativeControls() {
 /* ---------- 子命令 ---------- */
 const cmd = argv[0];
 if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
-    || cmd === 'density' || cmd === 'separation' || cmd === 'self-test') {
+    || cmd === 'density' || cmd === 'separation' || cmd === 'self-test'
+    || cmd === 'ledger' || cmd === 'budget' || cmd === 'assembly') {
   let result, code = 0;
   if (cmd === 'declare') {
     const p = argv[1];
@@ -750,6 +1272,37 @@ if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     result = binding(resolve(entry), shot ? resolve(shot) : null,
       { query: opt('--query', ''), viewport: opt('--viewport', '960x600') });
     code = result.shotSha256 ? 0 : 1;
+  } else if (cmd === 'ledger' || cmd === 'budget') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) {
+      console.error(`usage: verify.mjs ${cmd} <${cmd}.json>`);
+      process.exit(2);
+    }
+    let j;
+    try { j = JSON.parse(readFileSync(p, 'utf8')); }
+    catch (e) {
+      console.error(`${cmd} JSON 不可解析: ${e.message}`);
+      process.exit(2);
+    }
+    result = cmd === 'ledger'
+      ? validateCaseLedger(j) : validateBudgetLedger(j);
+    result.file = p;
+    code = result.ok ? 0 : 1;
+  } else if (cmd === 'assembly') {
+    const p = argv[1];
+    if (!p || !existsSync(p)) {
+      console.error('usage: verify.mjs assembly <declare.json|declare.md> [entry.html]');
+      process.exit(2);
+    }
+    const d = parseDeclare(readFileSync(p, 'utf8'), p.endsWith('.json'));
+    const entry = argv[2] && !argv[2].startsWith('--') ? argv[2] : null;
+    if (entry && !existsSync(entry)) {
+      console.error(`entry 文件不存在: ${entry}`); process.exit(2);
+    }
+    result = checkAssembly(d,
+      entry ? readFileSync(entry, 'utf8') : null, packageFileExists);
+    result.file = p; result.entry = entry;
+    code = result.verdict === 'FAIL' || result.verdict === 'PARTIAL' ? 1 : 0;
   } else {
     const items = negativeControls();
     result = { items, pass: items.filter(i => i.status === 'PASS').length, total: items.length };
@@ -900,13 +1453,17 @@ if (!skip.has('L1')) {
     }
   }
   const declarePath = opt('--declare');
+  let declareRaw = null;
   if (declarePath) {
     if (!existsSync(declarePath)) {
       push('L1', 'declare', 'BLOCKED', `declare 文件不存在: ${declarePath}`);
     } else {
-      const d = parseDeclare(readFileSync(declarePath, 'utf8'),
-        declarePath.endsWith('.json'));
+      const text = readFileSync(declarePath, 'utf8');
+      const d = parseDeclare(text, declarePath.endsWith('.json'));
       declareParsed = d;
+      if (declarePath.endsWith('.json')) {
+        try { declareRaw = JSON.parse(text); } catch { /* parseDeclare 已 FAIL */ }
+      }
       push('L1', 'declare-parse', d.ok ? (d.warnings.length ? 'WARN' : 'PASS') : 'FAIL',
         `hero=${d.heroColor || d.noHero} budget=${d.budgetTier || d.budgetTris} ` +
         `targets=${Object.keys(d.targets).join(',')} missing=${d.missing.join(',') || '无'} ` +
@@ -1072,6 +1629,68 @@ if (!skip.has('L1')) {
       push('L1', 'bypass-diff', df.code === 0 ? 'PASS' : 'FAIL',
         tail(df.out), { ms: df.ms });
     }
+  }
+  // 保真/材质/校准三声明门进 L1 聚合 (2026-12-21: 三门此前
+  // 不在单一入口, 跑不跑靠记得)。来源: 显式文件 > declare
+  // JSON 对应段; 无输入时给了 --declare 或 standard/full 记
+  // UNVERIFIED/PARTIAL 进分母, smoke 无 declare 记 SKIPPED。
+  const declGates = [
+    ['fidelity-gate', 'prompt-fidelity-gate.mjs', '--fidelity',
+      r => r?.fidelity ?? (r?.items ? r : null),
+      '保真清单/composition 三声明 (declare fidelity 段或 --fidelity)'],
+    ['material-floor-gate', 'material-floor-gate.mjs', '--material',
+      r => r?.material ?? (r?.pieces ? r : null),
+      '逐件材质标定 (declare material/pieces 段或 --material)'],
+    ['score-calibration-gate', 'score-calibration-gate.mjs',
+      '--calibration', r => r?.calibration ?? null,
+      '报分校准账 (declare calibration 段或 --calibration)'],
+  ];
+  for (const [name, tool, flag, pick, what] of declGates) {
+    const explicit = opt(flag);
+    let input = null, source = null, blocked = null;
+    if (explicit) {
+      if (!existsSync(explicit)) blocked = `${flag} 文件不存在: ${explicit}`;
+      else {
+        try { input = JSON.parse(readFileSync(explicit, 'utf8')); source = flag; }
+        catch { blocked = `${flag} JSON 不可解析: ${explicit}`; }
+      }
+    } else if (declareRaw && pick(declareRaw)) {
+      input = pick(declareRaw); source = 'declare';
+    }
+    if (blocked) push('L1', name, 'BLOCKED', blocked);
+    else if (input) {
+      const g = runGateJson(tool, input);
+      push('L1', name, gateVerdictStatus(g.verdict),
+        `来源=${source} ${g.tail}`
+        + `${g.verdict === 'PARTIAL' ? ' (PARTIAL 不计 PASS)' : ''}`,
+        { ms: g.ms, evidence: explicit ? resolve(explicit)
+          : resolve(declarePath), value: g.result });
+    } else if (declarePath || level !== 'smoke') {
+      push('L1', name, 'UNVERIFIED',
+        `${what}未声明 PARTIAL: 三声明门已进聚合, 无输入不假 PASS`);
+    } else {
+      push('L1', name, 'SKIPPED',
+        'smoke 档无 --declare: 声明门合同外, 不降级; 给 declare 即必跑');
+    }
+  }
+  // 组装率/检索入账: declare assembly+specsRead × --entry import
+  if (declareParsed || entryPath || level !== 'smoke') {
+    const entryText = entryPath && existsSync(entryPath)
+      ? readFileSync(entryPath, 'utf8') : null;
+    const a = checkAssembly(declareParsed ?? {}, entryText,
+      packageFileExists);
+    push('L1', 'assembly-ledger', gateVerdictStatus(a.verdict),
+      `${a.verdict} 组装率=${a.assemblyRate ?? '未入账'} ` +
+      `adaptersUsed=${a.adaptersUsed?.length ?? '未声明'} ` +
+      `import实测=${a.importedAdapters.length} ` +
+      `specsRead=${a.specsRead?.length ?? '未声明'}; ` +
+      [...a.fails, ...a.partials, ...a.warns].slice(0, 4).join('; ')
+      + `${a.verdict === 'PARTIAL' ? ' (PARTIAL 不计 PASS)' : ''}`,
+      { evidence: declarePath ? resolve(declarePath) : undefined,
+        value: a });
+  } else {
+    push('L1', 'assembly-ledger', 'SKIPPED',
+      'smoke 档无 --declare/--entry: 组装账合同外, 不降级');
   }
   // --density 单场景必跑; 与 --shot 并存时 edgeShare 以实测覆盖声明
   if (explicitDensity?.kind === 'single') {

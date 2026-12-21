@@ -339,6 +339,22 @@ FAIL，不计修复轮次。关 4 信息保留关是例外方向：
 - FAIL：只改形体/尺度/机位/姿态/部件布局走向。
   灰模都认不出，上材质只会更糊；负空间 FAIL 禁
   辉光/雾/粒子掩盖粘连。
+- 机械剪影 lint（2026-12-20，72h 缺陷 boss 团块/
+  大陆荷叶）：`tools/frame-gate.mjs --subject
+  x0,y0,x1,y1 --subject-color rrggbb --expect-parts N
+  [--expect-holes N] [--round-ok 理由]`。声明色分割
+  mask 后量连通域/最大连通域占比/负空间孔/凸度
+  （面积/凸包）/边界复杂度/矩椭圆 IoU/镜像 IoU。
+  团块判据：椭圆 IoU≥0.70 且凸度≥0.75、同时规格
+  声明 ≥2 个身份部件应可读 → FAIL（boss 0.81/0.82、
+  大陆 0.73/0.79；分件机器人 0.44/0.57 不误杀，
+  72h 帧实测、阈值在间隙内 tuned）。未声明部件数
+  只 WARN；真圆主体（行星/黑胶/轮）声明 --round-ok
+  理由豁免；声明负空间孔缺失 FAIL；镜像 IoU>0.92
+  WARN 站桩嫌疑；mask 不可信（占框 <0.03/>0.90 或
+  最大连通域 <0.35）WARN UNVERIFIED 不假判。lint
+  测「单一平滑椭圆」，不测可命名——剪影可命名仍
+  亲眼判，lint PASS 不代替看图。
 
 ### 关 2 结构关（内外结构真实存在）
 - 条件：中性光（均匀照明、无戏剧光色）+简单材质
@@ -434,7 +450,7 @@ spec/visual-reverse-engineering.md §6。
 
 | 项 | 机械可查（字段/帧在场性） | 亲眼判（不可机械化） |
 |---|---|---|
-| 轮廓关 | 灰模帧文件存在且非空帧（frame-gate）；记录含 effects 四开关全 false 声明、background/material 声明；form 子命令主体 bbox/占幅对 declare 带 | 剪影可命名、姿态/不对称成立、非团块 |
+| 轮廓关 | 灰模帧文件存在且非空帧（frame-gate）；记录含 effects 四开关全 false 声明、background/material 声明；form 子命令主体 bbox/占幅对 declare 带；frame-gate 剪影 lint（声明 bbox+主体色+部件数：团块椭圆 IoU/凸度、负空间孔、镜像对称，见关 1） | 剪影可命名、姿态/不对称成立、非团块（lint 只测单一椭圆代理） |
 | 结构关 | 中性光帧存在；identityChecked 覆盖规格全部身份件 id；结构件计数/draw 账与规格部件数对得上 | 内外结构真实、连接正确、无简单几何冒充 |
 | 材质关 | 成品帧存在；前两关 verdict=PASS 在档且帧哈希未被替换冒充；pixel/target 对 declare 靶 | 透射反射粗糙度光色成立、身份光学可指认 |
 | 信息保留关 | 02/10 同机位帧存在；importantForms 清单非空且逐件 grayVisible/finalVisible 齐；informationRetentionVerdict 复算 verdict 与记录一致；FAIL 带 lostLayer 定位记录 | 灰模重要形体在最终帧逐件仍可指认 |

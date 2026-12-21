@@ -80,6 +80,9 @@ export function fxLayer(partial = {}) {
     // 宣传图轮: detail 团块内部明暗对比/侵蚀强度 (1=旧), segments
     // ribbon/bolt 折线段数, taper 拖尾收细率 (0.68=旧)
     detail: 1, segments: 8, taper: 0.68, lobe: 0,
+    // bolt 锯齿折线幅度 (0=旧光滑 sin 主干; >0 节点哈希折角+粗细跳变,
+    // 治主弧光剑感/分叉涂鸦线, round6 final)
+    jag: 0,
   };
   return Object.assign(l, partial);
 }
@@ -164,16 +167,27 @@ export function pathPosition(layer, p, u) {
 // 分叉在 fork 起点后以 spread 张开, 高频抖动幅度随 fork 增长。
 // u 在此是沿折线参数 (非年龄): 调用方以 age 决定亮度包络 boltEnvelope。
 export function boltPoint(layer, p, t) {
+  const jag = layer.jag || 0;
+  // 节点哈希折角: 9 个节点间分段线性偏移 (节点处真折角, 非光滑 sin);
+  // 哈希与层无关, 芯/晕同节点对齐不分离。jag=0 时逐位旧路径。
+  const nodeOff = (q, salt) => {
+    const N = 9, x = q * N, n = Math.min(N - 1, Math.floor(x)), f = x - n;
+    const h = k => { const s = Math.sin((k + salt * 17) * 127.1) * 43758.5453;
+      return (s - Math.floor(s)) * 2 - 1; };
+    return h(n) * (1 - f) + h(n + 1) * f;
+  };
   const trunk = q => {
     const bend = q * (1 - q);
     // 折线力量感: 低频大弯 + 中频折角 + 高频抖, 两端 bend 锚定不漂移
     return [layer.radius * bend
         * (0.58 * Math.sin(6.3 * q + 1.7) + 0.42 * Math.sin(15.9 * q)
-          + 0.2 * Math.sin(41.0 * q + 0.8)),
+          + 0.2 * Math.sin(41.0 * q + 0.8)
+          + jag * 2.6 * nodeOff(q, 1)),
       layer.offset + layer.height * (1 - q),
       layer.radius * bend
         * (0.5 * Math.cos(7.9 * q + 0.6) + 0.36 * Math.sin(19.7 * q + 2.1)
-          + 0.17 * Math.cos(47.0 * q))];
+          + 0.17 * Math.cos(47.0 * q)
+          + jag * 2.2 * nodeOff(q, 2))];
   };
   // spread>0.55 是分叉层: 每支从主干中段的真实分叉点出发, 向外下方
   // 锯齿延伸并在空中收尾。旧式全员从顶端渐张到地面会读成锥形蛛网。
@@ -185,12 +199,13 @@ export function boltPoint(layer, p, t) {
     const reach = layer.radius * (0.42 + 0.58 * p.radial);
     const drop = Math.min(layer.height * (0.16 + 0.2 * p.bright),
       Math.max(0.1, (origin[1] - layer.offset) * 0.55));
-    const jag = 0.06 * Math.sin(47 * t + 19 * p.phase)
+    const jagK = 1 + jag * 5;
+    const jagOff = (0.06 * Math.sin(47 * t + 19 * p.phase)
       + 0.03 * Math.sin(97 * t + 7 * p.dir)
-      + 0.035 * Math.sin(23 * t + 31 * p.phase) * t;
-    return [origin[0] + reach * t * Math.cos(arc) + jag,
+      + 0.035 * Math.sin(23 * t + 31 * p.phase) * t) * jagK;
+    return [origin[0] + reach * t * Math.cos(arc) + jagOff,
       origin[1] - drop * (0.72 * t + 0.28 * t * t),
-      origin[2] + reach * t * Math.sin(arc) - 0.62 * jag];
+      origin[2] + reach * t * Math.sin(arc) - 0.62 * jagOff];
   }
   const q = trunk(t);
   const sway = layer.spread * 0.08 * Math.sin(41 * t + 17 * p.phase);
@@ -1246,8 +1261,19 @@ export function makeFxLayer(THREE, layer, { seed = 1, lod = 0 } = {}) {
         const geo = ribbonGeometry(points, width, eye, right,
           layer.taper ?? 0.68,
           layer.motion === 'bolt'
-            ? u => (0.5 + 0.85 * Math.sin(Math.PI * Math.min(1, u * 1.12)))
-              * (1 + 0.16 * Math.sin(u * 44 + p.phase * 19))
+            ? u => {
+                const base = (0.5 + 0.85 * Math.sin(Math.PI * Math.min(1, u * 1.12)))
+                  * (1 + 0.16 * Math.sin(u * 44 + p.phase * 19));
+                if (!layer.jag) return base;
+                // final 粗细层级: 节点哈希宽度跳变 (折角处粗/段中细),
+                // 分叉另随 u 衰减收尾 (空间衰减, 非等粗涂鸦线)
+                const n = Math.floor(u * 9);
+                const s = Math.sin((n + 3) * 127.1) * 43758.5453;
+                const nodeW = 0.55 + 0.85 * (s - Math.floor(s));
+                const taperK = layer.spread > 0.55
+                  ? Math.pow(1 - u, 0.65) : 1;
+                return base * nodeW * taperK;
+              }
             : null);
         posAttr.array.set(geo.positions, i * segments * 4 * 3);
         uvAttr.array.set(geo.uvs, i * segments * 4 * 2);

@@ -6,6 +6,8 @@
 // 不是一次性演示代码: 换 seed/transformLayer 缩放/改色板即可复用。
 // 失效长相逐配方登记在 failure 字段; 参数 tuned, 逐场景标定。
 import { fxLayer, fxBudgetAudit, resolveTimeline } from './particle-fx.js';
+import { assetPlan, makeVortexTexture, makeCrystalInclusionTexture }
+  from './asset-detail.js';
 
 const R = {
   // 爆炸火球 v2 形态: 球形火团升起成蘑菇冠 + 茎柱 + 暗烟壳环绕包裹
@@ -24,7 +26,7 @@ const R = {
         size: 0.16, glow: 1.0, life: 2.2, linger: 0.8, radius: 1.95, spread: 0.6,
         offset: 0.72, delay: 0.16, blending: 'normal', opacity: 0.8, spin: 0.7, detail: 1.7,
         softRange: 1.1,
-        ramp: [[0, [0.042, 0.018, 0.009]], [0.4, [0.02, 0.012, 0.009]], [1, [0.008, 0.007, 0.006]]] },
+        ramp: [[0, [0.085, 0.068, 0.055]], [0.4, [0.045, 0.04, 0.036]], [1, [0.02, 0.019, 0.018]]] },
       // 地面尘环: 贴地外扩的暖尘, 给爆炸落点重量
       { name: 'dust-ring', motion: 'burst', shape: 'smoke', count: 95, size: 0.36,
         glow: 0.95, life: 1.5, radius: 2.75, height: 0.22, spread: 0.72, offset: 0.1,
@@ -40,7 +42,7 @@ const R = {
         ramp: [[0, [1, 0.98, 0.92]], [0.5, [1, 0.82, 0.45]], [1, [1, 0.45, 0.12]]] },
       // 火团主体: 近球 nova + lift 升成蘑菇冠
       { name: 'fireball', motion: 'nova', shape: 'flame', count: 520, size: 0.3,
-        glow: 0.46, blending: 'normal', opacity: 0.5, detail: 1.55, lobe: 0.34, life: 1.3, radius: 1.42, height: 1.72, spread: 0.56, offset: 1.12,
+        glow: 0.46, blending: 'normal', opacity: 0.5, detail: 1.55, lobe: 0.52, life: 1.3, radius: 1.42, height: 1.72, spread: 0.56, offset: 1.12,
         lift: 0.78, spin: 1.6, softRange: 0.7,
         sizeCurve: [[0, 0.42], [0.3, 1.18], [0.7, 1.32], [1, 0.92]],
         alphaCurve: [[0, 0.62], [0.55, 0.56], [1, 0]],
@@ -49,7 +51,7 @@ const R = {
         forces: { curl: 2.2, curlScale: 1.4, drag: 0.9, wind: [0.25, 0.7, 0] } },
       // 外焰壳: 深红大团块, 内部湍流明暗靠侵蚀+错峰二次爆 (delay 层)
       { name: 'flame-shell', motion: 'nova', shape: 'flame', count: 300, size: 0.42,
-        glow: 0.68, blending: 'normal', opacity: 0.5, detail: 1.9, lobe: 0.4, life: 1.2, radius: 1.66, height: 1.86, spread: 0.6, offset: 1.14,
+        glow: 0.68, blending: 'normal', opacity: 0.5, detail: 1.9, lobe: 0.56, life: 1.2, radius: 1.66, height: 1.86, spread: 0.6, offset: 1.14,
         lift: 0.74, spin: -1.1, softRange: 0.8,
         sizeCurve: [[0, 0.48], [0.35, 1.16], [1, 0.96]],
         alphaCurve: [[0, 0.55], [0.6, 0.5], [1, 0]],
@@ -61,7 +63,7 @@ const R = {
         lift: 0.6, delay: 0.04, blending: 'normal', opacity: 0.46, spin: 0.8, softRange: 0.9, detail: 1.8, lobe: 0.42,
         sizeCurve: [[0, 0.5], [0.45, 1.18], [1, 1.38]],
         alphaCurve: [[0, 0.62], [0.28, 1], [0.85, 0.78], [1, 0]],
-        ramp: [[0, [0.05, 0.024, 0.012]], [0.55, [0.028, 0.016, 0.011]], [1, [0.01, 0.008, 0.007]]] },
+        ramp: [[0, [0.09, 0.072, 0.06]], [0.55, [0.05, 0.045, 0.042]], [1, [0.022, 0.021, 0.02]]] },
       // 暗烟丝: 火团内部暗隙 (明暗结构, 非均匀橙团的关键层)
       { name: 'dark-wisps', motion: 'nova', shape: 'smoke', count: 95, size: 0.34,
         glow: 0.9, life: 1.5, radius: 1.35, height: 1.6, spread: 0.62, offset: 1.08,
@@ -174,17 +176,17 @@ const R = {
         ramp: [[0, [0.4, 0.6, 1]], [1, [0.95, 0.98, 1]]] },
       // 主弧蓝晕 (增粗 0.22->0.36)
       { name: 'bolt-halo', motion: 'bolt', shape: 'glow', count: 6, size: 0.44,
-        glow: 0.9, life: 0.42, radius: 0.85, segments: 30, height: 5.6, spread: 0.1, offset: 0.08,
+        glow: 0.9, life: 0.42, radius: 1.3, segments: 30, height: 5.6, spread: 0.1, offset: 0.08,
         delay: 0.25,
         ramp: [[0, [0.12, 0.34, 1]], [1, [0.5, 0.2, 1]]] },
       // 主弧白芯 (增粗 0.075->0.115, 进 bloom)
       { name: 'bolt-core', motion: 'bolt', shape: 'glow', count: 5, size: 0.16,
-        glow: 3.0, life: 0.42, radius: 0.68, segments: 30, height: 5.6, spread: 0.05, offset: 0.08,
+        glow: 3.0, life: 0.42, radius: 1.18, segments: 30, height: 5.6, spread: 0.05, offset: 0.08,
         delay: 0.25,
         ramp: [[0, [1, 1, 1]], [1, [0.82, 0.9, 1]]] },
       // 分叉 (加粗加亮, 亮度低于主干保层级)
-      { name: 'bolt-fork', motion: 'bolt', shape: 'glow', count: 11, size: 0.078,
-        glow: 1.8, life: 0.38, radius: 1.9, segments: 22, height: 5.6, spread: 0.9, offset: 0.08,
+      { name: 'bolt-fork', motion: 'bolt', shape: 'glow', count: 7, size: 0.062,
+        glow: 1.25, life: 0.38, radius: 1.9, segments: 22, height: 5.6, spread: 0.9, offset: 0.08,
         delay: 0.27,
         ramp: [[0, [0.62, 0.78, 1]], [1, [0.42, 0.3, 1]]] },
       // 落点闪光 (放大)
@@ -296,6 +298,7 @@ export function vfxLightIntensity(light, t) {
 const DISC_FRAG = `
 precision highp float;
 uniform float uTime; uniform vec3 uColorA; uniform vec3 uColorB; uniform float uAlpha;
+uniform float uTear;
 varying vec2 vUv;
 float hash21(vec2 p){ p = fract(p * vec2(234.34, 435.345));
   p += dot(p, p + 34.23); return fract(p.x * p.y); }
@@ -308,16 +311,26 @@ void main(){
   float r = length(q);
   if (r > 1.0) discard;
   float ang = atan(q.y, q.x);
+  // final 边缘能量撕裂 (uTear=0 旧路径): 盘缘半径随角噪声参差 +
+  // 弧段缺口, 治圆盘贴纸太规整; disc 涡旋骨架保留
+  float tearN = vnoise(vec2(cos(ang) * 3.4 + 9.0, sin(ang) * 3.4))
+    * 0.65 + vnoise(vec2(cos(ang) * 8.0, sin(ang) * 8.0 + 4.0)) * 0.35;
+  float edgeR = 1.0 - uTear * (0.02 + 0.13 * tearN);
+  if (r > edgeR) discard;
   float spiral = vnoise(vec2(ang * 2.2 + r * 5.5 - uTime * 1.4, r * 4.0 - uTime * 0.7));
   float arms = 0.5 + 0.5 * sin(ang * 3.0 + r * 9.0 - uTime * 2.6);
   float streak = vnoise(vec2(ang * 9.0 - uTime * 2.2, r * 7.0));
-  float body = smoothstep(1.0, 0.15, r) * (0.2 + 0.8 * spiral)
-    * (0.4 + 0.6 * arms) * (0.65 + 0.6 * streak);
+  float body = smoothstep(1.0, 0.15, r) * (0.15 + 0.85 * spiral)
+    * (0.22 + 0.95 * arms) * (0.6 + 0.65 * streak);
   float rimN = 0.65 + 0.7 * vnoise(vec2(ang * 5.0 - uTime * 1.7, 3.7));
-  float rim = smoothstep(0.07, 0.0, abs(r - 0.95)) * 1.5 * rimN;
+  float rimGap = mix(1.0, smoothstep(0.24, 0.52,
+    vnoise(vec2(cos(ang) * 4.6 + 21.0, sin(ang) * 4.6))), uTear);
+  float rim = smoothstep(0.07, 0.0, abs(r - 0.95)) * 1.5 * rimN * rimGap;
   float ticks = smoothstep(0.75, 0.95, sin(ang * 36.0)) * smoothstep(0.05, 0.0, abs(r - 0.86));
   float core = pow(smoothstep(0.42, 0.0, r), 2.0) * 0.34;
-  float a = (body * 0.4 + rim * 0.9 + ticks * 0.5 + core * 0.3) * uAlpha;
+  float edgeFade = mix(1.0, smoothstep(edgeR, edgeR - 0.09, r), uTear);
+  float a = (body * 0.4 + rim * 0.9 + ticks * 0.5 + core * 0.3) * uAlpha
+    * edgeFade;
   vec3 col = mix(uColorA, uColorB, clamp(r + spiral * 0.3, 0.0, 1.0));
   gl_FragColor = vec4(col * a, a);
 }`;
@@ -326,13 +339,17 @@ void main(){ vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 export function makeVortexDisc(THREE, { radius = 1.55, y = 1.75,
   colorA = [0.06, 0.42, 1], colorB = [0.26, 0.08, 0.92], alpha = 0.22,
-  dark = [0.003, 0.01, 0.045], darkAlpha = 0.95 } = {}) {
+  dark = [0.003, 0.01, 0.045], darkAlpha = 0.95,
+  rimOpacity = 0.85, tunnelK = 1, asset = 'base' } = {}) {
+  const aPlan = assetPlan(asset);
+  const fin = aPlan.tier === 'final';
   const group = new THREE.Group();
   // 暗内盘: normal 混合深蓝盘, 螺旋暗纹 + 中心更深 (纵深消失点)
   const darkMat = new THREE.ShaderMaterial({
     vertexShader: DISC_VERT,
     fragmentShader: `precision highp float;
       uniform float uTime; uniform vec3 uDark; uniform float uAlpha;
+      uniform float uTear;
       varying vec2 vUv;
       float hash21(vec2 p){ p = fract(p * vec2(234.34, 435.345));
         p += dot(p, p + 34.23); return fract(p.x * p.y); }
@@ -345,6 +362,9 @@ export function makeVortexDisc(THREE, { radius = 1.55, y = 1.75,
         float r = length(q);
         if (r > 1.0) discard;
         float ang = atan(q.y, q.x);
+        float tearN = vnoise(vec2(cos(ang) * 3.4 + 9.0, sin(ang) * 3.4))
+          * 0.65 + vnoise(vec2(cos(ang) * 8.0, sin(ang) * 8.0 + 4.0)) * 0.35;
+        if (r > 1.0 - uTear * (0.02 + 0.13 * tearN)) discard;
         float spiral = vnoise(vec2(ang * 2.2 + r * 5.5 - uTime * 1.4, r * 4.0 - uTime * 0.7));
         float depth = mix(0.35, 1.25, smoothstep(0.0, 0.95, r));
         vec3 col = uDark * depth * (0.7 + 0.6 * spiral)
@@ -356,6 +376,7 @@ export function makeVortexDisc(THREE, { radius = 1.55, y = 1.75,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uTime: { value: 0 }, uAlpha: { value: darkAlpha },
+      uTear: { value: fin ? 1 : 0 },
       uDark: { value: new THREE.Vector3(...dark) } },
   });
   const darkMesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 64), darkMat);
@@ -369,6 +390,7 @@ export function makeVortexDisc(THREE, { radius = 1.55, y = 1.75,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor,
     uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha },
+      uTear: { value: fin ? 1 : 0 },
       uColorA: { value: new THREE.Vector3(...colorA) },
       uColorB: { value: new THREE.Vector3(...colorB) } },
   });
@@ -376,19 +398,111 @@ export function makeVortexDisc(THREE, { radius = 1.55, y = 1.75,
   mesh.renderOrder = 8;
   mesh.userData.noDepth = true;
   group.add(mesh);
-  // rim 环管: 实体亮边定义门轮廓 (粒子散点环立不住)
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.97, radius * 0.028, 10, 72),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.75, 1.6),
-      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending,
-      depthWrite: false }));
+  // round6 纹理档: 1024 涡旋丝缕纹理叠加 (多臂/边缘断续), 反向慢转
+  let vortexTexMesh = null;
+  if (aPlan.tier !== 'base') {
+    vortexTexMesh = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.99, 96),
+      new THREE.MeshBasicMaterial({ map: makeVortexTexture(THREE,
+          { size: aPlan.subjectTextureSize }),
+        transparent: true, opacity: fin ? 0.55 : 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false, side: THREE.DoubleSide }));
+    vortexTexMesh.position.z = 0.012;
+    vortexTexMesh.renderOrder = 8; vortexTexMesh.userData.noDepth = true;
+    group.add(vortexTexMesh);
+  }
+  // rim 环管: 实体亮边定义门轮廓 (粒子散点环立不住)。
+  // final: 半径/管径随角噪声参差 + 顶点色弧段断续 (均匀白环=贴纸),
+  // 管径收细、色克制 (A 档光色)。
+  const rimGeo = new THREE.TorusGeometry(radius * 0.97,
+    radius * (fin ? 0.02 : 0.028), aPlan.geometry ? 16 : 10,
+    aPlan.geometry ? 144 : 72);
+  if (fin) {
+    const pos = rimGeo.attributes.position, cols = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ang = Math.atan2(y, x), r0 = Math.hypot(x, y) || 1;
+      const n = 0.5 + 0.28 * Math.sin(ang * 7 + 1.3)
+        + 0.22 * Math.sin(ang * 13 + 4.1) + 0.14 * Math.sin(ang * 23);
+      const nr = r0 + (n - 0.5) * radius * 0.055;
+      pos.setXYZ(i, x * nr / r0, y * nr / r0, z * (0.7 + n * 0.5));
+      const gap = Math.max(0.06, Math.min(1,
+        (0.42 + 0.5 * Math.sin(ang * 5 + 2.2)
+          + 0.3 * Math.sin(ang * 11)) * 1.5));
+      cols.push(0.24 * gap, 0.66 * gap, 1.15 * gap);
+    }
+    rimGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  }
+  const rim = new THREE.Mesh(rimGeo,
+    new THREE.MeshBasicMaterial(fin
+      ? { vertexColors: true, transparent: true, opacity: rimOpacity * 0.72,
+          blending: THREE.AdditiveBlending, depthWrite: false }
+      : { color: new THREE.Color(0.25, 0.75, 1.6),
+          transparent: true, opacity: rimOpacity,
+          blending: THREE.AdditiveBlending, depthWrite: false }));
   rim.renderOrder = 9;
   rim.userData.noDepth = true;
   group.add(rim);
+  // 门体厚度: 后 rim + 侧壁壳 (治平面椭圆贴纸感; final 加深)
+  const depthK = fin ? 0.18 : 0.16;
+  const rimBack = rim.clone();
+  rimBack.position.z = -radius * depthK;
+  rimBack.material = rim.material.clone();
+  rimBack.material.opacity = fin ? 0.12 : 0.4;
+  group.add(rimBack);
+  const shell = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.97, radius * 0.97, radius * depthK, 72, 1, true),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.22, 0.55),
+      transparent: true, opacity: fin ? 0.3 : 0.35,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide }));
+  shell.rotation.x = Math.PI / 2;
+  shell.position.z = -radius * depthK / 2;
+  shell.renderOrder = 7; shell.userData.noDepth = true;
+  group.add(shell);
+  // 隧道纵深环: 向后递减的同心环 + 星点, 中心消失点结构 (round4)
+  const tunnel = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const tr = radius * (0.82 - i * 0.15);
+    const ringM = new THREE.Mesh(new THREE.TorusGeometry(tr, 0.014 + i * 0.004, 6, 56),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.5, 1.25)
+        .multiplyScalar(1 - i * 0.14), transparent: true,
+        opacity: (0.42 - i * 0.06) * tunnelK * (fin ? 0.5 : 1),
+        blending: THREE.AdditiveBlending, depthWrite: false }));
+    ringM.position.z = -0.16 - i * 0.24;
+    ringM.renderOrder = 7; ringM.userData.noDepth = true;
+    tunnel.add(ringM);
+  }
+  {
+    // final 星尘降密去雪花: 460→150、小点、避中心簇、压暗
+    const n = fin ? 150 : aPlan.geometry ? 460 : 140,
+      pos = new Float32Array(n * 3);
+    let sd = 12345; const srnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < n; i++) {
+      const a = srnd() * Math.PI * 2;
+      const rr = fin
+        ? radius * (0.22 + 0.52 * Math.sqrt(srnd()))
+        : Math.sqrt(srnd()) * radius * 0.72;
+      pos.set([Math.cos(a) * rr, Math.sin(a) * rr, -0.3 - srnd() * 1.1], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const stars = new THREE.Points(g, new THREE.PointsMaterial({
+      color: fin ? new THREE.Color(0.45, 0.7, 1.05)
+        : new THREE.Color(0.7, 0.95, 1.4),
+      size: fin ? 0.02 : 0.035, transparent: true,
+      opacity: (fin ? 0.55 : 0.9) * tunnelK,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+    stars.renderOrder = 7; stars.userData.noDepth = true;
+    tunnel.add(stars);
+  }
+  group.add(tunnel);
   group.position.y = y;
   return { object3d: group,
     update(t) { mat.uniforms.uTime.value = t; darkMat.uniforms.uTime.value = t;
-      rim.material.opacity = 0.72 + 0.2 * Math.sin(t * Math.PI * 2 / 2.4); } };
+      rim.material.opacity = rimOpacity * (0.85 + 0.15 * Math.sin(t * Math.PI * 2 / 2.4));
+      tunnel.rotation.z = t * 0.35;
+      if (vortexTexMesh) vortexTexMesh.rotation.z = -t * 0.22; } };
 }
 
 // 治愈光柱: 开放锥面 additive, 中心亮 (视线穿柱最长) + 边缘 fresnel
@@ -426,5 +540,126 @@ export function makeLightColumn(THREE, { radius = 1.15, height = 3.0,
   mesh.position.y = height / 2;
   mesh.renderOrder = 7;
   mesh.userData.noDepth = true;
+  return { object3d: mesh, update(t) { mat.uniforms.uTime.value = t; } };
+}
+
+// 治愈实体芯: 水晶萌芽簇 (round4) —— 螺旋散点无实体芯是地板维病灶,
+// 实体水晶给缩略图可命名轮廓, 萌芽叶给治愈语义, 轨道碎晶给纵深。
+export function makeHealCore(THREE, { scale = 1, asset = 'base' } = {}) {
+  const aPlan = assetPlan(asset);
+  const fin = aPlan.tier === 'final';
+  const inclusionTex = aPlan.tier !== 'base'
+    ? makeCrystalInclusionTexture(THREE,
+        { size: aPlan.subjectTextureSize, muted: fin }) : null;
+  const group = new THREE.Group();
+  // final 去塑料: 降饱和过曝 (tint 压暗+emissive 减半+clearcoat 收),
+  // 切面明暗靠 muted 内含对比+透射, 内含可见非闪粉
+  const crystalMat = new THREE.MeshPhysicalMaterial({
+    color: fin ? 0xb4d4ba : inclusionTex ? 0xd2f4dc : 0x5fc878,
+    emissive: 0x1f8a3c,
+    emissiveIntensity: fin ? 0.13 : inclusionTex ? 0.3 : 0.62,
+    roughness: fin ? 0.24 : inclusionTex ? 0.08 : 0.16,
+    metalness: 0.05, flatShading: true,
+    transparent: true, opacity: inclusionTex ? 0.96 : 0.92,
+    envMapIntensity: fin ? 0.85 : 1.4,
+    ...(inclusionTex ? { map: inclusionTex, emissiveMap: inclusionTex,
+      clearcoat: fin ? 0.22 : 0.7, clearcoatRoughness: fin ? 0.4 : 0.18,
+      transmission: fin ? 0.48 : 0.32, thickness: 0.65,
+      attenuationColor: new THREE.Color(0x2fae5a), attenuationDistance: 0.9,
+      ior: 1.45 } : {}) });
+  const innerMat = new THREE.MeshBasicMaterial({
+    color: fin ? new THREE.Color(0.5, 0.95, 0.5)
+      : new THREE.Color(0.85, 1.5, 0.75), transparent: true,
+    opacity: fin ? 0.42 : 0.9, blending: THREE.AdditiveBlending,
+    depthWrite: false });
+  const main = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), crystalMat);
+  main.scale.set(0.62, 1.85, 0.62); main.position.y = 1.28;
+  group.add(main);
+  const inner = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), innerMat);
+  inner.scale.set(0.6, 1.9, 0.6); inner.position.y = 1.28;
+  inner.userData.noDepth = true; group.add(inner);
+  const shards = [];
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2 + ((i * 37) % 10) * 0.09;
+    const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), crystalMat);
+    const k = 0.7 + ((i * 53) % 10) * 0.11; sh.scale.set(0.5 * k, 1.7 * k, 0.5 * k);
+    sh.position.set(Math.cos(a) * (0.34 + (i % 3) * 0.1), 0.66 + ((i * 29) % 10) * 0.07, Math.sin(a) * (0.34 + (i % 3) * 0.1));
+    sh.rotation.set(Math.sin(a) * 0.5, a, -Math.cos(a) * 0.5);
+    group.add(sh); shards.push(sh);
+  }
+  // 基座碎晶簇 (去字面茎叶图标, 矿簇语义)
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.4;
+    const b = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), crystalMat);
+    b.scale.set(0.7, 1.15 + (i % 3) * 0.35, 0.7);
+    b.position.set(Math.cos(a) * 0.3, 0.34, Math.sin(a) * 0.3);
+    b.rotation.set(Math.sin(a) * 0.65, a, -Math.cos(a) * 0.65);
+    group.add(b); }
+  // 轨道环 + 碎晶
+  const orbit = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.012, 6, 64),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.3, 0.55),
+      transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending,
+      depthWrite: false }));
+  ring.rotation.x = Math.PI / 2 - 0.42; ring.userData.noDepth = true;
+  if (!fin) orbit.add(ring); // final 去掉斜穿线条 (环侧视读直线出戏)
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), crystalMat);
+    c.scale.set(0.6, 1.8, 0.6);
+    c.position.set(Math.cos(a) * 0.72, Math.sin(a) * 0.3, Math.sin(a) * 0.66);
+    orbit.add(c);
+  }
+  orbit.position.y = 1.28;
+  group.add(orbit);
+  group.scale.setScalar(scale);
+  group.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { object3d: group, update(t) {
+    main.rotation.y = t * 0.55; inner.rotation.y = -t * 0.8;
+    main.position.y = 1.28 + Math.sin(t * 1.7) * 0.07;
+    inner.position.y = main.position.y;
+    orbit.rotation.y = t * 0.9;
+    orbit.position.y = 1.28 + Math.sin(t * 1.7 + 0.6) * 0.05;
+    crystalMat.emissiveIntensity = fin
+      ? 0.13 + 0.07 * Math.sin(t * Math.PI)
+      : (inclusionTex ? 0.3 : 0.58) + 0.18 * Math.sin(t * Math.PI);
+  } };
+}
+
+// 爆炸冲击波环: 地面扩散的实体环面 (方向性/力量感锚, 非贴图环)
+export function makeShockwave(THREE, { color = [1, 0.62, 0.3] } = {}) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    uniforms: { uTime: { value: 0 },
+      uColor: { value: new THREE.Vector3(...color) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vPos;
+      void main(){ vUv = uv; vPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `precision highp float;
+      uniform float uTime; uniform vec3 uColor; varying vec3 vPos;
+      float hash21(vec2 p){ p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23); return fract(p.x * p.y); }
+      float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+                   mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        float r = length(vPos.xz);
+        float ang = atan(vPos.z, vPos.x);
+        // 不整圆: 前锋半径随角噪声参差 + 弧段缺口 (整圆读 UI 环)
+        float wob = vnoise(vec2(cos(ang) * 2.4 + 5.0, sin(ang) * 2.4));
+        float front = 0.25 + uTime * 5.2 + (wob - 0.5) * 0.85;
+        float band = exp(-pow((r - front) * 2.6, 2.0));
+        float gap = 0.3 + 0.7 * smoothstep(0.3, 0.62,
+          vnoise(vec2(cos(ang) * 3.1 + 11.0, sin(ang) * 3.1)));
+        float fade = exp(-uTime * 2.6) * smoothstep(0.03, 0.12, uTime);
+        float a = band * gap * fade * 0.16;
+        gl_FragColor = vec4(uColor * a, a);
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(3.6, 64), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 7; mesh.userData.noDepth = true;
   return { object3d: mesh, update(t) { mat.uniforms.uTime.value = t; } };
 }

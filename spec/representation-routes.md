@@ -118,3 +118,14 @@ spec/object-analysis.md §6（映射现有八步/五组/四关，
 多机位五视图+性能账验收在 object-analysis §6.1/§6.2
 （红杉实测锚 spec/perf-tiers.md §7.1，登记
 spec/evidence-ledger.md §14）。
+
+## 路线 E 默认启用（改进1，2026-12-20）
+
+原选择序「近景表面是地板且有合法资产→E」靠自觉触发，72h
+10 例材质盲评 1.55 证明自觉不够。改默认启用：写实/半写实+
+hero 表面占幅 ≥0.15 或近景投影 ≥400px+合法资产可得 ⇒ E
+required，未启用须 waiver+程序化兜底且结论 PARTIAL；
+flat/ui 风格、小表面、无合法资产、程序化已有盲评材质 ≥3.0
+证据为降级条件。判定纯核 routeEDecision 与逐件标定/起始带/
+三账门见 spec/material-recipes.md §7 与
+tools/material-floor-gate.mjs，本文件只登记选择序变更。
