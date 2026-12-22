@@ -25,6 +25,10 @@
    通用门：炉比 ∈ [0.95, 1.05]（tuned 容差，含多重散射补偿口径）；
    超 1.05 = 双计，先查分账再调参；低于 0.9 = 能量丢失
    （单次散射 GGX 高粗糙丢能未补偿，见 lighting-theory §1）。
+   注意：无多重散射补偿的纯核（如 detail/filament-brdf）炉比
+   天然低于此带（白金属 roughness 1/NoV 1 仅 0.31），其门是
+   「不超 1.05 + 已知丢能值锚定」，不许拿 [0.95,1.05] 判它 FAIL，
+   也不许拿它的低炉比宣称材质偏暗——丢能归宿主 IBL/DFG 补偿。
 
 分账总式（概念账本，实现可合并优化，账不可省）：
 
@@ -67,8 +71,10 @@ Lo = L_clearcoat
 - 规格参数化（二选一写明，不混用）：
   - 双 α 直给：α_t、α_b 各自 [0.001, 1]（estimated 下限，
     防 D 奇异），aniso 度 = 1 − min/max。
-  - 单 aniso 量 a∈[0,1] + base α：本包约定（tuned）
-    α_t = α·(1+a)、α_b = α·max(1−a, 0.05)，方向由切线场给。
+  - 单 aniso 量 a∈[−1,1] + base α：Filament 口径（本包基准，
+    纯核 anisotropicAlphas 同式）α_t = max(α(1+a), 0.001)、
+    α_b = max(α(1−a), 0.001)，负 a 交换切线/副切线，方向由切线场给。
+    （2026-12-22 纠正：旧文 α_b 下限 0.05·α 与纯核/Filament 不符。）
     注意 Disney/Burley 原式用 aspect=√(1−0.9a) 等比缩放，
     Filament/three 的 a 语义与此不同——跨引擎搬数值必须按
     α_t/α_b 实际值对齐，不许直抄 a。
@@ -117,13 +123,16 @@ Lo = L_clearcoat
 - 能量账（双程衰减，不可省）：
 
 ```
-F_cc = Schlick(F0_cc, NoV)          // cc 层反射份额
-Lo   = w_cc · L_cc(α_cc, F_cc)
-     + (1 − w_cc · F_cc) · L_base   // 入射+出射双程的近似合并
+Lo   = w_cc · L_cc(α_cc)
+     + (1 − w_cc·E_cc(NoV))·(1 − w_cc·E_cc(NoL)) · L_base
 ```
 
-  w_cc∈[0,1] 为覆盖权重（掩码）。严格双程是 (1−F_in)(1−F_out)，
-  实时近似合并为上式可接受，但**完全不衰减 base 是双计**：
+  w_cc∈[0,1] 为覆盖权重（掩码）；E_cc(No) 为清漆层方向反照率
+  （无损层透射率 T=1−E，纯核 clearcoatDirectionalAlbedo LUT，
+  2026-12-22 实测：光滑 cc E≈Schlick F、ccRoughness 1 掠射
+  E 仅 0.19）。用 Schlick F(No) 代替 E_cc 只对光滑清漆成立，
+  粗清漆会把 base 误杀（白底+粗 cc 掠射炉比 0.21→修正后回升）。
+  **完全不衰减 base 是双计**：
   掠射 F_cc→1 时 base 必须趋零，否则漆面掠射双高光+底色不暗，
   读作塑料膜贴纸。cc 层自身不吸收（无色）；有色清漆（糖果漆）
   吸收进 T 项逐通道：T=(1−w·F)·exp(−σ_cc·d)，σ_cc 声明之。
@@ -174,17 +183,23 @@ Lo   = w_cc · L_cc(α_cc, F_cc)
 
 - **新增瓣型**：Charlie 分布（Estevez & Kulla 2017）描述纤维
   端部逆反射——掠射角亮、半角附近峰，与 GGX 前向高光性格相反。
-  D_Charlie(α_s, NoH) + Charlie 可见性项 V；α_s=sheenRoughness²。
+  D_Charlie(sheenRoughness, NoH) + Neubelt 可见性项 V；
+  sheenRoughness 直接入 D、不平方（Filament 口径，2026-12-22
+  纠正旧文 α_s=sheenRoughness²）。
 - 能量账：sheen 从漫反射份额里分。规格约定（tuned，与
   glTF KHR_materials_sheen 的能量口径对齐方向）：
 
 ```
-E_sheen ≈ max 通道 sheenColor · f(α_s)   // 半球积分份额，f 由 LUT/解析近似给
-Lo = L_sheen + (1 − E_sheen) · L_diffuse + L_base_spec
+E_sheen(No) = sheenColor · E_unit(sheenRoughness, No)  // 方向反照率 LUT
+Lo = L_sheen + (1 − E_sheen(NoV))·(1 − E_sheen(NoL)) · (L_diffuse + L_base_spec)
 ```
 
-  只叠 sheen 不扣漫反射的实现（部分引擎默认）在掠射必超能：
-  炉比 >1.05 时先查此账。sheenColor 近白 + 强度拉满是
+  只叠 sheen 不扣 base 的实现（部分引擎默认）在掠射必超能：
+  炉比 >1.05 时先查此账。E_unit 实测（纯核 LUT）：正入射
+  0.001–0.14（粗糙越大越高）、掠射 NoV 0.02 时 0.53–0.99
+  （粗糙越小越高）——常数扣账（如 0.5·max）两头都错：窄 sheen
+  白底掠射超能 1.12、正入射多扣一半 diffuse（2026-12-22 探针）。
+  sheenColor 近白 + 强度拉满是
   「奶边/雾边」失败的数值根源（配方层数值见 §7 指针）。
 - sheen 不替代 aniso：丝绸 = aniso 带（经纬方向）+ sheen
   掠射晕，两瓣分工；只有 sheen 的丝绸读作棉绒，
@@ -284,10 +299,11 @@ Lo = L_sheen + (1 − E_sheen) · L_diffuse + L_base_spec
 - wrap 近似账（实时标准档）：
 
 ```
-diffuse_wrap = clamp((NoL + w) / (1 + w), 0, 1)^p / norm
+diffuse_wrap 份额 g(NoL) = max((NoL + w) / (1 + w)², 0)   // 纯核 wrapDiffuse,p=1
 ```
 
-  分母归一（norm 随 w、p 的半球积分，解析或 LUT 给）不可省：
+  分母 (1+w)² 使 ∫g dω = π 与 Lambert 同账（p≠1 的幂次变体
+  须另算 norm 解析/LUT，本包不用）；归一不可省：
   只加 w 不归一 = 全场漫反射增能、明暗界线推过头脸发平。
   w 起始带 0.2–0.6（tuned，随 d 与特征尺度绑定标定，
   纪律见 biological-assets §13.1，不在此复制组织数值）。
@@ -420,3 +436,126 @@ diffuse_wrap = clamp((NoL + w) / (1 + w), 0, 1)^p / norm
    已按有效值对齐而非直抄。
 5. 失败长相对照各节清单逐项排除；数值带标注 tuned/estimated，
    场景标定后回写配方文件而非本文件。
+
+
+## 9. Filament BRDF 基准与全覆盖账（2026-12-22）
+
+用户定版：BRDF 以 Filament 模型族为基准。对应关系（公式=官方文档
+公开模型，数值带 tuned）：
+
+| 瓣 | Filament 模型 | 本包纯核 detail/filament-brdf |
+|---|---|---|
+| base specular | GGX D + Smith GGX height-correlated V + Schlick F（f90 由 f0 推） | D_GGX / V_SmithGGXCorrelated / F_Schlick |
+| diffuse | Lambert（metallic 工作流 diffuse=base·(1−metallic)，f0=mix(0.16·reflectance², base, metallic)） | diffuseLambert / evaluateFilamentBRDF |
+| clearcoat | GGX D + Kelemen V + F0=0.04，base 乘双程衰减 (1−w·E_cc(NoV))(1−w·E_cc(NoL))（方向反照率 LUT） | V_Kelemen + 分账 |
+| anisotropy | aniso GGX D+V，at=α(1+a)、ab=α(1−a) 下限 0.001，a∈[−1,1] | D_GGXAnisotropic / V_SmithGGXAnisotropic |
+| sheen/cloth | Charlie D + Neubelt V | D_Charlie / V_Neubelt |
+| subsurface | wrap diffuse 归一 + thickness/subsurfaceColor | wrapDiffuse + SSS_PRESETS（wrap 档近似，非真 BSSRDF） |
+| 参数纪律 | perceptualRoughness 下限 0.089、α=perceptual²、reflectance→f0=0.16r² | clampPerceptualRoughness 等 |
+
+非 Filament 扩展（声明）：薄膜 Airy 三波长、 Cauchy 色散、Beer 吸收、
+Burley 剖面、Kajiya-Kay 毛发双带——Filament 无一等公民或口径不同，
+纯核内标注。能量验证：furnaceIntegral 数值半球积分方向反照率，44 类目录参数
+逐类（NoV=1/0.5/0.2）全 ≤0.958（2026-12-22 实测）。过程抓到真超能：
+Filament 直射原式 diffuse 不扣 Fresnel、clearcoat 单程衰减，亮色光滑
+电介质掠射达 1.23–1.46；本核默认能量补偿（diffuse 乘
+(1−transmission)(1−F(NoV))、sheen/clearcoat 上层对 base 双程衰减
+(1−c·E(NoV))(1−c·E(NoL))（E=该瓣方向反照率 LUT），Filament IBL
+补偿口径延伸到直射，声明非直射
+原式，energyCompensation:false 可关回并复现超能作负对照）。
+已知模型边界：单次散射高粗糙丢能（白金属 rough1/NoV1≈0.31，
+多重散射补偿靠宿主 IBL/DFG）。
+
+覆盖账：catalog 44 类（自然10/建筑12/有机10/扩展12）+ 掩码图驱动
+（metalness/clearcoat/sheen/transmission/thickness/iridescence 等 *Map）
++ 分层风化（积尘/积雪/湿润/氧化）+ specularColor 染色 f0 +
+diffuseTransmission 声明 + 叶背光透射注入 = 常用 PBR 材质类全覆盖
+（目录口径）。不宣称：真 BSSRDF 剖面卷积、扫描级贴图资产、
+真实 GPU 帧时（UNVERIFIED）。
+
+### 深挖复测与 PARTIAL 判定（2026-12-22 第二轮）
+
+探针：极端 NoV（1/0.5/0.2/0.05/0.02）× 粗糙极端 × 金属 F0（金
+1/0.71/0.29）× 透射 0/0.5/1 × wrap 0.5/1 × 薄膜厚度/角度/IOR
+全扫 × 44 类目录参数（sRGB→linear、sheen 量×色、specularColor
+按 0.04·specularIntensity 映射）逐类 furnace。
+
+实测与修复（真 bug，均已修 + 回归单测）：
+
+- sheen 分账常数扣 0.5·max(sheenColor) 只扣 diffuse：窄 sheen
+  （roughness 0.089）白底掠射 furnace 1.122 超能、正入射多扣。
+  改方向反照率 LUT 双程衰减（sheen+clearcoat 共用机制），
+  窄 sheen 白底全 NoV ≤0.992，44 类极端 NoV 全 ≤0.940
+  （最高 soapBubble 0.940@NoV 1；silk 掠射 0.911→0.723）。
+- clearcoat 衰减用 Schlick F 不看 cc 粗糙：粗清漆（roughness 1）
+  白底掠射 furnace 0.212 误杀 base；LUT 衰减后回升（>0.3 锚）。
+- 薄膜 cosTheta=0 且 filmIor/baseIor=1 时 0/0 出 NaN、负厚度
+  给出非物理 F：钳 cos≥1e-6、厚度≥0、ior≥1。
+- F_Schlick f0>1 时 F>1 造能（1.97）：f0 逐通道钳 [0,1]。
+- 虹彩直用薄膜 Fi 抹掉金属谱色（金正入射 49.7/35.3/14.4 →
+  26.1/32.5/28.3）：分段线性保色重映射，厚度 0 恒等回 f0、
+  电介质恒等回 Fi（油膜掠射不误杀有单测锚）。
+- silk/velvet/denim 缺 specularIntensity：three 默认 f0=0.04
+  比 reflectance 推导高 25%–104%；补 4·reflectance²
+  （0.81/0.49/0.64）+ 恒等单测。有 ior 类 f0 由 ior 主导不套此式。
+- 本节与 §1/§3/§5 公式口径纠正（aniso 下限、sheenRoughness
+  不平方、wrap p=1 归一式）与纯核对齐。
+
+PARTIAL 逐项判定（升级/保留/淘汰理由）：
+
+- diffuse (1−F(NoV)) 破互易（f 比 2.4–3.7）：**保留**。对称双程
+  会双扣内部反射回收、白炉掉到 ≈0.93；互易代价声明在纯核文件头。
+  wrap 同理非真 BRDF，保留并声明 diffuseTimesNoL 用法。
+- 单次散射高粗糙丢能（白金属 rough1 0.31、rough 电介质掠射
+  0.17）：**保留 PARTIAL**，多重散射补偿归宿主 IBL/DFG，纯核
+  不冒充；LUT 衰减已消除「丢能被衰减放大」的部分。
+- SSS wrap 非真 BSSRDF、剖面半径与 wrap 无标定映射：**保留
+  PARTIAL**，半径供宿主 SSS pass；Burley 剖面积分归一已验。
+- transmission 只是 diffuse 份额拆分非 BTDF，反射+透射联合
+  能量未验：**保留 PARTIAL**，透射瓣归宿主（three transmission）。
+- 毛发双带 @approx 能量不归一：**保留**，艺术强度标定；
+  真 Marschner 淘汰出本核（卡片毛发走 aniso+sheen 等价，§6）。
+- 薄膜 RGB 三波长 + 金属复折射率未建模：**升级为保色近似**
+  （上条），真谱积分/复 IOR 仍 PARTIAL。
+- anisotropyMap 灰度强度近似、程序化贴图非扫描级、真实 GPU
+  帧时 UNVERIFIED：**保留 PARTIAL** 不变。
+- 非有限输入（NaN 粗糙等）纯核不抛错、结果 NaN：**保留**，
+  调用方保证有限（layeredWeathering 已抛错，两处口径不同已声明
+  于此；统一抛错会改 evaluate 签名语义，待宿主需求再议）。
+
+### 第三轮剂量探针（2026-12-22 材质线打磨）
+
+探针：全瓣同开极端组合（cc1+白 sheen+虹彩+透射1+aniso±1+wrap1）
+furnace 全 ≤0.99 不超能；非法/极端剂量抓到四处并已修+单测：
+
+- sheenRoughness<0.089：Charlie+Neubelt 本身超能（黑底白 sheen
+  r=0.02/NoV0.02 furnace 1.42、r=0.05 时 1.16；r=0.089 时 0.992），
+  且与分账 LUT 首行（0.089）脱钩。evaluate 钳 [0.089,1]，
+  D_Charlie 纯公式不钳。目录 sheenRoughness 均 ≥0.35 不受影响。
+- wrap>1：归一积分破 π（w=2 时 0.889π、w=3 时 0.75π），
+  wrapDiffuse/evaluate/furnace 采样帽统一钳 [0,1]。
+- baseColor/subsurfaceColor/sheenColor>1：sheenColor=2 白底
+  furnace 1.35、base=1.5 时 1.48；逐通道钳 [0,1]（与 F_Schlick
+  f0 钳制同纪律）。reflectance 负值旧版平方成正 f0，钳 [0,1]。
+- carbonFiber/fruitSkin specularIntensity 0.9 与 reflectance 推导
+  （4r²=1）差 10% 且无注释：对齐为 1（与 silk/velvet/denim 同式，
+  单测锁全部无 ior 类恒等；有 ior 类豁免不变）。catalog 同步。
+
+roughnessMap 剂量审计（router 新增 `roughnessAudit`，纯函数复刻
+pbrSet 高度归一+roughRGBA）：44 类图均值 vs 名义 roughBase 偏移
+最大 hair +0.084、其余 ≤0.06（cavity 项单向偏移，名义值≠均值）；
+glass 86% 像素钳地板 0.05、brick/fabric/asphalt/grass 26–32%
+钳顶 1。保留判定：glass/water roughBase 0.05/0.08 低于 Filament
+perceptual 下限 0.089——three 侧镜面档本意（env 反射锐度），
+纯核 evaluate 仍按 0.089 钳，两口径差异在此登记不强行统一；
+哑光类钳顶是粗糙变化截断，调 amp 前先跑 roughnessAudit 看 flags。
+
+## 10. OpenPBR 对照指针（2026-12-22）
+
+Filament 基准不变。OpenPBR Surface（ASWF v1.1.2）对照吸收见
+spec/openpbr-mechanisms.md：真缺口补瓣（EON 粗糙漫反射、F82 金属
+边缘、coat 吸收/变暗/粗糙化、specular_weight IOR 调制、SSS/透射
+体积系数、Abbe 色散、薄壁模式）落 detail/openpbr 纯核，参数语义差
+（anisotropy 参数化、specular_color 双义、fuzz≠sheen）与双向转换
+lossy 清单在该规格 §5/§6/§8。拼装分账防双扣见其 §7：一次求值只选
+一套分账，混开新瓣须逐组合白炉复测（未做，PARTIAL）。

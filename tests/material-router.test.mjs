@@ -1,9 +1,9 @@
-// material-router: tileMeters 32 类全覆盖 / repeatFor 反推 / visibilityAudit / autoTile
+// material-router: tileMeters 44 类全覆盖 / repeatFor 反推 / visibilityAudit / autoTile
 import assert from 'node:assert';
 import { CATALOG, CATEGORIES, TILE_METERS, repeatFor, visibilityAudit, matchMaterial, heroColorClearance,
   makeMaterial, saturationGuardParams, srgbToLinear, linearToSrgb, baseColorPixelSrgb,
   parseSrgbColor, desaturateLinear, tintMeanLinear, albedoPixelSrgb,
-  targetColorMultiplier, saturationAudit }
+  targetColorMultiplier, saturationAudit, roughnessAudit }
   from '../adapters/threejs/materials/material-router.js';
 import { pnoise, fbm } from '../adapters/threejs/systems/pbr-texture.js';
 import { sampleBuildingField }
@@ -11,7 +11,7 @@ import { sampleBuildingField }
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
-ok(CATEGORIES.length === 32, '32 categories');
+ok(CATEGORIES.length === 44, '44 categories');
 for (const name of CATEGORIES) {
   ok(Array.isArray(TILE_METERS[name]) && TILE_METERS[name].every(v => v > 0), name + ' tileMeters');
   ok(CATALOG[name].tileMeters === TILE_METERS[name], name + ' catalog tileMeters wired');
@@ -25,7 +25,7 @@ assert.throws(() => repeatFor('nope', [1, 1])); n++;
 assert.throws(() => repeatFor('grass', [0, 1])); n++;
 // 可见性:非光滑类全部肉眼可辨,光滑类豁免且如实标注
 const rows = visibilityAudit();
-ok(rows.length === 32, 'audit 32 rows');
+ok(rows.length === 44, 'audit 44 rows');
 for (const r of rows) ok(r.ok, `${r.name} visible hStd=${r.hStd} tintStd=${r.tintStd}`);
 ok(visibilityAudit('glass').smoothByDesign === true, 'glass smooth exempt');
 ok(visibilityAudit('brick').hStd >= 0.04, 'brick height contrast');
@@ -185,7 +185,7 @@ ok(makeMaterial(FakeTHREE, 'fabric', { noMaps: true, color: 0xd94f26, saturation
   ok(saturationAudit('brick', { color: 0xc81e12 }).hiSat === 1,
     'brick dyed hiSat saturated (absolute dye multiplies saturation)');
   // saturationAudit 形态:全类/子集/单类,默认 albedo 账
-  ok(saturationAudit().length === 32, 'saturationAudit all 32');
+  ok(saturationAudit().length === 44, 'saturationAudit all 44');
   ok(saturationAudit(['sky', 'stone']).length === 2, 'saturationAudit subset');
   const waterRow = saturationAudit('water');
   ok(waterRow.hiSat === 0 && Math.abs(waterRow.meanS - .6726) < .01,
@@ -331,5 +331,28 @@ ok(makeMaterial(FakeTHREE, 'fabric', { noMaps: true, color: 0xd94f26, saturation
     }
   ok(tmax > 1.0 && Math.abs(tsum / tn - .995) < .02,
     `siding tint hash upper half max=${tmax} mean=${tsum / tn}`);
+}
+
+// roughnessAudit:名义 roughBase 不是图均值(cavity 单向偏移),剂量审计锚
+{
+  const rows = roughnessAudit();
+  ok(rows.length === 44, 'roughnessAudit 44 rows');
+  const by = Object.fromEntries(rows.map(r => [r.name, r]));
+  ok(Math.abs(by.hair.meanShift - 0.084) < 0.01, 'hair mean shift max ' + by.hair.meanShift);
+  ok(rows.every(r => r.name === 'hair' || Math.abs(r.meanShift) <= 0.065),
+    'other classes meanShift <=0.065');
+  ok(by.glass.clipLo > 0.8 && by.glass.flags.includes('clipLo'),
+    'glass floor-clipped mirror grade ' + by.glass.clipLo);
+  ok(by.brick.clipHi > 0.25 && by.brick.flags.includes('clipHi'), 'brick top-clipped');
+  ok(by.sky.mean === 1 && by.sky.sd === 0, 'sky constant roughness');
+  ok(roughnessAudit('glass').name === 'glass', 'single-name form');
+  assert.throws(() => roughnessAudit('nope')); n++;
+  // specularIntensity=4*reflectance^2 对齐(无 ior 类;有 ior 类 f0 由 ior 主导豁免)
+  for (const name of CATEGORIES) {
+    const ph = CATALOG[name].physical || {};
+    if (ph.reflectance !== undefined && ph.specularIntensity !== undefined && ph.ior === undefined)
+      ok(Math.abs(ph.specularIntensity - 4 * ph.reflectance ** 2) < 1e-9,
+        `${name} specInt=4r^2 ${ph.specularIntensity} vs ${4 * ph.reflectance ** 2}`);
+  }
 }
 console.log(`material-router.test PASS ${n} assertions`);

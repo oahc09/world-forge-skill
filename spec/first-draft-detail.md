@@ -10,7 +10,7 @@
 
 ## 8. 材质生成件补齐与形体门主角 bbox（2026-12-16 §7 教训落地）
 
-- **tile 米制标定**：32 类全有 `tileMeters`（一周期覆盖真实米数，material-router `TILE_METERS`，与 catalog 模数备注互校）。`makeMaterial(THREE,name,{surfaceMeters:[w,h]})` 按米数反推 repeat；`applyToScene(THREE,scene,'auto',{autoTile:true})` 按 mesh 名路由+bbox 两大边自动 tile。repeat 凭感觉猜=假换（草地 repeat3 铺 360m 实证），新代码禁止裸 repeat 不带 surfaceMeters 依据。
+- **tile 米制标定**：44 类全有 `tileMeters`（一周期覆盖真实米数，material-router `TILE_METERS`，与 catalog 模数备注互校）。`makeMaterial(THREE,name,{surfaceMeters:[w,h]})` 按米数反推 repeat；`applyToScene(THREE,scene,'auto',{autoTile:true})` 按 mesh 名路由+bbox 两大边自动 tile。repeat 凭感觉猜=假换（草地 repeat3 铺 360m 实证），新代码禁止裸 repeat 不带 surfaceMeters 依据。
 - **可见性审计**：`visibilityAudit()` 采样 height/tint 对比度，非光滑类须 hStd≥0.04 或 tintStd≥0.02（换了看不出来=没换）；玻璃/金属/塑料等光滑设计类豁免并标注。32 类实测全过，单测 tests/material-router.test.mjs 108 断言。
 - **形体门主角 bbox**：form 门新增主角色实测+纵深三层（见 §2）。校准：索道 B 候选红色像素为 0、form FAIL 退出码 1（旧代理量全 PASS，declare 主角占幅从未达成）；water v42 纵深/背景层 PASS，主角色 bbox 含倒影宽 0.89 须 declare 口径预声明。
 - **新题复测（帐篷吊桥题）**：独立评审 A 3.00/B 3.10 胜/C 2.90，均值 3.00、增益 +0.10，材质全 2.5，胜者 <3.5 一稿仍未成立；对比索道题主角实测 0→全测到、材质 2.0→2.5、胜者 2.90→3.10。hiSat 全 MISS（帐篷受光洗成鲑鱼粉）——主角色须按受光后实测色 declare 或预留饱和余量。

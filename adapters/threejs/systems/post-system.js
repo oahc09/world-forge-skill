@@ -6,6 +6,10 @@
 import { makeGTAOPass } from './gtao-system.js';
 import { makeSSRPass } from './ssr-system.js';
 import { makeSSGIPass, probeStrengthScale } from './ssgi-system.js';
+// 单一来源: 透镜偏折公式只在 vfx-gameplay 定义一份 (纯核 lensDeflection
+// + GLSL BLACK_HOLE_LENS_GLSL 同构), post 链 import 复用不复制, 防漂移。
+// vfx-gameplay 不 import 本文件, 无环。
+import { BLACK_HOLE_LENS_GLSL, lensDeflection } from './vfx-gameplay.js';
 
 // ---- bloom 阈值标定(作用于 tonemap 前 HDR 线性值) ----
 // 阈值必须 >1 才只让 emissive/太阳盘溢光; 夜景光源 emissive 2-3, 阈值 .8-1;
@@ -242,6 +246,106 @@ export const DOFShader = {
     }`,
 };
 
+
+// ---- 黑洞透镜扭曲 + 冲击帧反相/色差 (2026-12-22 post 闭合) ----
+// 透镜在 tonemap 前 HDR 域 (DOF 后、Bloom 前): 弯折全部光含辉光源,
+// bloom 再对弯折后的亮部溢光; 冲击帧反相/色差在 ACES 后显示域
+// (反相 1-c 只在显示值有意义, HDR 域 1-c 会出负色), FXAA 前。
+// 两 pass 均 opt-in: makePostChain 不传 lens/impact 时不建 pass,
+// 现有链 pass 列表逐位不变; 建了但量为 0 时 shader 恒等采样。
+const finiteOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+// ±Infinity 钳到 1/0 (包络量语义: Inf=满量; 旧式 finiteOr 回 0
+// 使 invert=Infinity 反而关掉反相), NaN 回 0
+const clamp01Post = v => v === Infinity ? 1 : v === -Infinity ? 0
+  : Math.min(1, Math.max(0, finiteOr(v, 0)));
+// center 接受 [x,y] 或 {x,y} (Vector2 直传); 分量非有限回 0.5
+const centerOr = c => [finiteOr(c?.[0] ?? c?.x, 0.5),
+  finiteOr(c?.[1] ?? c?.y, 0.5)];
+
+// 包络/调用参数 -> lens uniform 纯映射。center: 屏幕 uv; horizon:
+// 视界屏幕半径 (以屏幕高为单位, 与 BLACK_HOLE_LENS_GLSL 口径一致,
+// radius 为别名); strength 默认沿用 lensDeflection 起始带 0.32;
+// aspect = 宽/高。非有限值回退、负半径/强度钳 0, 永不产 NaN。
+export function lensUniformsFor({ center, horizon, radius, strength, aspect } = {}) {
+  const h = Math.max(0, finiteOr(horizon ?? radius, 0.12));
+  return {
+    uCenter: centerOr(center),
+    uHorizon: h,
+    uStrength: Math.max(0, finiteOr(strength, 0.32)),
+    // aspect<=0 回 1: 旧式钳 1e-4 使 r 恒小于视界、透镜静默失效
+    uAspect: aspect > 0 && Number.isFinite(aspect) ? aspect : 1,
+  };
+}
+// CPU 镜像 (与 shader 同语义, 单测/调用方预演用): 强度或半径为 0、
+// 视界内均恒等 (视界内不移采样点, 前景吸积盘不被吃、黑影由几何
+// 本体给出); 视界外沿径向外推 lensDeflection 量。
+export function lensUvFor(uv, opts = {}) {
+  const { uCenter, uHorizon, uStrength, uAspect } = lensUniformsFor(opts);
+  const out = [finiteOr(uv?.[0], 0), finiteOr(uv?.[1], 0)];
+  if (uStrength <= 0 || uHorizon <= 0) return out;
+  const dx = (out[0] - uCenter[0]) * uAspect, dy = out[1] - uCenter[1];
+  const r = Math.hypot(dx, dy);
+  if (r <= uHorizon) return out;
+  const defl = lensDeflection(r, { horizon: uHorizon }, { strength: uStrength });
+  // 与 shader 同语义: 采样点钳 [0,1] (旧式大强度 CPU 镜像越界
+  // 到 1.16, 与 shader clamp 结果不一致)
+  const cl = v => Math.min(1, Math.max(0, v));
+  return [cl(out[0] + (dx / r) * defl / uAspect),
+    cl(out[1] + (dy / r) * defl)];
+}
+export const BlackHoleLensShader = {
+  uniforms: { tDiffuse: { value: null }, uCenter: { value: [0.5, 0.5] },
+    uHorizon: { value: 0.12 }, uStrength: { value: 0.32 },
+    uAspect: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uCenter;
+    uniform float uHorizon, uStrength, uAspect; varying vec2 vUv;
+    ${BLACK_HOLE_LENS_GLSL}
+    void main(){
+      if (uStrength <= 0.0 || uHorizon <= 0.0) {
+        gl_FragColor = texture2D(tDiffuse, vUv); return;
+      }
+      vec2 suv = clamp(blackHoleLensUv(vUv, uCenter, uHorizon,
+        uStrength, uAspect), 0.0, 1.0);
+      gl_FragColor = texture2D(tDiffuse, suv);
+    }`,
+};
+
+// 冲击帧 state 包络 (impactFrameState 的 invert/chroma, 0..1) ->
+// shader 参数: uInvert 直通 (显示域 mix 到 1-c); uChroma 换算为
+// 径向采样偏移上限 (uv, 画面角部达到上限、边缘中点为上限/√2,
+// 中心为 0; shader 因子 √2 使 MAX 名实相符)。量全 0 恒等。
+export const IMPACT_CHROMA_MAX_UV = 0.014;
+export function impactUniformsFor({ invert = 0, chroma = 0, center } = {}) {
+  return {
+    uInvert: clamp01Post(invert),
+    uChroma: clamp01Post(chroma) * IMPACT_CHROMA_MAX_UV,
+    uCenter: centerOr(center),
+  };
+}
+export const impactInvertColor = (c, invert) => {
+  const k = clamp01Post(invert);
+  return c.map(v => finiteOr(v, 0) * (1 - k) + (1 - finiteOr(v, 0)) * k);
+};
+export const ImpactFrameShader = {
+  uniforms: { tDiffuse: { value: null }, uInvert: { value: 0 },
+    uChroma: { value: 0 }, uCenter: { value: [0.5, 0.5] } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uInvert, uChroma;
+    uniform vec2 uCenter; varying vec2 vUv;
+    void main(){
+      if (uInvert <= 0.0 && uChroma <= 0.0) {
+        gl_FragColor = texture2D(tDiffuse, vUv); return;
+      }
+      vec2 off = (vUv - uCenter) * (uChroma * 1.41421356);
+      vec3 c = vec3(
+        texture2D(tDiffuse, clamp(vUv + off, 0.0, 1.0)).r,
+        texture2D(tDiffuse, vUv).g,
+        texture2D(tDiffuse, clamp(vUv - off, 0.0, 1.0)).b);
+      gl_FragColor = vec4(mix(c, 1.0 - c, uInvert), 1.0);
+    }`,
+};
+
 // 组装 post 链。classes: {EffectComposer, RenderPass, ShaderPass, UnrealBloomPass}(addons 注入)
 // exposure: 沿用 EV 标定值(renderer.toneMappingExposure 原值传进来)。
 // 链序: Render -> SSAO -> DOF -> Bloom -> ACES(+暗角/颗粒) -> FXAA。
@@ -252,7 +356,12 @@ export const DOFShader = {
 // 着色/时域闪烁靠 specular AA/TAA(spec/graphics-foundations.md §3), 三者不可互冒。
 // ao: 'gtao'(方向性升级, 默认推荐) | 'ssao'(旧各向同性, bypass 对照保留) | false。
 //   旧 ssao:true 等价 ao:'ssao'(向后兼容); ao 为对象时 {type:'gtao', radius, ...}。
-// ssr/ssgi: 默认关(opt-in 不回归)。链序 Render->AO->SSGI->SSR->DOF->Bloom->ACES->FXAA,
+// lens/impact: 默认关(opt-in 不回归, 不传不建 pass)。lens:true|{center,
+//   horizon|radius,strength} 插 DOF 后 Bloom 前 (HDR 域); impact:true|
+//   {invert,chroma,center} 插 ACES 后 FXAA 前 (显示域)。运行时用返回的
+//   setLens({center,horizon,strength}) / setImpact(state) 喂量 (state 即
+//   impactFrameState 返回值); pass 未建时 setter 返回 false 不静默建链。
+// ssr/ssgi: 默认关(opt-in 不回归)。链序 Render->AO->SSGI->SSR->DOF->Lens->Bloom->ACES->Impact->FXAA,
 //   均在 tonemap 前线性域, 复用深度预通道。SSGI 先于 SSR: 反射采样含近场反弹的
 //   颜色; 与 TAA 同开时 TAA 替代 RenderPass, 本链 AO/SSGI/SSR 在累积色后、深度为
 //   当前帧(jitter 亚像素差声明)。ssgi 对象可带 {strength, probeStrength, onProbeScale}:
@@ -260,7 +369,7 @@ export const DOFShader = {
 export function makePostChain(THREE, renderer, scene, camera, classes, {
   bloom = 'night', exposure = 1, fxaa = true, msaa = 4,
   ssao = false, ao = null, dof = false, vignette = 0, grain = 0,
-  ssr = false, ssgi = false,
+  ssr = false, ssgi = false, lens = false, impact = false,
 } = {}) {
   const aoOpt = ao ?? (ssao ? (typeof ssao === 'object' ? { type: 'ssao', ...ssao } : { type: 'ssao' }) : false);
   const aoType = aoOpt ? (typeof aoOpt === 'string' ? aoOpt : (aoOpt.type ?? 'gtao')) : false;
@@ -326,6 +435,14 @@ export function makePostChain(THREE, renderer, scene, camera, classes, {
     bindDepth(dofPass);
     composer.addPass(dofPass);
   }
+  let lensPass = null;
+  if (lens) {
+    lensPass = new ShaderPass(BlackHoleLensShader);
+    const u = lensUniformsFor({ aspect: size.x / size.y,
+      ...(typeof lens === 'object' ? lens : {}) });
+    for (const k of Object.keys(u)) lensPass.uniforms[k].value = u[k];
+    composer.addPass(lensPass);
+  }
   const bp = typeof bloom === 'string' ? bloomPreset(bloom) : bloom;
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), bp.strength, bp.radius, bp.threshold);
   composer.addPass(bloomPass);
@@ -334,6 +451,13 @@ export function makePostChain(THREE, renderer, scene, camera, classes, {
   outPass.uniforms.uVignette.value = vignette;
   outPass.uniforms.uGrain.value = grain;
   composer.addPass(outPass);
+  let impactPass = null;
+  if (impact) {
+    impactPass = new ShaderPass(ImpactFrameShader);
+    const u = impactUniformsFor(typeof impact === 'object' ? impact : {});
+    for (const k of Object.keys(u)) impactPass.uniforms[k].value = u[k];
+    composer.addPass(impactPass);
+  }
   let fxaaPass = null;
   if (fxaa) {
     fxaaPass = new ShaderPass(FXAAShader);
@@ -353,9 +477,30 @@ export function makePostChain(THREE, renderer, scene, camera, classes, {
     scene.overrideMaterial = prevOverride;
     hidden.forEach(o => o.visible = true);
   };
+  // 部分更新: undefined 字段视为未传, 不重置现值 (旧式
+  // setLens({strength:0}) 会把 center 重置回 [0.5,0.5])
+  const defined = o => Object.fromEntries(
+    Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
+  const setLens = opts => {
+    if (!lensPass) return false;
+    const cur = { center: lensPass.uniforms.uCenter.value,
+      horizon: lensPass.uniforms.uHorizon.value,
+      strength: lensPass.uniforms.uStrength.value,
+      aspect: lensPass.uniforms.uAspect.value };
+    const u = lensUniformsFor({ ...cur, ...defined(opts) });
+    for (const k of Object.keys(u)) lensPass.uniforms[k].value = u[k];
+    return true;
+  };
+  const setImpact = state => {
+    if (!impactPass) return false;
+    const u = impactUniformsFor({ center: impactPass.uniforms.uCenter.value,
+      ...defined(state) });
+    for (const k of Object.keys(u)) impactPass.uniforms[k].value = u[k];
+    return true;
+  };
   return {
     composer, bloomPass, outPass, fxaaPass, ssaoPass, aoPass: ssaoPass, aoType, dofPass, hdrRT,
-    ssrPass, ssgiPass,
+    ssrPass, ssgiPass, lensPass, impactPass, setLens, setImpact,
     depthTexture: depthRT ? depthRT.texture : null,
     render: (time = 0) => { renderDepth(); outPass.uniforms.uTime.value = time; composer.render(); },
     setSize: (w, h) => {
@@ -365,6 +510,7 @@ export function makePostChain(THREE, renderer, scene, camera, classes, {
       if (ssaoPass?.setSize && aoType === 'gtao') ssaoPass.setSize(w * p, h * p);
       if (ssrPass) ssrPass.setSize(w * p, h * p);
       if (ssgiPass) ssgiPass.setSize(w * p, h * p);
+      if (lensPass && h > 0) lensPass.uniforms.uAspect.value = w / h;
       for (const pass of [ssaoPass, dofPass, fxaaPass, ssrPass, ssgiPass])
         if (pass?.uniforms?.uTexel) pass.uniforms.uTexel.value = [1 / (w * p), 1 / (h * p)];
     },

@@ -65,7 +65,7 @@ PARTIAL，不许静默跳过。降级条件：flat-illustration/ui 风格或
 
 ### 7.2 逐件材质类标定强制引用
 hero/support 件（不可豁免）与占幅 ≥2% 的件逐件声明：id/role/
-screenShare、materialClass（catalog 32 类之一；无命中不猜，
+screenShare、materialClass（catalog 44 类之一；无命中不猜，
 custom 须带标定来源）、calibrationRef（指向
 catalog/material-catalog.md / material-router / 本文件 /
 render-systems / color-and-light 的指针）、source

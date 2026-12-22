@@ -11,7 +11,7 @@
 - **PIC-lite 气体** createGas/stepGas/seekGas: 18³ 网格 scatter→浮力→压力投影→gather，障碍球投影，seek 回退重置重放；渲染按重叠数反解 alpha cap 防饱和气球，mist 噪声侵蚀边。
 - **时序组合** curveEval/layerCurves（5 通道含 progress 时间重映射）、resolveTimeline（单父事件链 cue/end/follow、环检测）、detachLayer 冻结、transformLayer 6 旋钮+maxScale 预检、travelOffset 发射器路径。
 - **排序/LOD/足迹** bucketSortOrder 256 桶远→近、lodWeight 稳定下标尾部先退（地板 25%/12、accent 豁免）、footprintSpread 能量守恒扩散、fxBudgetAudit 硬预算（24 层/8192 粒子/空间层≤6/overlap 估算）。
-- **画面层补件（Unity VFX 映射 §1.10）** ramp 多段渐变（线性 HDR 值）/size·alpha 随龄曲线/spin 旋转随龄/stretch 速度拉伸 billboard/flame·smoke fbm 侵蚀溶解+glow 柔径向 sprite/curlNoise3 真无散湍流（forces.curl）/软粒子深度淡出（setSoftDepth，RGBADepthPacking alpha 最高位）/地面反馈 makeGroundFeedback（冲击环/焦痕/填充光晕池，groundFeedbackState 纯函数）/flipbookFrame 量化/bolt 分叉层（spread>0.55 时每支从主干中段出发向外下方锯齿延伸并空中收尾，防锥形蛛网）。配方四道见 systems/vfx-recipes。
+- **画面层补件（Unity VFX 映射 §1.10）** ramp 多段渐变（线性 HDR 值）/size·alpha 随龄曲线/spin 旋转随龄/stretch 速度拉伸 billboard/flame·smoke fbm 侵蚀溶解+glow 柔径向 sprite/curlNoise3 真无散湍流（forces.curl）/软粒子深度淡出（setSoftDepth，RGBADepthPacking alpha 最高位）/地面反馈 makeGroundFeedback（冲击环/焦痕/填充光晕池，groundFeedbackState 纯函数）/flipbookFrame 量化/expand2 形态语言形状库 tongue 火舌泪滴侵蚀/crystal 多面冰晶/mote 圆软点/wisp 魂雾缕侵蚀/floc 尘絮团块（FX_SHAPES 追加、旧索引不变）+拖尾连续性 streak/trailFade/headTaper（默认旧值）/bolt 分叉层（spread>0.55 时每支从主干中段出发向外下方锯齿延伸并空中收尾，防锥形蛛网）。配方四道见 systems/vfx-recipes。
 
 ## 用法
 ```js

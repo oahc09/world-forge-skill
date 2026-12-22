@@ -8,7 +8,7 @@
 |---|---|---|
 | archive/materials/presets/grass-tuft.{js,md} | 锥簇=深色尖刺重复感,已被 Bezier 叶 grass-system 取代 | systems/grass-system(大面积)+forms/grass-clump(近景簇) |
 | archive/helpers/three-light.{js,md} | 固定三光无 accent/EV 标定/预算审计,已被 lighting 取代 | systems/lighting |
-| archive/materials/presets/metal.{js,md} | 标量预设无程序化贴图/tile 标定,32 类路由已覆盖 | materials/material-router metal 类+systems/filament-system f0 查表+systems/lighting makeEnvIBL(envmap-darkband 已降棚拍窗条专用档) |
+| archive/materials/presets/metal.{js,md} | 标量预设无程序化贴图/tile 标定,44 类路由已覆盖 | materials/material-router metal 类+systems/filament-system f0 查表+systems/lighting makeEnvIBL(envmap-darkband 已降棚拍窗条专用档) |
 | archive/materials/presets/stone.{js,md} | canvas 噪点单图无层理/节理同源派生,路由 stone 类已覆盖 | materials/material-router stone 类+forms/rock+building-material stoneBase |
 | archive/materials/presets/wood.{js,md} | canvas 木纹单图无 rough/normal/AO 同源,路由 wood 类已覆盖 | materials/material-router wood 类+building-material woodBeam |
 | archive/materials/presets/glass.{js,md} | opacity 近似无折射/厚度衰减,真透射系统已覆盖 | systems/transparent-system(真透射)+building-material glassWindow(建筑窗) |

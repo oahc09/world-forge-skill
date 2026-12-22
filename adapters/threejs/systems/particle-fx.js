@@ -15,7 +15,11 @@
 // 纯函数核可 node 单测 (解析真值/守恒/brute-force 对照), THREE 由调用方注入。
 
 export const TAU = Math.PI * 2;
-export const clamp01 = x => Math.max(0, Math.min(1, x));
+// NaN 钳 0 (旧式 Math.min/max 透传 NaN, ageEnvelope/particleAge
+// 等整条包络链被单个 NaN 污染); ±Infinity 仍钳到 1/0, 合法值不变
+export const clamp01 = x => x === Infinity ? 1 : x === -Infinity ? 0
+  : Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));
+const finiteOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 export const fade = x => { const t = clamp01(x); return t * t * (3 - 2 * t); };
 export const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -53,13 +57,19 @@ export function bandOf(layer, p) {
 export const FX_MOTIONS = ['vortex', 'orbit', 'burst', 'fountain', 'rain',
   'drift', 'nova', 'arc', 'surge', 'debris', 'gas', 'bolt'];
 export const FX_SHAPES = ['spark', 'star', 'mist', 'shard', 'dust', 'petal',
-  'flame', 'smoke', 'glow']; // flame/smoke=fbm侵蚀溶解, glow=柔径向 (Unity VFX 练习补)
+  'flame', 'smoke', 'glow',
+  // expand2 形态语言形状库 (索引追加, 旧形状逐位不变):
+  // tongue 火舌泪滴 / crystal 多面冰晶 / mote 圆软光尘 /
+  // wisp 魂雾侵蚀缕 / floc 尘絮团块
+  'tongue', 'crystal', 'mote', 'wisp', 'floc'];
 export const CONTINUOUS_MOTIONS = ['vortex', 'orbit', 'rain', 'drift', 'fountain'];
 export const SPATIAL_MOTIONS = ['gas', 'debris']; // 占空间层预算 (≤6)
 export const FX_LIMITS = {
   layers: 24, particles: 8192, spatialLayers: 6, keysPerLayer: 32,
   count: [1, 4096], size: [0.001, 1], glow: [0.01, 8], life: [0.1, 20],
-  radius: [0, 5], height: [-5, 5], turns: [-6, 6], spread: [0, 1],
+  // height 上限 6: lightning 配方 bolt 层 height=5.6 (天顶落雷),
+  // 旧上限 5 使 maxScaleFor=0.893, 恒等变换 scale=1 直接抛错
+  radius: [0, 5], height: [-6, 6], turns: [-6, 6], spread: [0, 1],
   trail: [0, 1.5], gravity: [-9.8, 9.8], offset: [-5, 5], delay: [0, 30],
   linger: [0, 3],
 };
@@ -79,10 +89,13 @@ export function fxLayer(partial = {}) {
     bandCount: 3, bandShift: 0, lift: 0, radialProfile: 'bell',
     // 宣传图轮: detail 团块内部明暗对比/侵蚀强度 (1=旧), segments
     // ribbon/bolt 折线段数, taper 拖尾收细率 (0.68=旧)
-    detail: 1, segments: 8, taper: 0.68, lobe: 0,
+    detail: 1, segments: 8, taper: 0.68, lobe: 0, headTaper: 0,
     // bolt 锯齿折线幅度 (0=旧光滑 sin 主干; >0 节点哈希折角+粗细跳变,
     // 治主弧光剑感/分叉涂鸦线, round6 final)
     jag: 0,
+    // expand2 拖尾连续性: streak 沿长条纹幅度 (1=旧, 0=连续光带),
+    // trailFade 沿程能量衰减 (0.85=旧)
+    streak: 1, trailFade: 0.85,
   };
   return Object.assign(l, partial);
 }
@@ -225,15 +238,19 @@ export function ageEnvelope(layer, u) {
 // 粒子年龄: burst/nova 全员近同步 (phase 只错开 8.5%*spread);
 // continuous 周期取模无限循环; 其余单程。
 export function particleAge(layer, p, localTime) {
-  const clock = localTime / layer.life;
+  // life<=0/非有限无年龄可言回 0; spread 钳 [0,1] 防 arc 分母
+  // 1-0.46*spread 变负使年龄反转 (合法 spread 不变)
+  if (!(layer.life > 0) || !Number.isFinite(layer.life)) return 0;
+  const spread = clamp01(layer.spread);
+  const clock = finiteOr(localTime, 0) / layer.life;
   if (layer.motion === 'burst' || layer.motion === 'nova')
-    return clamp01(clock - 0.085 * p.phase * layer.spread);
+    return clamp01(clock - 0.085 * p.phase * spread);
   if (CONTINUOUS_MOTIONS.includes(layer.motion))
     return ((clock + p.phase) % 1 + 1) % 1;
   if (layer.motion === 'arc' || layer.motion === 'surge')
     // 飞行类错峰: 全员同龄会沿同一轨迹叠成实心刃, phase 错开至多 46%*spread
-    return clamp01((clock - p.phase * layer.spread * 0.46)
-      / (1 - layer.spread * 0.46));
+    return clamp01((clock - p.phase * spread * 0.46)
+      / (1 - spread * 0.46));
   return clamp01(clock);
 }
 
@@ -500,12 +517,21 @@ export const lodFromDistance = (distance, full = 12, far = 60) =>
 // (交换律), 只有 normal 混合大团需要; 排序只决定绘制序不改状态。
 export function bucketSortOrder(depths, buckets = 256) {
   const n = depths.length;
+  buckets = Math.min(65536, Math.max(1,
+    Math.floor(finiteOr(buckets, 256))));
   let lo = Infinity, hi = -Infinity;
-  for (const d of depths) { if (d < lo) lo = d; if (d > hi) hi = d; }
+  for (const d of depths) if (Number.isFinite(d)) {
+    if (d < lo) lo = d; if (d > hi) hi = d;
+  }
+  if (lo === Infinity) { lo = 0; hi = 0; }
   const span = hi - lo || 1;
+  // 非有限深度 (相机后/NaN) 按最远处理先画, 不污染计数
+  // (旧式 bucketOf(NaN)=NaN 使 order 出现重复下标+缺号)
+  const bucketOf = d => Number.isFinite(d)
+    ? Math.min(buckets - 1, Math.max(0,
+        Math.floor((d - lo) / span * buckets)))
+    : buckets - 1;
   const counts = new Uint32Array(buckets);
-  const bucketOf = d => Math.min(buckets - 1,
-    Math.floor((d - lo) / span * buckets));
   for (const d of depths) counts[bucketOf(d)]++;
   const starts = new Uint32Array(buckets);
   let acc = 0;
@@ -521,7 +547,9 @@ export function bucketSortOrder(depths, buckets = 256) {
 // 能量除以 (1+fp/r^2) 使总光量 (面积*亮度) 守恒。fp 单位为
 // 世界半径平方 (由像素世界尺寸标定, tuned)。
 export function footprintSpread(radius, footprint) {
-  if (!(footprint > 0) || !(radius > 0)) return { radius, energyScale: 1 };
+  radius = Math.max(0, finiteOr(radius, 0));
+  if (!(footprint > 0) || !Number.isFinite(footprint) || !(radius > 0))
+    return { radius, energyScale: 1 };
   const k2 = 1 + footprint / (radius * radius);
   return { radius: radius * Math.sqrt(k2), energyScale: 1 / k2 };
 }
@@ -532,9 +560,11 @@ export function footprintSpread(radius, footprint) {
 // progress 是时间重映射 (单调 0->1 端点锁定, 校验在 audit), 不是倍率。
 export const CURVE_CHANNELS = ['glow', 'scale', 'color', 'progress', 'heat'];
 export function curveEval(keys, channel, t, fallback) {
+  if (!Number.isFinite(t)) return fallback;
   let prev = null;
-  for (const k of keys) {
-    if (k.channel !== channel) continue;
+  for (const k of keys || []) {
+    if (!k || k.channel !== channel
+      || !Number.isFinite(k.at) || !Number.isFinite(k.value)) continue;
     if (k.at > t) {
       if (!prev) return k.value;
       let f = (t - prev.at) / (k.at - prev.at);
@@ -588,6 +618,10 @@ export function resolveTimeline(layers) {
     }
     visiting.delete(i);
     l.absDelay = base + (l.delay || 0);
+    // cueAt/life/delay 非有限使 absDelay=NaN 静默毒化整条时序
+    // (makeFxEffect duration 随之 NaN), 作者错误显式抛
+    if (!Number.isFinite(l.absDelay))
+      throw new Error('non-finite absDelay at layer ' + i);
     return l.absDelay;
   };
   layers.forEach((_, i) => resolve(i));
@@ -626,6 +660,13 @@ export function maxScaleFor(layer) {
 }
 export function transformLayer(layer, t = {}, isRoot = true) {
   const { scale = 1, start = 0, lift = 0, intensity = 1, hue = 0, speed = 1 } = t;
+  // 旋钮作者错误显式抛 (同 maxScale 纪律): speed=0 旧式 life=Infinity,
+  // scale=NaN 全层 NaN, intensity 负 glow 为负, 均静默产坏层
+  for (const [k, v] of Object.entries({ scale, start, lift, intensity, hue, speed }))
+    if (!Number.isFinite(v)) throw new Error(`transform ${k} non-finite`);
+  if (scale <= 0) throw new Error('transform scale must be > 0');
+  if (speed <= 0) throw new Error('transform speed must be > 0');
+  if (intensity < 0) throw new Error('transform intensity must be >= 0');
   if (scale > maxScaleFor(layer) + 1e-9)
     throw new Error(`scale ${scale} exceeds maxScale ${maxScaleFor(layer).toFixed(3)}`);
   const l = { ...layer, keys: [...(layer.keys || [])] };
@@ -848,22 +889,32 @@ export function seekGas(st, t01, passes = 5) {
 // 空间层≤6/键≤32。quad 估算含拖尾 8 段; overlap 估算 = Σcount*(2*size)^2
 // / span^2 (全屏等效覆盖层数量级, 填充成本代理, 非帧时间实测)。
 export function fxBudgetAudit(layers, span = 4) {
-  const total = layers.reduce((s, l) => s + l.count, 0);
+  // fail-closed: 非有限字段必须报错 (旧式 NaN 比较恒 false,
+  // count/size/glow/life=NaN 审计 ok=true 放行, 门可被 NaN 绕过);
+  // 求和以 finiteOr 计 0 使 total/quads/overlap 保持可读数值
+  const errors = [];
+  const spanOk = span > 0 && Number.isFinite(span);
+  if (!spanOk) errors.push('span?');
+  const total = layers.reduce((s, l) => s + finiteOr(l.count, 0), 0);
   const spatial = layers.filter(l => SPATIAL_MOTIONS.includes(l.motion)).length;
   const quads = layers.reduce((s, l) =>
-    s + l.count * (l.trail > 0 ? 8 : 1), 0);
-  const overlap = layers.reduce((s, l) =>
-    s + l.count * Math.pow(2 * l.size * (l.motion === 'gas' ? 6 : 1), 2), 0)
-    / (span * span);
-  const errors = [];
+    s + finiteOr(l.count, 0) * (l.trail > 0 ? 8 : 1), 0);
+  const overlap = spanOk ? layers.reduce((s, l) =>
+    s + finiteOr(l.count, 0)
+      * Math.pow(2 * finiteOr(l.size, 0) * (l.motion === 'gas' ? 6 : 1), 2), 0)
+    / (span * span) : Infinity;
   if (layers.length > FX_LIMITS.layers) errors.push('layers>' + FX_LIMITS.layers);
   if (total > FX_LIMITS.particles) errors.push('particles>' + FX_LIMITS.particles);
   if (spatial > FX_LIMITS.spatialLayers) errors.push('spatial>' + FX_LIMITS.spatialLayers);
   layers.forEach((l, i) => {
     if ((l.keys || []).length > FX_LIMITS.keysPerLayer) errors.push(`layer${i} keys>32`);
     if (!FX_MOTIONS.includes(l.motion)) errors.push(`layer${i} motion?`);
-    for (const k of ['count', 'size', 'glow', 'life', 'radius', 'spread', 'trail'])
-      if (l[k] < FX_LIMITS[k][0] || l[k] > FX_LIMITS[k][1])
+    // 全 FX_LIMITS 数值字段查 (旧式只查 7 项, height/turns/delay
+    // 等越界不报; lightning height=5.6 已由上限 6 合法化)
+    for (const k of ['count', 'size', 'glow', 'life', 'radius', 'height',
+      'turns', 'spread', 'trail', 'gravity', 'offset', 'delay', 'linger'])
+      if (!Number.isFinite(l[k]) || l[k] < FX_LIMITS[k][0]
+        || l[k] > FX_LIMITS[k][1])
         errors.push(`layer${i} ${k}=${l[k]} out of range`);
     const prog = (l.keys || []).filter(k => k.channel === 'progress');
     for (let j = 1; j < prog.length; j++)
@@ -882,16 +933,18 @@ export function fxBudgetAudit(layers, span = 4) {
 export function rampEval(stops, u) {
   if (!stops || !stops.length) return [1, 1, 1];
   const t = clamp01(u);
-  if (t <= stops[0][0]) return [...stops[0][1]];
+  const clean = c => [0, 1, 2].map(k => finiteOr(c?.[k], 0));
+  if (t <= stops[0][0]) return clean(stops[0][1]);
   for (let i = 1; i < stops.length; i++) {
     if (t <= stops[i][0]) {
       const [a0, c0] = stops[i - 1], [a1, c1] = stops[i];
       const f = a1 > a0 ? (t - a0) / (a1 - a0) : 1;
       const g = f * f * (3 - 2 * f);
-      return [0, 1, 2].map(k => c0[k] + (c1[k] - c0[k]) * g);
+      const a = clean(c0), b = clean(c1);
+      return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * g);
     }
   }
-  return [...stops[stops.length - 1][1]];
+  return clean(stops[stops.length - 1][1]);
 }
 // 层颜色: 有 ramp 用多段渐变 (u=年龄或 color 通道重映射值), 否则双色 lerp。
 export function layerColorAt(layer, u) {
@@ -903,15 +956,16 @@ export function layerColorAt(layer, u) {
 export function ageCurveEval(keys, u, fallback = 1) {
   if (!keys || !keys.length) return fallback;
   const t = clamp01(u);
-  if (t <= keys[0][0]) return keys[0][1];
+  if (t <= keys[0][0]) return finiteOr(keys[0][1], fallback);
   for (let i = 1; i < keys.length; i++) {
     if (t <= keys[i][0]) {
       const [a0, v0] = keys[i - 1], [a1, v1] = keys[i];
       const f = a1 > a0 ? (t - a0) / (a1 - a0) : 1;
-      return v0 + (v1 - v0) * (f * f * (3 - 2 * f));
+      const a = finiteOr(v0, fallback), b = finiteOr(v1, fallback);
+      return a + (b - a) * (f * f * (3 - 2 * f));
     }
   }
-  return keys[keys.length - 1][1];
+  return finiteOr(keys[keys.length - 1][1], fallback);
 }
 // curl noise: 每分量不依赖自身轴 => 散度恒零 (解析), 两倍频叠加。
 // F=[sin(y)+cos(z), sin(z)+cos(x), sin(x)+cos(y)] 的散度逐项为零;
@@ -936,25 +990,34 @@ export const softFade = (sceneDist, particleDist, range) =>
 // flipbook 帧选择: u 量化到图集格 (帧中心采样约定, 与侵蚀溶解同族:
 // 形状随龄离散演化; 本包程序化侵蚀 sprite 是其无纹理等价物)。
 export function flipbookFrame(u, cols, rows) {
+  cols = Math.max(1, Math.floor(finiteOr(cols, 1)));
+  rows = Math.max(1, Math.floor(finiteOr(rows, 1)));
   const n = Math.max(1, cols * rows);
   const index = Math.min(n - 1, Math.floor(clamp01(u) * n));
   return { index, col: index % cols, row: Math.floor(index / cols) };
 }
 // 地面反馈状态 (冲击环/焦痕/光晕): t 的纯函数, hold=持续光池呼吸。
 export function groundFeedbackState(t, { delay = 0, duration = 1.6, hold = false } = {}) {
+  delay = finiteOr(delay, 0);
+  duration = Math.max(0.01, finiteOr(duration, 1.6));
+  t = finiteOr(t, 0);
   if (t < delay) return { active: false, ringR: 0, ringA: 0, scorchA: 0, glowA: 0 };
   if (hold) {
     const pulse = 0.85 + 0.15 * Math.sin((t - delay) * 2.6);
     return { active: true, ringR: 1, ringA: 0.34 * pulse, scorchA: 0, glowA: 0.92 * pulse };
   }
-  const u = clamp01((t - delay) / Math.max(0.01, duration));
+  const u = clamp01((t - delay) / duration);
   const expand = 1 - Math.pow(1 - Math.min(1, u * 1.7), 3);
   return {
     active: u < 1,
     ringR: 0.12 + 0.88 * expand,
     ringA: fade(u * 40) * fade((1 - u) * 2.4) * (1 - 0.45 * u),
-    scorchA: 0.8 * fade(u * 7) * (1 - 0.5 * fade((u - 0.45) * 2)),
-    glowA: Math.exp(-u * 4.5) * fade(u * 50),
+    // 焦痕尾段 (u>0.82) 收至 0: 旧式 u=1 时 scorchA 仍 0.4,
+    // active 翻 false 使焦痕一帧硬消失 (构建层 visible=active);
+    // u<=0.82 剂量逐位不变, 焦痕仍 outlast 环/光晕
+    scorchA: 0.8 * fade(u * 7) * (1 - 0.5 * fade((u - 0.45) * 2))
+      * (1 - fade((u - 0.82) / 0.18)),
+    glowA: Math.exp(-u * 4.5) * fade(u * 50) * fade((1 - u) * 6),
   };
 }
 
@@ -1043,7 +1106,70 @@ void main(){
     shade = mix(0.55 + 0.8 * n,
       0.22 + 1.25 * pow(n * 0.7 + n2 * 0.48, 1.25), clamp(uDetail - 0.55, 0.0, 1.0));
   }
-  else a = pow(smoothstep(1.0, 0.0, length(q)), 2.4);                // glow 柔径向
+  else if (uShape < 8.5) a = pow(smoothstep(1.0, 0.0, length(q)), 2.4); // glow
+  else if (uShape < 9.5) {                                           // tongue 火舌
+    // 泪滴剖面: 根部圆钝、尖端收细上飘; 噪声只向内侵蚀轮廓,
+    // 内芯亮带沿中轴 (温度梯度), 尖端随龄撕裂脱离感
+    float sway = (vnoise(vec2(vSeed * 31.0, q.y * 1.6 - vMix * 2.2)) - 0.5)
+      * 0.55 * smoothstep(-0.2, 1.0, q.y);
+    vec2 tq = vec2(q.x - sway, q.y);
+    float width = mix(0.78, 0.06, smoothstep(-0.85, 1.0, tq.y));
+    float d = length(vec2(tq.x / max(width, 0.05), (tq.y + 0.18) * 0.82));
+    float n = fbm(uv * (3.0 + 2.0 * uDetail) + vSeed * 37.0
+      + vec2(0.0, -vMix * 2.4));
+    float erode = smoothstep(1.05, 0.35, d + (n - 0.5) * (0.5 + 0.4 * uDetail)
+      + vMix * 0.42 * smoothstep(0.0, 1.0, tq.y));
+    float coreBand = smoothstep(0.55, 0.0, abs(tq.x) / max(width, 0.05))
+      * smoothstep(0.75, -0.55, tq.y);
+    a = erode;
+    shade = 0.38 + 1.15 * coreBand + 0.55 * pow(n, 1.6);
+  }
+  else if (uShape < 10.5) {                                          // crystal 冰晶
+    // 多面切面: 菱形轮廓内 3 个切面明暗分区 + 中脊高光 + 内芯透亮,
+    // 非白纸片 (切面对比是实体读数)
+    float d = abs(q.x) * 0.52 + abs(q.y) * 0.92
+      + 0.1 * abs(q.x * q.y);
+    float facet = q.x > 0.12 * q.y ? 1.18 : (q.x < -0.28 * q.y ? 0.52 : 0.82);
+    float ridge = smoothstep(0.09, 0.0, abs(q.x - 0.06 * q.y));
+    float n = fbm(uv * 4.5 + vSeed * 43.0);
+    a = smoothstep(1.0, 0.72, d + (n - 0.5) * 0.1);
+    shade = facet * (0.72 + 0.5 * n) + ridge * 0.95
+      + 0.5 * smoothstep(0.55, 0.0, length(q));
+  }
+  else if (uShape < 11.5) {                                          // mote 光尘
+    // 圆软点: 小亮核+宽柔晕, 禁方形 (圣光/护盾光点)
+    float d = length(q);
+    a = pow(smoothstep(1.0, 0.0, d), 1.9) * 0.75
+      + smoothstep(0.32, 0.0, d) * 0.85;
+    shade = 0.85 + 0.6 * smoothstep(0.4, 0.0, d);
+  }
+  else if (uShape < 12.5) {                                          // wisp 魂雾
+    // 竖向缕: 上下双端侵蚀收细, 边缘多层噪声破口, 无矩形硬切
+    float sway = (vnoise(vec2(vSeed * 23.0, q.y * 1.3 - vMix * 1.6)) - 0.5)
+      * 0.7 * (0.4 + 0.6 * abs(q.y));
+    vec2 wq = vec2(q.x - sway, q.y);
+    float width = mix(0.34, 0.92, smoothstep(1.0, -0.35, wq.y))
+      * mix(1.0, 0.45, smoothstep(-0.55, -1.0, wq.y));
+    float n = fbm(uv * (2.6 + 1.8 * uDetail) + vSeed * 53.0
+      + vec2(0.0, -vMix * 1.8));
+    float n2 = fbm(uv * (6.0 + 3.0 * uDetail) - vSeed * 61.0
+      + vec2(0.0, -vMix * 2.8));
+    float d = length(vec2(wq.x / max(width, 0.08), wq.y * 0.78));
+    a = smoothstep(1.15, 0.15, d + (n - 0.5) * (0.62 + 0.45 * uDetail)
+      + vMix * 0.3);
+    a *= 0.55 + 0.65 * smoothstep(0.75, 0.0, d);
+    shade = 0.3 + 1.05 * pow(n * 0.68 + n2 * 0.5, 1.3);
+  }
+  else {                                                             // floc 尘絮
+    // 分层团块: 大絮+小絮双尺度侵蚀, 内部明暗, 边缘毛絮非糊片
+    float n = fbm(uv * (2.0 + 1.3 * uDetail) + vSeed * 67.0 + vMix * 0.7);
+    float n2 = fbm(uv * (5.5 + 3.2 * uDetail) + vSeed * 71.0 - vMix * 1.1);
+    float d = length(q * vec2(0.92, 1.05));
+    a = smoothstep(1.05, 0.05, d + (n - 0.5) * (0.58 + 0.5 * uDetail)
+      + (n2 - 0.5) * 0.3 + vMix * 0.26);
+    a = min(1.0, a * (1.15 + 0.6 * n));
+    shade = 0.2 + 1.3 * pow(n * 0.66 + n2 * 0.52, 1.35);
+  }
   a = min(a * uOpacity, uAlphaCap);
   if (uSoftRange > 0.0) { // 软粒子: 与场景表面交界深度淡出 (spec §1.5)
     float packed = unpackDepth(texture2D(uDepthTex, gl_FragCoord.xy / uResolution));
@@ -1060,23 +1186,26 @@ void main(){
 }`;
 const RIBBON_VERT = `
 attribute vec2 aUv; attribute vec4 aData; attribute vec3 aCol;
+uniform float uTrailFade;
 varying vec2 vUv; varying vec3 vCol; varying float vEnergy;
 void main(){
   vUv = aUv;
   vCol = aCol;
-  vEnergy = aData.y * (1.0 - aUv.y * 0.85);
+  vEnergy = aData.y * (1.0 - aUv.y * uTrailFade);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const RIBBON_FRAG = `
 precision highp float;
+uniform float uStreak;
 varying vec2 vUv; varying vec3 vCol; varying float vEnergy;
 void main(){
   // 芯-晕两段剖面: 窄白芯 (能量>1 时靠 bloom 溢) + 宽柔边, 非均匀细线
   float core = smoothstep(0.42, 0.0, abs(vUv.x));
   float halo = smoothstep(1.0, 0.1, abs(vUv.x));
-  // 沿长能量条纹: 节点亮斑/暗段交替, 防均匀细线 (bolt 力量感/丝带体积)
-  float streak = 0.8 + 0.34 * sin(vUv.y * 52.0 + vCol.r * 17.0)
-    + 0.14 * sin(vUv.y * 131.0);
+  // 沿长能量条纹: uStreak=1 旧 (bolt 节点亮斑); 烟花/飞弹设低值
+  // 得连续光带 (虚线段是条纹调制过深, expand2)
+  float streak = 1.0 + uStreak * (-0.2 + 0.34 * sin(vUv.y * 52.0 + vCol.r * 17.0)
+    + 0.14 * sin(vUv.y * 131.0));
   float a = (halo * 0.55 + core * 0.85) * streak;
   if (a * vEnergy < 0.003) discard;
   gl_FragColor = vec4(vCol * vEnergy * a, a * clamp(vEnergy, 0.0, 1.0));
@@ -1106,6 +1235,8 @@ function fxMaterial(THREE, layer, ribbon) {
         : 1 },
       uFootprint: { value: 0 }, uDetail: { value: layer.detail ?? 1 },
       uStretch: { value: layer.stretch || 0 },
+      uStreak: { value: layer.streak ?? 1 },
+      uTrailFade: { value: layer.trailFade ?? 0.85 },
       uSoftRange: { value: 0 }, uDepthTex: { value: null },
       uResolution: { value: new THREE.Vector2(960, 600) },
       uNearFar: { value: new THREE.Vector2(0.1, 100) },
@@ -1274,7 +1405,10 @@ export function makeFxLayer(THREE, layer, { seed = 1, lod = 0 } = {}) {
                   ? Math.pow(1 - u, 0.65) : 1;
                 return base * nodeW * taperK;
               }
-            : null);
+            : (layer.headTaper > 0
+              ? u => (1 - (layer.taper ?? 0.68) * u)
+                  * Math.sqrt(Math.min(1, u / layer.headTaper + 0.04))
+              : null));
         posAttr.array.set(geo.positions, i * segments * 4 * 3);
         uvAttr.array.set(geo.uvs, i * segments * 4 * 2);
         for (let v = 0; v < segments * 4; v++) {
@@ -1375,7 +1509,7 @@ export function makeFxEffect(THREE, layers, { seed = 1, lod = 0 } = {}) {
     return part;
   });
   const duration = Math.max(...resolved.map(l =>
-    (l.absDelay ?? 0) + l.life + (l.linger || 0)), 0);
+    (l.absDelay ?? 0) + finiteOr(l.life, 0) + finiteOr(l.linger, 0)), 0);
   return {
     group, parts, layers: resolved, audit, duration,
     update(time, camera) { for (const p of parts) p.update(time, camera); },
@@ -1390,6 +1524,10 @@ export function makeFxEffect(THREE, layers, { seed = 1, lod = 0 } = {}) {
 // 能量占比 (主体被裁切)。阈值 tuned 起始: white>0.16 警告,
 // edgeEnergy>0.018 警告。pixels 为 RGBA Uint8 数组。
 export function fxQualityMetrics(pixels, width, height, bg = [17, 19, 23]) {
+  width = Math.max(0, Math.floor(finiteOr(width, 0)));
+  height = Math.max(0, Math.floor(finiteOr(height, 0)));
+  if (!pixels || width === 0 || height === 0)
+    return { coverage: 0, white: 0, edgeEnergy: 0, warnings: ['empty'] };
   let covered = 0, white = 0, energy = 0, edgeEnergy = 0;
   const bx = Math.max(1, Math.floor(width * 0.02));
   const by = Math.max(1, Math.floor(height * 0.02));
@@ -1425,13 +1563,16 @@ export const FX_PERF_TIERS = {
   desktop: { particles: 6000, quads: 28000, screens: 8 },
 };
 export function glowCompensation(oldCount, newCount, motion) {
+  oldCount = Math.max(0, finiteOr(oldCount, 0));
+  newCount = Math.max(0, finiteOr(newCount, 0));
   if (['gas', 'debris', 'bolt'].includes(motion) || newCount >= oldCount) return 1;
   return Math.min(1.45, Math.sqrt(oldCount / Math.max(1, newCount)));
 }
 // 气体不透明度 count/尺寸双归一 (防累积过曝, 与 §1.4 cap 并用取小):
 // opacity ∝ sqrt(1000/count) / (0.55 + w^2), w 为归一化宽度。
 export const gasOpacityNorm = (count, w) =>
-  Math.sqrt(1000 / Math.max(1, count)) / (0.55 + w * w);
+  Math.sqrt(1000 / Math.max(1, finiteOr(count, 1000)))
+  / (0.55 + finiteOr(w, 0) ** 2);
 
 
 // 地面反馈件 (Unity VFX decal/ground 层等价物): 冲击环+焦痕+光晕三平面,
@@ -1492,6 +1633,13 @@ export function makeGroundFeedback(THREE, {
   delay = 0, duration = 1.6,
   hold = false, y = 0.02, seed = 1,
 } = {}) {
+  radius = Math.max(0, finiteOr(radius, 2));
+  ring = Math.max(0, finiteOr(ring, 1));
+  scorch = Math.max(0, finiteOr(scorch, 0.7));
+  glow = Math.max(0, finiteOr(glow, 0.8));
+  cracks = Math.max(0, finiteOr(cracks, 0));
+  rune = Math.max(0, finiteOr(rune, 0));
+  y = finiteOr(y, 0.02); seed = finiteOr(seed, 1);
   const group = new THREE.Group();
   const mk = (mode, col, additive, yy, order) => {
     const mat = new THREE.ShaderMaterial({

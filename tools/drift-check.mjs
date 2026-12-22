@@ -65,6 +65,13 @@
  *      未随包 (historical, test not in pack) or drift-exempt:.
  *      Dated evidence in spec/ and per-asset .md are out of scope.
  *                                                             -> FAIL if not
+ *  11. Evidence-ledger section ids unique (2026-12-21): parallel
+ *      lines appending to spec/evidence-ledger.md in the same
+ *      evening both claimed §43; drift passed because nothing
+ *      checked heading ids. "## <n>[a-z]." ids must not repeat
+ *      (letter suffix is the collision escape hatch, keeping
+ *      later ids and already-reported references stable).
+ *                                                             -> FAIL if dup
  *
  * Usage: node drift-check.mjs [--json] [--strict] [--self-test]
  *        (--strict: orphans FAIL; --self-test: check 8+10 negative/
@@ -286,6 +293,10 @@ function specBreakdown(line) {
   const nums = [...line.matchAll(/(\d+) 份/g)].map(m => +m[1]);
   return nums.length > 1 ? { total: nums[0], addends: nums.slice(1) } : null;
 }
+function duplicateLedgerIds(text) {
+  const ids = [...text.matchAll(/^## (\d+[a-z]?)\./gm)].map(m => m[1]);
+  return { ids, dups: [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))] };
+}
 
 if (process.argv.includes('--self-test')) {
   const color = ['| 材质类 | 环境强度系数 |', '|---|---|',
@@ -335,6 +346,8 @@ if (process.argv.includes('--self-test')) {
     ['breakdown sum wrong caught', (() => { const b = specBreakdown('规格层 58 份：原 33 份 + 新增 8 份');
       return reconcileCounts([{ label: 'sum', claimed: b.total, source: 'x' }],
         { sum: b.addends.reduce((a, n) => a + n, 0) }).length; })(), 1],
+    ['ledger dup id caught', duplicateLedgerIds('## 43. a\n## 43. b\n## 44. c').dups.length, 1],
+    ['ledger suffix ids ok', duplicateLedgerIds('## 43a. a\n## 43b. b\n## 44. c').dups.length, 0],
   ];
   for (const [name, got, want] of countCases) {
     const ok = got === want;
@@ -455,7 +468,7 @@ if (process.argv.includes('--self-test')) {
   // every "<n>类" in the layer = material total, or its section
   for (const f of entryFiles) {
     if (!texts[f]) continue;
-    for (const m of texts[f].matchAll(/(自然|建筑|有机)?\s*(\d+)\s*类/g))
+    for (const m of texts[f].matchAll(/(自然|建筑|有机|扩展)?\s*(\d+)\s*类/g))
       claim(m[1] ? `material-${m[1]}` : 'material', m[2], `${f} 类 claim`);
   }
   // material section headings vs their own table rows
@@ -463,15 +476,15 @@ if (process.argv.includes('--self-test')) {
     claim(`material-${s.name}`, s.claimed, `material-catalog ${s.name} heading`);
   for (const f of reconcileCounts(claims, actual)) fails.push(f);
 
-  // material keys: catalog rows == nature/built/organic keys == TILE_METERS
+  // material keys: catalog rows == nature/built/organic/extended keys == TILE_METERS
   const libKeys = {};
-  for (const [name, file] of [['自然', 'nature'], ['建筑', 'built'], ['有机', 'organic']]) {
+  for (const [name, file] of [['自然', 'nature'], ['建筑', 'built'], ['有机', 'organic'], ['扩展', 'extended']]) {
     const src = read(`adapters/threejs/materials/${file}.js`) || '';
-    libKeys[name] = [...src.matchAll(/^ {0,2}([a-z]+): \{\n\s*zh:/gm)].map(m => m[1]);
+    libKeys[name] = [...src.matchAll(/^ {0,2}([a-zA-Z]+): \{\n\s*zh:/gm)].map(m => m[1]);
   }
   const router = read('adapters/threejs/materials/material-router.js') || '';
   const tileBlock = router.match(/TILE_METERS=\{([\s\S]*?)\};/)?.[1] || '';
-  const tileKeys = [...tileBlock.matchAll(/([a-z]+):\[/g)].map(m => m[1]);
+  const tileKeys = [...tileBlock.matchAll(/([a-zA-Z]+):\[/g)].map(m => m[1]);
   const setDiff = (a, b) => a.filter(x => !b.includes(x));
   for (const s of sections) {
     const lib = libKeys[s.name] || [];
@@ -542,6 +555,18 @@ if (process.argv.includes('--self-test')) {
       fails.push(`stored assertion count in ${f}:${ln} (use tests/ pointer, run for the number)`);
   }
   notes.push(`count-claims: claims=${claims.length} spec=${actual.spec} tools=${actual.tools} tests=${actual.tests} forms=${actual.forms} material=${materialTotal} index-entries=${entries.length}/${adapterJs.length} archive-entries=${archEntries.length}/${archJs.length} assertion-exempt=${assertExempt}`);
+}
+
+/* 11. evidence-ledger section ids unique */
+{
+  const ledgerPath = join(refDir, 'evidence-ledger.md');
+  if (!existsSync(ledgerPath)) fails.push('spec/evidence-ledger.md missing');
+  else {
+    const { ids, dups } = duplicateLedgerIds(readFileSync(ledgerPath, 'utf8'));
+    for (const d of dups)
+      fails.push(`duplicate evidence-ledger section id §${d} (parallel append collision; suffix one, e.g. §${d}a/§${d}b)`);
+    notes.push(`ledger: sections=${ids.length} last=§${ids[ids.length - 1]} dup-ids=${dups.length}`);
+  }
 }
 
 const verdict = fails.length ? 'FAIL' : warns.length ? 'WARN' : 'PASS';

@@ -13,7 +13,7 @@
 
 | 流程段 | 进段前必过 | 本段坑数 |
 |---|---|---:|
-| 开工前 | 机制/资产形态判定、类目清单核对 | 2 |
+| 开工前 | 机制/资产形态判定、类目清单核对、spec 装载预算分层 | 3 |
 | declare | 数值靶 + 预算 + hero 色 + ambient 分档预估 + prompt 保真清单/表示默认落盘 | 9 |
 | 灰模 | form 门 + 灰模帧亲眼看 | 3 |
 | 生成 | lint + 生成件审计（tile/计数/绕序）+ 组装率/检索入账 | 19 |
@@ -29,7 +29,8 @@
 | 坑（状态） | 症状 | 根因 | 防法 | 机械检查 |
 |---|---|---|---|---|
 | 判据型资产 ≠ 能力（仅记录） | 规格/判据/审计量齐全，新题一稿仍 2.7–3.3；「理论缺失接近零」但画面不涨 | 判据只会判分不会生成；材质维长期最大差距（3.08 vs 4.25）靠判据补不回形体/材质先验 | 开工前判定手里资产是判据型还是生成件：判据型必须配真生成件（forms/material-router/systems）或多候选搜索宽度，不许用判据齐全冒充可交付 | 无门可拦；目标态 declare 模板加「生成件清单」必填项（落地中）。现状靠 held-out 新题一稿验证暴露（first-draft §6） |
-| 材质类名不存在（人工检查） | 代码引用了 catalog 里没有的材质类/变体，运行时抛错或静默走兜底平色 | 凭印象写类名；32 类类目与变体名以 catalog/material-catalog 与 material-router CATALOG 为唯一事实源，记忆中的名字会漂移 | 写代码前查 catalog 类目表；新类先入 catalog + tileMeters 再引用 | 目标态 lint 静态扫描 makeMaterial/applyToScene 类名字面量 ∈ CATALOG（落地中）；现状 makeMaterial 对未知类抛 `unknown material category`，但必须真跑到该代码路径才暴露，交付前全场景真跑一帧 |
+| 材质类名不存在（人工检查） | 代码引用了 catalog 里没有的材质类/变体，运行时抛错或静默走兜底平色 | 凭印象写类名；44 类类目与变体名以 catalog/material-catalog 与 material-router CATALOG 为唯一事实源，记忆中的名字会漂移 | 写代码前查 catalog 类目表；新类先入 catalog + tileMeters 再引用 | 目标态 lint 静态扫描 makeMaterial/applyToScene 类名字面量 ∈ CATALOG（落地中）；现状 makeMaterial 对未知类抛 `unknown material category`，但必须真跑到该代码路径才暴露，交付前全场景真跑一帧 |
+| spec 全量装载/库存当脑中知识（已机械化） | 72 份 spec 共 1.72MB 装不进单次执行，执行者凭记忆启发式作画、漏读关键 spec 与缺陷分不开（2026-12-21 根因计数） | specsRead 只记读了哪几份、无装载预算：「全读」不现实、「没读」无账，库存被当成已掌握知识 | 开工前 trigger plan 带 specLoad 分层装载：core 按原型必读/primary 题材主 spec/onDemand 逐份 reason，逐份整份字节实测计账，总字节不超档位上限（Lite 192KiB/Standard 256KiB/Pro 384KiB，tuned），超支减按需/升档不自抬上限 | tools/verify.mjs trigger 预检 validateSpecLoad：超预算/必读缺失/总字节造假/与 specsRead 双向对不上（用了没装·装了不用）FAIL，无 specLoad 旧 plan 封顶 PARTIAL（validation-protocol §14.7） |
 
 ## 2. declare
 
@@ -59,7 +60,7 @@
 |---|---|---|---|---|
 | 注释吞代码（已机械化） | 整层消失/instanceCount=0，代码看似写了其实在 `//` 后面；复现 9 次 | 行尾注释内续写 `;` 后跟代码形（`x++`/`x=`/`x(` /`}`），人眼扫过当注释 | 注释里写代码示例用反引号包裹整段 + `lint-ok` 豁免逐条可见；计数器自增不许只出现在注释里 | `first-draft-gate lint` FAIL 不许交付；`lint --self-test` 负对照（坏样本全 FAIL/好样本全 PASS），改规则后必跑；drift-check 已集成扫描 |
 | 绕序静默剔除（人工检查） | 参数网格（裙/坡面/ribbon）几何不在画面，投影却还在、审计全绿 | 手写索引绕序反了被 FrontSide 静默剔除，无报错；路面 quad 被下层海洋盖住同形 | 参数网格生成后抽查三角形法线·期望朝向 >0；不确定时 DoubleSide 对照差分定位，再修绕序不长期靠 DoubleSide 掩盖 | 目标态 lint/生成审计加绕序点积抽样（落地中）；现状亲眼确认机制本体可见 + DoubleSide 开关差分帧（geology-assets §11） |
-| 材质假换 tile（已机械化） | 「换了材质」画面没变：草地 repeat 3 铺 360m、纹理一格 48m 不可读 | repeat 凭感觉猜、与 surfaceMeters 脱钩；tile 尺度/法线强度未标定到肉眼可辨 | 32 类 tileMeters 米制标定，`makeMaterial(...,{surfaceMeters})` 反推 repeat 或 applyToScene autoTile；新代码禁裸 repeat 无米制依据 | `visibilityAudit()`：非光滑类 hStd ≥0.04 或 tintStd ≥0.02，换了看不出来=没换；目标态 lint 扫裸 repeat（落地中） |
+| 材质假换 tile（已机械化） | 「换了材质」画面没变：草地 repeat 3 铺 360m、纹理一格 48m 不可读 | repeat 凭感觉猜、与 surfaceMeters 脱钩；tile 尺度/法线强度未标定到肉眼可辨 | 44 类 tileMeters 米制标定，`makeMaterial(...,{surfaceMeters})` 反推 repeat 或 applyToScene autoTile；新代码禁裸 repeat 无米制依据 | `visibilityAudit()`：非光滑类 hStd ≥0.04 或 tintStd ≥0.02，换了看不出来=没换；目标态 lint 扫裸 repeat（落地中） |
 | InstancedMesh.count 溢出（人工检查） | 整图崩坏、未初始化矩阵的实例满天飞 | 密度只控 count 却不钳制，count > placements.length 读未初始化矩阵 | 放置同种子全量生成、密度档 count 必须钳制 ≤ placements.length；改密度档先算 placements 再设 count | 目标态 lint 扫 `.count =` 无钳制表达式（落地中）；现状生成代码人工核对钳制 + 首帧亲眼看（geology-mountains detail） |
 | GLSL 保留字（仅记录） | shader 编译失败、整批材质消失，报错指向看似无辜的变量名 | 用了 GLSL 保留字/内置名作变量或函数名，不同驱动严格度不一、本机过真机挂 | 变量名避开保留字与内置函数同名；注入代码加前缀命名空间；新 shader 先在目标链真编译一帧再批量铺 | 目标态 lint 加 GLSL 保留字表扫描注入字符串（落地中）；现状靠首帧核图 + 控制台编译错误检查（见 §5 shader 整批消失） |
 | #ifdef 嵌表达式（人工检查） | shader 编译失败整批消失（片元颗粒注入实证） | 预处理指令嵌进表达式中间，GLSL 预处理器要求指令独立成行 | 中间变量承接条件分支，`#ifdef` 独立行；注入模板先单材质试编译再全场 | 目标态 lint 扫 shader 字符串中非行首 `#`（落地中）；现状亲眼核图拦截 + 编译错误必查 |
@@ -115,6 +116,7 @@
 | 坑（状态） | 症状 | 根因 | 防法 | 机械检查 |
 |---|---|---|---|---|
 | 样本口径错误（人工检查） | 「近 24 小时案例」混入旧案例、封面图与普通截图混池平均把饱和度方向看反、样本平均冒充接近目标 | 样本选择标准（日期窗/prompt 可得性/层级）未先验证；Astra 列混封面 4 题 + 拼图 1 题 + 普通 7 题 | 报数先报口径：样本构成、分层行单列、失败分母在场；达标比报最硬相关分母不报友好平均；SKIP 不计 PASS、缺指标不缩分母 | 目标态报告模板口径字段必填（落地中）；现状 density-gate 缺指标记 SKIP 不计 PASS 为范例，报告人工自查分母与分层 |
+| 首帧帧型错位（已机械化） | 原版截图是菜单/标题屏或 3/4 肖像，我方拿侧面立面 gameplay 帧去比，差距归因全错位（2026-12-21 #1049 菜单屏、#1016/#918/#921 3/4 肖像） | declare 只核身份件不核帧型与机位方位角，默认侧面立面 | declare composition.shot 声明帧型+方位角（起始带 18–65°），与原版帧型不一致分帧型报结论 | tools/prompt-fidelity-gate.mjs composition.shot：缺声明 PARTIAL、帧型不一致 WARN、方位角出带无理由 WARN（validation §15.6） |
 | 测试口径冒充效果结论（已机械化） | 无逐字 prompt 的题材重构、软件单帧 Lite、投入不对称的对照被当效果定数引用；旧 72h 批 8/10 无 prompt（2026-12-20 整批作废） | 入选标准未先核（日期/prompt 原文/演示/档位），胜负结论强度超过证据强度 | 效果结论只认 prompt+演示双齐、日期核实、完整流程实渲档；B 级转录分段报；等预算 D 列测净增益，Δnet≤0 写「投入不对称未证实」（validation-protocol §14） | tools/verify.mjs ledger（双齐入选门）/budget（等预算账）机械校验；旧口径引用必须带作废标记（§14.0） |
 
 ---

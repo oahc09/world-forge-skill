@@ -1,6 +1,10 @@
-// materials/material-router @approx 物品-材质匹配系统:32类材质全库(自然10+建筑12+有机10)
+// materials/material-router @approx 物品-材质匹配系统:44类材质全库(自然10+建筑12+有机10+扩展12)
 // 每类:PBR参数+程序化height/tint贴图+physical扩展+keywords路由。THREE注入,纯函数核可node单测。
-// tint约定:nature/built=绝对色sRGB[0,1](map时color设白);organic=线性乘子
+// tint约定:nature/built=绝对色sRGB[0,1](map时color设白);organic=线性乘子;
+//   extended 逐类声明 tintMode(条目优先于组默认)。physical 中 three 无同名字段的
+//   Filament 档参数(reflectance/diffuseTransmission/sub-surface 等)不进构造参数
+//   (免 setValues 警告),存 userData.physicalExtras 并挂材质同名属性供宿主消费;
+//   masks 场函数生成对应 *Map;translucency>0 注入 onBeforeCompile 背光透射项。
 //   (albedo线性=color线性×tint)。合成一律在线性空间,写canvas前只编码一次sRGB
 //   (见baseColorPixelSrgb;THREE.Color分量是线性,直写sRGB canvas=双转换读红)。
 // 用法:matchMaterial('冰山')→'ice';makeMaterial(THREE,'ice',{seed,surfaceMeters:[w,h],color?})→MeshPhysicalMaterial
@@ -11,11 +15,16 @@
 import {NATURE} from './nature.js';
 import {BUILT} from './built.js';
 import {ORGANIC} from './organic.js';
-import {pbrSet} from '../systems/pbr-texture.js';
+import {EXTENDED} from './extended.js';
+import {pbrSet,heightField,roughRGBA} from '../systems/pbr-texture.js';
+export {EXTENDED,SSS_PRESETS,SSS_APPROXIMATION,layeredWeathering,
+  weatherMaskFields,translucencyTerm} from './extended.js';
 
 export const CATALOG={};
-for(const [group,lib,mode] of [['nature',NATURE,'absolute'],['built',BUILT,'absolute'],['organic',ORGANIC,'multiply']])
-  for(const [name,e] of Object.entries(lib)) CATALOG[name]={...e,group,tintMode:mode};
+for(const [group,lib,mode] of [['nature',NATURE,'absolute'],['built',BUILT,'absolute'],
+    ['organic',ORGANIC,'multiply'],['extended',EXTENDED,'multiply']])
+  for(const [name,e] of Object.entries(lib))
+    CATALOG[name]={...e,group,tintMode:e.tintMode||mode};
 export const CATEGORIES=Object.keys(CATALOG);
 
 // tile 米制标定:一格贴图(1周期)覆盖的真实米数 [宽,高],来源=各 height 场内模数
@@ -27,7 +36,10 @@ export const TILE_METERS={
   marble:[2,2],metal:[0.6,0.6],rust:[1,1],glass:[1,1],plastic:[0.4,0.4],
   rubber:[0.5,0.5],ceramic:[0.6,0.6],
   fabric:[0.3,0.3],skin:[0.25,0.25],hair:[0.2,0.3],fur:[0.3,0.3],leather:[0.5,0.5],
-  paper:[0.3,0.4],feather:[0.15,0.3],bone:[0.3,0.3],shell:[0.2,0.2],wax:[0.3,0.3]};
+  paper:[0.3,0.4],feather:[0.15,0.3],bone:[0.3,0.3],shell:[0.2,0.2],wax:[0.3,0.3],
+  gem:[0.05,0.05],carbonFiber:[0.12,0.12],carPaint:[0.5,0.5],eye:[0.03,0.03],
+  teeth:[0.04,0.04],nail:[0.02,0.02],fruitSkin:[0.12,0.12],oilFilm:[0.4,0.4],
+  soapBubble:[0.15,0.15],silk:[0.3,0.3],velvet:[0.3,0.3],denim:[0.25,0.25]};
 for(const [name,tm] of Object.entries(TILE_METERS)) if(CATALOG[name]) CATALOG[name].tileMeters=tm;
 
 // 表面米数→repeat:四舍五入到整数周期保平铺;下限1(小件整图),上限512防摩尔纹爆表
@@ -43,7 +55,8 @@ export function repeatFor(name,surfaceMeters,opts={}){
 
 // 可见性审计:height/tint 对比度采样。光滑设计类(玻璃/金属等)豁免,其余须肉眼可辨
 // (hStd>=0.04 或 tintStd>=0.02),否则=换了看不出来=假换。纯函数,node 可测。
-const SMOOTH_BY_DESIGN=new Set(['sky','glass','metal','plastic','ceramic','marble','wax','skin','water']);
+const SMOOTH_BY_DESIGN=new Set(['sky','glass','metal','plastic','ceramic','marble','wax','skin','water',
+  'eye','teeth','nail','oilFilm','soapBubble','carPaint','silk']); // 扩展类光滑设计:生物抛光面/薄膜,对比度低是本意
 export function visibilityAudit(name,seed=0,n=48){
   const names=name?[name]:CATEGORIES,rows=[];
   for(const nm of names){
@@ -57,6 +70,41 @@ export function visibilityAudit(name,seed=0,n=48){
     rows.push({name:nm,hStd:+hStd.toFixed(4),tintStd:+tintStd.toFixed(4),
       tileMeters:e.tileMeters,smoothByDesign:smooth,
       ok:smooth||hStd>=0.04||tintStd>=0.02});
+  }
+  return name?rows[0]:rows;
+}
+
+// 粗糙度剂量审计(2026-12-22):roughnessMap 实际分布 vs 名义 roughBase。
+// roughRGBA 的 cavity 项单向(cavity>=0):cavity-rough 均值系统性高于
+// roughBase、cavity-smooth 低于,且图值钳 [0.05,1]——名义值不是均值,
+// 调剂量前先查本审计。实测 44 类均值偏移最大 hair +0.084,其余 <=0.06;
+// glass 86% 像素钳在地板 0.05(amp 基本浪费,镜面档本意,保留);
+// brick/fabric/asphalt/grass 26-32% 钳顶 1(哑光类,粗糙变化被截断)。
+// flags:meanShift>0.08 / clipLo>25% / clipHi>25%(起始带 tuned)。
+// 纯函数复刻 pbrSet 的高度归一+roughRGBA,不建 canvas,node 可测。
+export function roughnessAudit(name=null,{seed=0,size=128}={}){
+  const names=name?[name]:CATEGORIES,rows=[];
+  for(const nm of names){
+    const e=CATALOG[nm];if(!e)throw new Error('unknown material category: '+nm);
+    const base=e.roughBase??e.roughness??0.8,amp=e.roughAmp??0.2;
+    const h=heightField(size,(u,v,s)=>e.height(u,v,s),seed);
+    let mn=9,mx=-9;for(const v of h){mn=Math.min(mn,v);mx=Math.max(mx,v);}
+    if(mx>mn)for(let i=0;i<h.length;i++)h[i]=(h[i]-mn)/(mx-mn);
+    const rgba=roughRGBA(h,size,{base,amp,mode:e.roughMode});
+    let s=0,s2=0,lo=1,hi=0,clipLo=0,clipHi=0;const total=size*size;
+    for(let i=0;i<total;i++){const v=rgba[i*4]/255;
+      s+=v;s2+=v*v;lo=Math.min(lo,v);hi=Math.max(hi,v);
+      if(v<=0.051)clipLo++;if(v>=0.999)clipHi++;}
+    const mean=s/total;
+    const row={name:nm,roughBase:base,roughAmp:amp,roughMode:e.roughMode??'cavity-rough',
+      mean:+mean.toFixed(4),meanShift:+(mean-base).toFixed(4),
+      sd:+Math.sqrt(Math.max(0,s2/total-mean*mean)).toFixed(4),
+      range:[+lo.toFixed(3),+hi.toFixed(3)],
+      clipLo:+(clipLo/total).toFixed(4),clipHi:+(clipHi/total).toFixed(4),flags:[]};
+    if(Math.abs(row.meanShift)>0.08)row.flags.push('meanShift');
+    if(row.clipLo>0.25)row.flags.push('clipLo');
+    if(row.clipHi>0.25)row.flags.push('clipHi');
+    rows.push(row);
   }
   return name?rows[0]:rows;
 }
@@ -295,7 +343,7 @@ const hslSaturation=([r,g,b])=>{
   return d===0?0:(l>0.5?d/(2-mx-mn):d/(mx+mn));
 };
 // 饱和审计:计划使用的材质类在给定染色/目标色/压饱和下的 albedo 饱和账。
-// categories=null 全 32 类,字符串单类返回单行,数组返回行数组。
+// categories=null 全 44 类,字符串单类返回单行,数组返回行数组。
 // 无 color/targetColor 时按类目默认 albedo(absolute=tint 本色,
 // multiply=类目 color×tint);color 走旧乘子染色,targetColor 走反推路。
 // 每行报 hiSat(S>0.85)占比与 meanS,及 sRGB 算术均值/线性均值编码值
@@ -366,10 +414,77 @@ function baseColorTex(THREE,e,size,seed,repeat,plan={}){
   return tex;
 }
 
+// physical 中 three MeshPhysicalMaterial 无同名字段的 Filament 档参数:
+// 不进构造参数(setValues 会警告未知键),存 userData.physicalExtras 并挂
+// 材质同名属性,宿主 SSS/wrap 着色或其它引擎适配层消费。
+const NON_THREE_PHYSICAL=['reflectance','diffuseTransmission',
+  'diffuseTransmissionColor','subsurfaceColor'];
+// 掩码场→three *Map 属性(图乘标量语义;anisotropyMap 在 three 是方向图,
+// 灰度图仅作强度近似,方向靠切线/anisotropyRotation)
+const MASK_MAP_PROPS={metalness:'metalnessMap',clearcoat:'clearcoatMap',
+  clearcoatRoughness:'clearcoatRoughnessMap',sheenRoughness:'sheenRoughnessMap',
+  specularIntensity:'specularIntensityMap',transmission:'transmissionMap',
+  thickness:'thicknessMap',iridescence:'iridescenceMap',anisotropy:'anisotropyMap'};
+function maskTex(THREE,field,size,seed,repeat){
+  const c=document.createElement('canvas');c.width=c.height=size;
+  const g=c.getContext('2d'),img=g.createImageData(size,size);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const v=Math.min(1,Math.max(0,field(x/size,y/size,seed)))*255;
+    const i=(y*size+x)*4;
+    img.data[i]=img.data[i+1]=img.data[i+2]=v;img.data[i+3]=255;
+  }
+  g.putImageData(img,0,0);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=4;
+  if(THREE.NoColorSpace!==undefined)tex.colorSpace=THREE.NoColorSpace; // 线性数据图,不做 sRGB 解码
+  if(repeat)tex.repeat.set(repeat[0],repeat[1]);
+  return tex;
+}
+const translucencyOf=e=>typeof e.translucency==='number'
+  ?{amount:e.translucency}:e.translucency;
+// 背光透射注入:与 extended.translucencyTerm 同式(相位×wrap×厚度衰减),
+// 只用 physical 着色器必有的 normal/vViewPosition/outgoingLight 与
+// directionalLights[0](NUM_DIR_LIGHTS 守卫)。锚点缺失不抛错,
+// userData.translucencyInjected=false 明报(null=尚未编译)。
+function injectTranslucency(THREE,mat,name,tl){
+  mat.userData.translucencyInjected=null;
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.uWfTranslucency={value:tl.amount};
+    shader.uniforms.uWfTranslucencyThickness={value:tl.thickness??.03};
+    shader.uniforms.uWfTranslucencyColor={value:new THREE.Color(tl.color??0xffffff)};
+    const anchor=['#include <opaque_fragment>','#include <output_fragment>']
+      .find(a=>shader.fragmentShader.includes(a));
+    if(!anchor){mat.userData.translucencyInjected=false;return;}
+    shader.fragmentShader=
+      'uniform float uWfTranslucency;\nuniform float uWfTranslucencyThickness;\n'
+      +'uniform vec3 uWfTranslucencyColor;\n'
+      +shader.fragmentShader.replace(anchor,
+        `#if NUM_DIR_LIGHTS > 0
+  {
+    vec3 wfL = directionalLights[0].direction;
+    float wfNoL = dot(normalize(normal), wfL);
+    float wfVoL = dot(normalize(vViewPosition), wfL);
+    float wfPhase = pow(clamp((1.0 - wfVoL) * 0.5, 0.0, 1.0), 3.0);
+    float wfWrap = clamp((uWfTranslucency - wfNoL) / (1.0 + uWfTranslucency), 0.0, 1.0);
+    float wfAtt = exp(-uWfTranslucencyThickness * 30.0);
+    outgoingLight += uWfTranslucencyColor
+      * (uWfTranslucency * wfPhase * (0.3 + 0.7 * wfWrap) * wfAtt)
+      * directionalLights[0].color;
+  }
+#endif
+`+anchor);
+    mat.userData.translucencyInjected=true;
+  };
+  mat.customProgramCacheKey=()=>'wf-translucency:'+name;
+}
+
 // 建材质:opts{seed,size,surfaceMeters:[w,h](按tileMeters反推repeat,优先于猜),repeat(显式覆盖),
 //   color(线性染色乘子,非目标色),targetColor(sRGB目标albedo均值,反推乘子,与color互斥),
 //   desaturate(0..1线性压饱和,配角用),variant,flatShading,transparent,opacity,emissive,emissiveIntensity,
 //   envMapIntensity,roughnessScale,normalScale,noMaps,
+//   masks({field:场函数} 覆盖/补充类目 masks,值 null 禁用该场;noMaps 时仅显式 opts.masks 生成),
+//   metalness(标量覆盖;有 metalness 掩码且未给时标量抬到 1 让图承载),
+//   translucencyInjection(false 关背光透射注入,默认类目 translucency>0 时开),
 //   side('double'|'front',默认取类目 side 如 grass/leaf 双面),
 //   saturationGuard(默认取类目开关如 fabric,高饱和色防 sheen 洗色)}
 export function makeMaterial(THREE,name,opts={}){
@@ -391,24 +506,42 @@ export function makeMaterial(THREE,name,opts={}){
       .map(linearToSrgb))
     :nominalColor;
   const repeat=opts.repeat??(opts.surfaceMeters?repeatFor(name,opts.surfaceMeters,opts):undefined);
+  const physical={...(e.physical||{})};
+  // leaf 的 diffuseTransmission 在 router 侧补齐(nature.js 不改):Filament 档
+  // 漫透射参数,three 无同名字段,经 physicalExtras 供宿主 wrap/SSS 着色消费
+  if(name==='leaf'&&physical.diffuseTransmission===undefined){
+    physical.diffuseTransmission=.5;
+    physical.diffuseTransmissionColor=e.translucency?.color??0x7fb84a;
+  }
+  const physicalExtras={};
+  for(const k of NON_THREE_PHYSICAL)
+    if(k in physical){physicalExtras[k]=physical[k];delete physical[k];}
+  // dispersion three r162+ 才有字段,r160 实渲警告实证(2026-12-22):
+  // 旧版降级 physicalExtras,不警告、不静默丢
+  if('dispersion' in physical&&!(+THREE.REVISION>=162)){
+    physicalExtras.dispersion=physical.dispersion;delete physical.dispersion;}
   const params={
     color:0xffffff,metalness:e.metalness??0,roughness:1, // 图含roughBase,标量须1
     envMapIntensity:opts.envMapIntensity??e.envMapIntensity??1,
-    ...(e.physical||{}),
+    ...physical, // specularColor/specularIntensity/transmission/iridescence 等 three 字段透传
   };
   const side=opts.side??e.side;
   if(side==='double')params.side=THREE.DoubleSide;
   else if(side==='front')params.side=THREE.FrontSide;
   let guard=null;
   if(opts.saturationGuard??e.saturationGuard){
-    guard=saturationGuardParams(effectiveColorHex,e.physical||{});
+    guard=saturationGuardParams(effectiveColorHex,physical);
     if(guard){params.sheen=guard.sheen;params.sheenColor=guard.sheenColor;
       if(opts.envMapIntensity===undefined)
         params.envMapIntensity=Math.min(params.envMapIntensity,guard.envMapIntensityCap);}
   }
   if(opts.flatShading)params.flatShading=true;
   if(opts.vertexColors)params.vertexColors=true;
-  if(opts.transparent!==undefined){params.transparent=opts.transparent;params.opacity=opts.opacity??1;}
+  // physical 声明的 transparent/opacity 须尊重(油膜/肥皂泡);opts 显式给才覆盖
+  if(opts.transparent!==undefined){params.transparent=opts.transparent;
+    params.opacity=opts.opacity??params.opacity??1;}
+  else if(opts.opacity!==undefined)params.opacity=opts.opacity;
+  if(params.opacity!==undefined&&params.transparent===undefined)params.transparent=true;
   if(opts.emissive!==undefined){params.emissive=opts.emissive;params.emissiveIntensity=opts.emissiveIntensity??1;}
   const mat=new THREE.MeshPhysicalMaterial(params);
   mat.name='matlib:'+name;
@@ -424,12 +557,36 @@ export function makeMaterial(THREE,name,opts={}){
     mat.color=new THREE.Color(effectiveColorHex);
     mat.roughness=(e.roughness??0.8)*(opts.roughnessScale??1);
   }
+  // 掩码图:类目 masks 与 opts.masks 合并(opts 优先,null 禁用);未知字段/
+  // 非函数不抛错,记 masksSkipped 明报。noMaps 时仅显式 opts.masks 生成。
+  const maskFields={...(e.masks||{}),...(opts.masks||{})};
+  const masksApplied=[],masksSkipped=[];
+  if(Object.keys(maskFields).length&&(!opts.noMaps||opts.masks)){
+    for(const [field,fn] of Object.entries(maskFields)){
+      const prop=MASK_MAP_PROPS[field];
+      if(!prop||typeof fn!=='function'){masksSkipped.push(field);continue;}
+      mat[prop]=maskTex(THREE,fn,size,seed,repeat);
+      masksApplied.push(field);
+    }
+    // metalnessMap 乘标量:标量<1 封顶图值(rust 裸金属须到 1),未显式给时抬到 1
+    if(masksApplied.includes('metalness')&&opts.metalness===undefined)mat.metalness=1;
+  }else masksSkipped.push(...Object.keys(maskFields));
+  if(opts.metalness!==undefined)mat.metalness=opts.metalness;
+  mat.userData.masksApplied=masksApplied;
+  mat.userData.masksSkipped=masksSkipped;
+  mat.userData.physicalExtras=physicalExtras;
+  for(const [k,v] of Object.entries(physicalExtras))mat[k]=v;
   mat.userData.materialCategory=name;
   mat.userData.variant=opts.variant??null;
   mat.userData.tileMeters=e.tileMeters??null;
   mat.userData.repeat=repeat??[1,1];
   mat.userData.surfaceMeters=opts.surfaceMeters??null;
-  mat.userData.translucency=e.translucency??null; // 宿主 wrap/SSS 着色契约,router 不自行开透射
+  mat.userData.translucency=e.translucency??null; // 宿主 wrap/SSS 着色契约
+  // 背光透射执行:translucency>0 注入 onBeforeCompile(锚点缺失回调内明报 false)
+  const tl=translucencyOf(e);
+  mat.userData.translucencyInjected=false;
+  if(tl?.amount>0&&opts.translucencyInjection!==false)
+    injectTranslucency(THREE,mat,name,tl);
   mat.userData.saturationGuard=guard;
   mat.userData.targetColor=opts.targetColor??null;
   mat.userData.desaturate=desaturate;
@@ -460,7 +617,9 @@ export function applyToScene(THREE,root,map='auto',opts={}){
         if(s[0]>0&&s[1]>0)surfaceMeters=[s[0],s[1]];}
     }
     o.material=makeMaterial(THREE,cat,{...opts,surfaceMeters,
-      transparent:old.transparent||undefined,opacity:old.opacity,
+      // 旧材质不透明时不传 opacity=1,否则盖掉油膜/肥皂泡类目声明的 opacity
+      transparent:old.transparent||undefined,
+      opacity:old.transparent?old.opacity:undefined,
       emissive:old.emissive&&old.emissiveIntensity>0?old.emissive.getHex():undefined,
       emissiveIntensity:old.emissiveIntensity,flatShading:old.flatShading||undefined});
     report.push({mesh:o.name,category:cat,surfaceMeters:surfaceMeters??null,

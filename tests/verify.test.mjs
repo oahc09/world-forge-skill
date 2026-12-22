@@ -2,7 +2,7 @@
 // verify.mjs 验证通路单测: 子命令 + 绕过尝试必被抓.
 // 跑法: node tests/verify.test.mjs (零依赖, spawn exact CLI)
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -587,6 +587,7 @@ try {
           evidence: 'subjectBox bbox 面积份额' },
         largePlanes: [{ id: 'ground', share: 0.2, detail: 'treated',
           treatment: '噪点+伸缩缝' }],
+        shot: { type: 'hero', refType: 'hero', azimuthDeg: 35 },
         backgroundContext: { mode: 'context', layers: ['远山'],
           evidence: '帧上缘剪影' } } },
     material: { style: 'stylized', blindMaterialScore: 3.5,
@@ -643,6 +644,64 @@ try {
   ok('assembly 子命令齐全 PASS 组装率 0.5',
     r.code === 0 && r.json?.verdict === 'PASS'
       && r.json.assemblyRate === 0.5, r.out.slice(-400));
+  // trigger 预检 (validation §14.6): PIL 手写零组装标 skill 必 FAIL,
+  // Standard 全段计划 PASS
+  const trigBad = write('trigger-bad.json', JSON.stringify({
+    tier: 'Lite', claim: 'effect', armLabel: 'skill',
+    renderPipeline: 'pil-2d', representation: 'side-2d',
+    stagesPlanned: ['1', '5', '9', '11'], concepts: 1, variants: 1,
+    adaptersPlanned: [], specsRead: [], gatesPlanned: [] }));
+  r = run('trigger', trigBad, '--json');
+  ok('trigger PIL手写标skill效果臂 FAIL', r.code === 1
+    && r.json?.verdict === 'FAIL' && r.json.errors.length >= 6,
+    r.out.slice(-400));
+  // specLoad 装载预算 (§14.7): 分层+实测总字节+上限内 PASS;
+  // 旧 plan 无 specLoad 封顶 PARTIAL; 超预算 FAIL
+  const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const loadBytes = ps => ps.reduce(
+    (a, p) => a + statSync(join(pkgRoot, p)).size, 0);
+  const trigCore = ['spec/routing.md','spec/visual-design.md',
+    'spec/object-analysis.md','spec/render-quality.md'];
+  const trigSpecs = [...trigCore, 'spec/water-rendering.md',
+    'spec/pitfalls.md'];
+  const trigPlan = {
+    tier: 'Standard', claim: 'effect', prototype: 'spatial',
+    armLabel: 'skill',
+    renderPipeline: 'threejs', representation: '3d',
+    stagesPlanned: ['1','1.5','1.6','2','3','4','5','6','7','8','9','10','11'],
+    concepts: 3, variants: 3,
+    adaptersPlanned: ['systems/lighting'],
+    specsRead: trigSpecs,
+    specLoad: { core: trigCore, primary: ['spec/water-rendering.md'],
+      onDemand: [{ path: 'spec/pitfalls.md', reason: '各段检查点' }],
+      totalBytes: loadBytes(trigSpecs), budgetBytes: 256 * 1024 },
+    gatesPlanned: ['prompt-fidelity','material-floor','frame','verify'] };
+  const trigGood = write('trigger-good.json', JSON.stringify(trigPlan));
+  r = run('trigger', trigGood, '--json');
+  ok('trigger Standard全段+specLoad PASS', r.code === 0
+    && r.json?.verdict === 'PASS' && r.json.utilization === 1
+    && r.json.specLoad?.totalBytes === loadBytes(trigSpecs),
+    r.out.slice(-400));
+  const trigLegacy = { ...trigPlan }; delete trigLegacy.specLoad;
+  r = run('trigger',
+    write('trigger-legacy.json', JSON.stringify(trigLegacy)), '--json');
+  ok('trigger 旧plan无specLoad PARTIAL不FAIL', r.code === 1
+    && r.json?.verdict === 'PARTIAL'
+    && r.json.warnings.some(w => w.includes('specLoad 未声明')),
+    r.out.slice(-400));
+  const trigOver = structuredClone(trigPlan);
+  for (const p of ['spec/color-and-light.md',
+      'spec/biological-assets.md']) {
+    trigOver.specsRead.push(p);
+    trigOver.specLoad.onDemand.push({ path: p, reason: '负对照堆装载' });
+  }
+  trigOver.specLoad.totalBytes = loadBytes(trigOver.specsRead);
+  r = run('trigger',
+    write('trigger-over.json', JSON.stringify(trigOver)), '--json');
+  ok('trigger specLoad超预算 FAIL', r.code === 1
+    && r.json?.verdict === 'FAIL'
+    && r.json.errors.some(e => e.includes('超预算')),
+    r.out.slice(-400));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

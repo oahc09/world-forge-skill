@@ -14,7 +14,7 @@
 | 几何生成 forms/*、DSL 基元（box/rod/ball/beam/arch/egg/ring） | 程序化网格构建（顶点/索引/法线/UV/顶点色写入）、合并静态几何 | 预烘焙网格资产替代；合并不可用则按材质分组提交并声明 draw 增量 |
 | SDF 形体 forms/sdf-form（spec/geometry-theory.md） | CPU 网格化（marching 类）或 SDF raymarch 着色器（二选一声明） | 只用 CPU 网格化路线；raymarch 缺席不影响规格层 |
 | 实例化散布（植被/草/建筑阵列，systems/vegetation-system、grass-system） | 实例化绘制 + per-instance 变换/颜色缓冲 | 静态合并 + 顶点色；实例数上限按 §4 校准后声明 |
-| 材质 catalog/material-catalog.md 32 类 + materials/material-router | PBR 材质（基色/rough/metal/normal/AO 贴图槽）、程序化贴图生成或烘焙上传 | physical 扩展（transmission/sheen/clearcoat/ior/iridescence/anisotropy）无对应字段时忽略该列、靠基色+rough 近似并逐类声明（catalog 已注） |
+| 材质 catalog/material-catalog.md 44 类 + materials/material-router | PBR 材质（基色/rough/metal/normal/AO 贴图槽）、程序化贴图生成或烘焙上传 | physical 扩展（transmission/sheen/clearcoat/ior/iridescence/anisotropy）无对应字段时忽略该列、靠基色+rough 近似并逐类声明（catalog 已注） |
 | 程序化三图（height/tint 同源派生 baseColor/normal/roughness/AO，spec/render-systems.md） | CPU 像素缓冲生成纹理或 GPU 程序纹理；sRGB/linear 采样控制 | 离线烘焙为图片资产随场景交付，参数仍以 catalog 为准 |
 | 光照/IBL（systems/lighting、filament-system、gi-system） | 方向光/点光、环境贴图（cubemap 预滤波或等价）、曝光/tonemap 输出变换 | 无 IBL 时用半球光+方向光近似并声明；输出变换所有权唯一（spec/color-management.md） |
 | 阴影（systems/shadow-system、csm-system、contact-patch） | 阴影贴图（级联可选）、PCF/PCSS 类过滤、阴影相机覆盖控制 | 单级阴影图+接触影贴片；texel 尺寸按 §4 实测声明 |
@@ -31,7 +31,7 @@
 （spec/）与目录层（catalog/）不因引擎缺原语而改写，降级只发生在
 适配层且逐项声明。
 
-## 2. 材质参数传递（catalog 32 类 → 引擎材质字段）
+## 2. 材质参数传递（catalog 44 类 → 引擎材质字段）
 
 参数语义引擎无关（catalog/material-catalog.md 头注为准）：
 
@@ -43,7 +43,7 @@
 | normal | 法线强度 | normalScale 等价字段 |
 | roughBase/Amp/Mode | 程序化粗糙场基底/振幅/模式（cavity-rough/cavity-smooth） | 烘焙进 roughnessMap 或着色器内复算，二选一声明 |
 | physical 扩展 | transmission/thickness/ior/attenuation、sheen、clearcoat、iridescence、anisotropy、specularIntensity、side、translucency | 引擎物理材质同名字段；无字段逐项忽略+近似声明（见 §1 材质行） |
-| tileMeters（material-router TILE_METERS，32 类全覆盖） | 一周期覆盖真实米数 | repeat = surfaceMeters / tileMeters 反推，禁止猜 repeat；UV 尺度约定（u/v 朝向）按 catalog 各类备注 |
+| tileMeters（material-router TILE_METERS，44 类全覆盖） | 一周期覆盖真实米数 | repeat = surfaceMeters / tileMeters 反推，禁止猜 repeat；UV 尺度约定（u/v 朝向）按 catalog 各类备注 |
 | 匹配词 | 物品名→类别路由（长词优先，无命中不猜） | 路由逻辑是纯函数核（§3），引擎侧只消费类别结果 |
 
 ## 3. Three.js 参考实现：可直译纯函数核 vs 须重写
@@ -91,7 +91,7 @@ desktop（默认）1.5M/300/256MB；hero（须声明）2.5M/500/512MB。
    不改断言迁就实现）；
 3. 最小场景冒烟：灰模帧 + 一类 hero 材质 + 阴影 + 输出变换，
    截图过 tools/frame-gate.mjs 与 pixel-assert 负对照，亲眼看帧；
-4. 32 类材质抽查（自然/建筑/有机各至少 2 类含 1 类 physical 扩展）
+4. 44 类材质抽查（自然/建筑/有机各至少 2 类含 1 类 physical 扩展）
    与 Three.js 参考同机位对照，差异逐项归因（字段缺失/色彩链/近似）；
 5. §4 校准清单在目标设备实测，预算档由 tuned 升 measured 或明说未测；
 6. 一道 held-out 新题按 Standard 档（spec/routing.md 执行档位）

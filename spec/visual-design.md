@@ -292,3 +292,51 @@ prompt-fidelity-gate）：
 成立先堆环境配角；预算份额写了不用、实际轮次全烧装饰；
 把概念分当效果证据对外宣称；负空间不设计，组间空隙被
 装饰粒子填满、投影粘连靠辉光掩盖。
+
+## 8. 场景比例:绝对尺度(2026-12-21 检索增量)
+
+占幅判画面占比,绝对尺度判观众读出的世界多大。原理:熟悉尺寸+眼高
+标定给绝对尺度(Gibson horizon ratio,地面站立物高/眼高=(顶-底
+张角)/(地平线-底张角),与距离无关);透视压缩由机位距离决定非
+焦距(像高比=(d+Δ)/d,焦距消去),declare 只写 FOV 不够;运动周期
+∝√L(Froude),大东西动快读作小模型;模糊须与深度相关才改感知
+尺度(Held et al.2010)。纯核 detail/scale-audit。
+
+declare `scalePlan{intent:life-size|monumental|miniature|
+forced-perspective,eyeHeightM,anchors[{class,heightM,layer,px}],
+ladder[sizeM...],camera{distToSubjectM,bgDistM},exaggeration[],
+motionScale,dofIntent}`。门:锚≥2跨≥2纵深层、锚高落熟悉尺寸表
+(成人1.6-1.85/门2.0-2.1/层高2.5-3.0/台阶0.15-0.19/椅面
+0.43-0.48/桌0.72-0.78/栏杆0.9-1.1/砖高0.065-0.085/车高
+1.4-1.6m,estimated;游戏夸张带分开记并入 exaggeration 账)、
+层级阶梯最大/最小比≥2(全场同尺寸=FLAT_SCALE)、地平线比偏差
+≤15%、压缩比=bgDist/subjectDist(<1.3压缩/1.3-2.5中性/>3扩张,
+档界 tuned)、同类夸张 CV≤0.15、周期比 vs √长度比偏差≤25%。
+意图三档:monumental=小锚贴大主体+慢运动+深景深+低机位;
+miniature=俯角+深度相关浅景深+高饱和;life-size=锚全对位。
+验证:盲评加尺度估读问(估读/声明 0.67-1.5,tuned)+去锚 bypass
+估读须漂移+灰模人形标尺帧。forced-perspective 须 viewpointLock,
+orbit/交互禁用。起始带 tuned 未校准,多题标定后升格。
+
+### 8.1 深挖细化（2026-12-22，探针实测后修复）
+
+- **地平线比精确式**：旧张角比 (顶−底)/(地平线−底) 只是小角
+  近似，高大/近距物体误差达 31%（H=10m、d=5m、眼高 1.6
+  误判 MISMATCH）。精确式 H/眼高=1+tan(顶−地平线)/
+  tan(地平线−底)，距离消去（derived）；前提同地面站立、底
+  在地平线下，悬空/坡地/异平面 DEGENERATE 不硬算。
+- **锚审计假 OK 全堵**：未知 class、heightM 非正/NaN 判
+  OFF_BAND；px 缺失判 UNMEASURED（旧版跳过太小检查）；
+  夸张声明回账 exaggerated 列表，不再静默放行。
+- **阶梯中层缺失**：只看 max/min 漏 [100,99,1] 型两极无中层，
+  相邻步比>10（tuned）判 LADDER_GAP；非法尺寸 INVALID_SIZE。
+- **压缩比**：bgDist 须>subjectDist（背景在主体前是声明错误
+  非压缩，旧版读 COMPRESSED）；档界与本节对齐 <1.3/1.3–3/>3
+  （旧代码 2.5 与 spec 3 不一致已统一）。
+- **scalePlan 总闸**：intent 枚举、eyeHeightM/ladder/camera
+  必填、forced-perspective 须 viewpointLock；夸张/运动/地平线
+  声明了就闸。压缩 verdict 本身不判 FAIL（monumental 本就
+  要压缩），只判非法声明。比例极端下锚 px<24 与 monumental
+  意图冲突时以锚可辨识 declare 豁免，不得删锚凑门。
+- PARTIAL 处置：判据层升级，数值带仍 tuned/estimated 未多题
+  标定，盲评尺度估读未跑——PARTIAL 不摘。

@@ -183,6 +183,7 @@ export const BUILT = {
     tint: (u, v, s = 0) => scale3([.72, .74, .76],
       .94 + Math.sin(v * Math.PI * 2 * 160) * .03 + (fbm(u, v, 24, 2, s + 3) - .5) * .07),
     roughBase: .32, roughAmp: .1, roughMode: 'cavity-rough',
+    physical: { anisotropy: .85 }, // 拉丝各向异性高光(沿 u,切线须对齐;three r158+)
     special: 'f0-tint:color/tint即镜面色,无环境贴图时金属必黑——先保证envMap再调参',
     variants: { // F0色表:换金属只换color(+roughness),height/tint拉丝共用;tint基色按color同比例换
       steel:    { zh: '拉丝钢',   color: 0xb8bcc2, roughness: .32 },
@@ -214,7 +215,10 @@ export const BUILT = {
       return mix3(bare, rusty, m);
     },
     roughBase: .88, roughAmp: .18, roughMode: 'cavity-rough',
-    special: '锈层是非金属:理想用metalnessMap=1-rustMask(裸处1/锈处0),标量.15是无图折中',
+    // 锈层是非金属:metalness 掩码与 rustMask 同源(裸金属高/锈区低),
+    // router 生成 metalnessMap 并把标量抬到 1;标量.15 是无图折中
+    masks: { metalness: (u, v, s = 0) => clamp(1 - rustMask(u, v, s)) },
+    special: '锈层是非金属:metalnessMap=1-rustMask(裸处1/锈处0)由 router 掩码接线生成,标量.15是无图折中',
     note: '1周期≈1m铁板;全锈把rustMask阈值降(.25,.45)或seed挑大斑。锈色忌纯橙,须含深褐/黑斑。',
   },
   glass: {

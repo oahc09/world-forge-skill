@@ -560,6 +560,113 @@ spec/score-loop.md §10）：
       来源与抽帧时刻注明
 - [ ] 报告胜率三单列、Δnet 判读、Δgross 只报不判，
       旧口径结论引用带作废标记
+- [ ] trigger plan 带 specLoad 装载预算（分层清单+
+      总字节+上限，§14.7），与 specsRead 双向对账
+
+### 14.6 技能触发预检（2026-12-21 今日 10 例复盘）
+
+病灶：批量测试以 PIL 软件 2D 单帧手写 10 题，零 declare/
+灰模/候选/adapter/门禁，却标 skill 臂——技能未被触发，
+测的是执行者记忆中的启发式（hero 大/三层/接触影/反光
+对位），材质 1.8 与侧面立面是管线天花板不是技能上限。
+§14.1 已规定 Lite 只作 process-only，但无开跑前机械拦截，
+执行者降档无感、报告 PARTIAL 仍被读成技能效果。
+
+修复：开跑前 trigger plan 过机械预检才许生成——
+`node tools/verify.mjs trigger <trigger-plan.json>`
+（纯核 `validateTriggerPlan`，负对照进 self-test）：
+档位/claim/渲染管线/表示/必备段/概念与变体数/
+adaptersPlanned/specsRead（画面类 routing+visual-design+
+object-analysis+render-quality 必读，原型 core 集与
+specLoad 装载预算见 §14.7）/gatesPlanned
+（保真/材质/frame/verify）逐项判。软件 2D 单帧或
+零组装只能标 `skill-heuristics-lite` 且
+claim=process-only；标 skill 作效果结论 FAIL。
+批量题成本高不是降档理由：题数×Standard 成本超预算
+时减题数（如 3 题全流程）不降单题档位，减题声明
+分母。报告必须带触发账：档位/段执行表/组装率/
+specsRead/门禁结果，缺账效果结论封顶 PARTIAL。
+
+### 14.7 spec 预算装载规则（2026-12-21 剩余问题回填）
+
+病灶：72 份 spec 共 1,721,524B（2026-12-21 实测）
+装不进单次执行，库存≠脑中知识；§15.7 的 specsRead
+只记「读了哪几份」，无装载预算时「全读」不现实、
+「凭记忆」无账，漏读与缺陷仍分不开。修复：trigger
+plan 增 `specLoad` 装载声明，开跑前随 §14.6 预检
+机械判（纯核 `validateSpecLoad`，负对照进
+self-test），装载先分层、再计字节、后对账：
+
+**分层清单**（三层必填，无则空数组）：
+
+- `core` 必读核心：集由原型定（随 spec/routing.md
+  启用阶段表，无画面原型不强制视觉四份）。
+  画面类（spatial/static/playable/film）=
+  routing+visual-design+object-analysis+
+  render-quality（2026-12-21 实测合计 109,272B）；
+  system-sim/av = routing+scene-representation+
+  validation-protocol；compare/tooling/research =
+  routing+validation-protocol。必读缺失 FAIL；
+  非必读塞 core 只 WARN，移 primary/onDemand。
+- `primary` 题材主 spec：SKILL §8 路由表对应主
+  spec，effect 结论至少 1 份，缺失 FAIL。
+- `onDemand` 按需：逐份 `{path, reason}` 声明
+  用途，无 reason FAIL；只计 spec/、catalog/ 与
+  SKILL.md，跨层重复 FAIL。
+
+**字节与预算上限**：每份按整份文件字节实测计账
+（节选也按整份计，保守防低报），`totalBytes`
+声明必须等于实测和（逐份字节见预检输出
+`specLoad.entries`，声明不符 FAIL），`budgetBytes`
+为本次装载上限，不得超档位上限——自抬上限无效，
+超支减 onDemand/换主 spec/升档，不抬上限：
+
+| 档位 | 上限 | 依据（tuned 起始档，2026-12-21 实测分布） |
+|---|---:|---|
+| Lite | 192KiB（196,608B） | 画面 core 109,272B + 单份最大主 spec 77,099B（color-and-light）=186,371B，容一份大主 spec、无富余堆按需 |
+| Standard | 256KiB（262,144B） | Lite 构成再容约 3 份中位 spec（中位 18,184B）作按需；约为全库存 1.72MB 的 15% |
+| Pro | 384KiB（393,216B） | 容双大主 spec（如生物+透明交叉）+ 按需深读 |
+
+字节≠token，上限是装载纪律不是上下文保证；宿主
+上下文更小时 `budgetBytes` 自设更低值。实测总字节
+超 `budgetBytes` FAIL。
+
+**双向对账**：装载清单与 `specsRead` 必须同集——
+specsRead 有、清单无 =「用了没装」FAIL；清单有、
+specsRead 无 =「装了不用」FAIL。开跑后实际读入
+与 plan 的复核走 §15.7 assembly-ledger 的
+specsRead 账，报告带触发账时同报装载总字节/上限。
+
+**向后兼容**：无 `specLoad` 的旧 plan 不 FAIL，
+记 warning 且结论封顶 PARTIAL；effect 结论须有
+specLoad 才许 PASS。带 specLoad 时 `prototype`
+必填（core 集按原型定），枚举
+spatial/static/playable/film/system-sim/av/
+compare/tooling/research；未声明原型且无
+specLoad 时 specsRead 必读按画面类四份（旧口径）。
+
+示例（totalBytes 写清单实测和，不抄示例数）：
+
+```jsonc
+{ "tier": "Standard", "claim": "effect",
+  "prototype": "spatial",
+  "specsRead": ["spec/routing.md", "spec/visual-design.md",
+    "spec/object-analysis.md", "spec/render-quality.md",
+    "spec/water-rendering.md", "spec/pitfalls.md"],
+  "specLoad": {
+    "core": ["spec/routing.md", "spec/visual-design.md",
+      "spec/object-analysis.md", "spec/render-quality.md"],
+    "primary": ["spec/water-rendering.md"],
+    "onDemand": [{ "path": "spec/pitfalls.md",
+      "reason": "各段检查点" }],
+    "totalBytes": 0, // ← 填清单逐份实测和
+    "budgetBytes": 262144 } }
+```
+
+证据边界（明说）：门只查声明清单×文件字节×
+specsRead 一致，不证明 spec 真读入上下文或读懂；
+装载达标不等于检索精准，缺陷复盘仍先对照漏读
+哪份关键 spec，再决定删/并 spec（§15.7）。
 
 ## 15. prompt 保真门：保真清单/表示默认/密度负空间/HUD 纪律（2026-12-20 四杠杆）
 
@@ -697,6 +804,16 @@ skill 病灶是雪点/雨丝/装饰点均匀撒满。declare 三份额
   一层）+ evidence；`void`（纯虚空/平渐变）须
   `voidReason` 题材理由，无理由 FAIL。负空间份额
   达标不等于有语境，两账分开。
+
+- `shot{type,refType?,azimuthDeg,azimuthReason?}`（2026-12-21
+  今日 10 例回填）：首帧帧型 menu/gameplay/portrait/topdown/
+  hero + 机位方位角（0=纯侧面立面，90=正前，空间主体起始
+  带 18–65° 读出纵深与第二面）。病灶：原版首帧常是菜单/
+  标题屏（#1049）或 3/4 主体肖像（#1016/#918/#921），我方
+  默认侧面立面 gameplay 帧，帧型不一致时对比口径先错、
+  侧面立面读不出模型精细度。缺声明 PARTIAL；与原版帧型
+  不一致 WARN 且结论分帧型报；方位角出带无理由 WARN
+  （2d 域/产品正视图在 azimuthReason 说明）。阈值 tuned。
 
 ### 15.7 组装率与检索入账（2026-12-21 根因回填）
 

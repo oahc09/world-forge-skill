@@ -42,7 +42,9 @@
  * 输入形状见 promptFidelityGate() 注释。退出码 0=PASS/WARN/
  * PARTIAL, 1=FAIL, 2=用法/输入错误。
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const PROMPT_FIDELITY = {
   kinds: ['identity', 'count', 'hard-constraint', 'scene-identity', 'interaction'],
@@ -78,6 +80,14 @@ export const PROMPT_FIDELITY = {
     planeShareWarn: 0.10,
     planeDetails: ['detailed', 'treated', 'plain'],
     backgroundModes: ['context', 'void'],
+    // shot 镜头声明 (2026-12-21 今日10例回填): 原版首帧常是
+    // 菜单/标题屏 (#1049) 或 3/4 主体肖像 (#1016/#918/#921),
+    // 我方默认侧面立面+gameplay 帧, 帧型不一致时对比口径
+    // 先错。azimuthDeg=机位相对主体正侧面的方位角, 0=纯侧面
+    // 立面, 90=正前; 空间主体起始带 18-65 (3/4 视角读出纵深
+    // 与第二面), 带外无 azimuthReason WARN (tuned)。
+    shotTypes: ['menu', 'gameplay', 'portrait', 'topdown', 'hero'],
+    azimuthBand: [18, 65],
   },
 };
 
@@ -407,6 +417,28 @@ export function compositionVerdict(comp) {
   } else {
     notes.push(`backgroundContext=void, voidReason: ${bg.voidReason}`);
   }
+  const shot = comp.shot;
+  if (!shot || typeof shot !== 'object') {
+    partials.push('composition.shot 未声明: 首帧帧型(menu/gameplay/portrait/topdown/hero)+机位方位角未核对 (原版菜单屏/3/4肖像 vs 我方侧面立面帧型错位, 2026-12-21 今日10例), 结论封顶 PARTIAL');
+  } else {
+    if (!C.shotTypes.includes(shot.type))
+      fails.push(`composition.shot.type=${shot.type} 不在枚举 ${C.shotTypes.join('|')}`);
+    if (shot.refType !== undefined && !C.shotTypes.includes(shot.refType))
+      fails.push(`composition.shot.refType=${shot.refType} 不在枚举 ${C.shotTypes.join('|')}`);
+    else if (shot.refType && shot.type && shot.refType !== shot.type)
+      warns.push(`首帧帧型与原版不一致: 我方 ${shot.type} vs 原版 ${shot.refType} — 对比口径先错, 结论须分帧型报 (菜单屏不与 gameplay 帧比画面)`);
+    const az = shot.azimuthDeg;
+    if (az === undefined) {
+      partials.push('composition.shot.azimuthDeg 未声明: 机位方位角未核对 (纯侧面立面读不出纵深/第二面), 结论封顶 PARTIAL');
+    } else if (typeof az !== 'number' || !Number.isFinite(az) || az < 0 || az > 90) {
+      fails.push(`composition.shot.azimuthDeg=${az} 非 [0,90] 度`);
+    } else if ((az < C.azimuthBand[0] || az > C.azimuthBand[1])
+        && !hasText(shot.azimuthReason)) {
+      warns.push(`机位方位角 ${az}° 出起始带 ${C.azimuthBand[0]}-${C.azimuthBand[1]}° 且无 azimuthReason: 纯侧面/正前立面读不出纵深 (tuned; 2d域/产品正视图在 azimuthReason 说明)`);
+    } else if (hasText(shot.azimuthReason)) {
+      notes.push(`机位方位角 ${az}°, azimuthReason: ${shot.azimuthReason}`);
+    }
+  }
   const verdict = fails.length ? 'FAIL' : partials.length ? 'PARTIAL'
     : warns.length ? 'WARN' : 'PASS';
   return { verdict, fails, warns, partials, notes };
@@ -460,7 +492,16 @@ export function promptFidelityGate(declare = {}) {
 }
 
 // --- CLI ---
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+// 入口判断跨平台: 禁 `file://${process.argv[1]}` 拼接 — Windows
+// argv[1] 是 D:\... 反斜杠+盘符, 与 file:///D:/... 永不相等,
+// CLI 静默 exit 0 无输出 (2026-12-21 Windows 实测). 用路径比较,
+// win32 大小写不敏感 (盘符/目录大小写不定).
+let entryPath = process.argv[1] ? resolve(process.argv[1]) : '';
+try { entryPath = realpathSync(entryPath); } catch { /* 不存在则保持原值 */ }
+const selfPath = fileURLToPath(import.meta.url);
+const isMain = !!entryPath && (process.platform === 'win32'
+  ? entryPath.toLowerCase() === selfPath.toLowerCase()
+  : entryPath === selfPath);
 if (isMain) {
   const arg = process.argv.slice(2).find(a => a !== '--json');
   if (!arg) {

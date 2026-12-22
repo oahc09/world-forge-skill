@@ -40,10 +40,13 @@ evidence-archive/worldforge-package/，包内 0 图。
 
 ### 材质与表面
 
-- materials/material-router @approx — 材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/木屏风长椅/配角太饱和抢hero：32类匹配（matchMaterial+makeMaterial+tileMeters 标定+visibilityAudit）；染色发暗 opts.targetColor（旧 color 是乘子）/desaturate/saturationAudit；金属反射配 filament-system/lighting makeEnvIBL
+- materials/material-router @approx — 材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/木屏风长椅/配角太饱和抢hero：44类匹配（matchMaterial+makeMaterial+tileMeters 标定+visibilityAudit）；染色发暗 opts.targetColor（旧 color 是乘子）/desaturate/saturationAudit；金属反射配 filament-system/lighting makeEnvIBL
 - materials/nature @approx — 自然10类（天空/草/冰/雪/水/叶/沙/泥/石/木）程序化场，同源派生三图+AO；无直引单测
 - materials/built @approx — 建筑12类（墙/砖/瓦/混凝土/沥青/大理石/金属/锈/玻璃/塑料/橡胶/陶瓷）同上，含 tile variant 与 metal F0 色表；无直引单测
 - materials/organic @approx — 有机10类（织物/皮肤/毛发/兽毛/皮革/纸/羽毛/骨/贝壳/蜡玉）同上，含 tent 面板缝 variant 与饱和保护；无直引单测
+- materials/extended @approx — 宝石/碳纤维/车漆/眼睛/牙齿/指甲/果皮/油膜/肥皂泡/丝绸/天鹅绒/牛仔扩展 12 类+SSS五预设+分层风化 layeredWeathering+背光透射 translucencyTerm（2026-12-22 PBR全覆盖，Filament参数口径）；测:material-extended
+- detail/filament-brdf @bound — BRDF能量账/白炉超能/扩展瓣分账(sheen/clearcoat方向反照率LUT双程衰减)：Filament模型族纯核（GGX/Smith相关/Kelemen清漆/Charlie绒面/aniso GGX/wrap SSS/薄膜Airy/Cauchy色散/Beer/Burley剖面/毛发双带）+evaluateFilamentBRDF+furnaceIntegral方向反照率积分（spec/material-extensions §9）；测:filament-brdf
+- detail/openpbr @bound PARTIAL — 材质跨引擎对不上/粉体掠射平/金属边缘过亮/有色清漆不染色/清漆下变暗/薄壁纸叶透光：OpenPBR 补瓣纯核（EON 粗糙漫反射/F82 金属边缘/coat 吸收+变暗+粗糙化+TIR 修正/specular_weight IOR 调制/SSS·透射体积系数/Abbe 色散/薄壁/层权重树/Filament 双向转换带 lossy 清单，spec/openpbr-mechanisms，ASWF 规范只读原创实现）；测:openpbr 22项/未实渲未独立评审
 - systems/pbr-texture @bound — 法线/粗糙度/AO贴图/材质发平：高度场→三图，替 bumpMap=彩色 map
 - systems/filament-system @bound — 材质发暗/漏光/曝光随手/金属色假：f0 查表+specAO/horizon+EV 标定+白炉
 - systems/transparent-system @approx — 玻璃/穹顶/瓶/杯/棱镜/宝石/冰/透镜/透明：真透射 16 预设+壁厚器皿/液体多层+棱镜光谱扇+焦散光池+条光
@@ -54,9 +57,16 @@ evidence-archive/worldforge-package/，包内 0 图。
 - systems/tissue-system @approx — 皮肤塑料/耳不透光/无血色/毛发钢丝刷/羽毛不变色/鳞片瓷砖：SSS+背光透射/黑色素×血红蛋白/毛流场/羽序+iridescence/叠瓦鳞片（spec/biological-assets §13）
 - detail/pattern-texture @bound — 锦鲤斑纹/鱼鳞/樱瓣/羽纹：baseColor 花纹层；无直引单测
 - detail/uv-pole @bound — 球面贴图极点挤压/接缝：藏面/立方体 UV/三平面；无直引单测
+- detail/material-effects @bound PARTIAL — 敌人消失无边/轮廓不亮/快速外观预览/水流条纹跳变/岩石 UV 拉伸/油膜无彩：溶解切除+存活侧边/菲涅尔边光/MatCap 程序捕获/流向双相位/三平面采样/薄膜干涉六纯核+declare 审计（spec/gamedev-material-mechanisms，csdjk/GameDev-AI MIT 只学机制原创实现）；测:material-effects 16项/实渲 validation/gamedev-material-20261221/未独立评审;2026-12-22深挖:NaN fail-closed+薄膜改Airy物理反射率(旧sin²归一通道和峰值2.89违能量账)+溶解t=1端点+rim补depthTest
+- detail/shot-elements @bound PARTIAL — 光晕鬼影贴同侧/参数曲面翻转/构建无排程/嵌套介质无色散账/液滴形错/VAT无预算/体积降级无账/转场权重塌/SDF文字糊：光晕轴线鬼影+横条/环结管面平行标架/裁剪扫过错峰/Cauchy+Snell链+Beer+降级阶梯/球冠+Bond+弯月面/VAT布局量化插值/体积透射与TAA预算/转场权重守恒/SDF覆盖+MSDF中值+declare审计（spec/shot-element-mechanisms，用户分镜头对照表原创实现）；测:shot-elements/实渲 validation/shot-elements-20261221/未独立评审
+- detail/perceptual-kernels @bound PARTIAL — hero远景打架/循环跳变/虹彩贴渐变/视听不同步：交接权重+预乘合成+weather四通道/单相位时钟+分潮+闭合门/光谱错位+等值带+对数揭示/感知波包+步态逆解+分层快门（spec/perceptual-world-mechanisms，四链接只学机制原创实现）；测:perceptual-kernels/实渲 validation/perceptual-20261221/未独立评审
+- detail/pipeline-contracts @bound PARTIAL — 坐标镜像法线全反/诊断散图缺帧无账/优化快而坏/合片单位漂移：基行列式手性+declare审计/拼接板布局完整性+关键帧覆盖/SSIM+双门+瓶颈树/镜头元数据+音画对齐（spec/pipeline-contracts，六技能框架只补真缺口原创实现）；测:pipeline-contracts/实渲 validation/pipeline-contracts-20261221/未独立评审
 - detail/smooth-normals @bound — 刻面感/硬边发软：角度加权+折痕角；无直引单测
 - detail/surface-relief @bound — 法线无感/塑料面/texel不一：起伏分档+频率三带+密度统一；无直引单测
+- detail/detail-audit @bound PARTIAL — 机制齐画面平/平涂大面/接触发飘/色彩硬切：像素审计纯核（边缘密度/微纹理中位/平涂块占比/过渡:硬边比/接触压暗比，主体裁框防负空间误判，spec/detail-polish R31）；测:detail-audit 5项/10例基线 validation/detail-polish-20261222/未独立评审
 - detail/water-body @bound — 水面平涂蓝/泡沫牛奶：菲涅尔+Beer 深度+色散波谱（与 water-system 光学核分工）；无直引单测
+- detail/water-style @bound PARTIAL — 风格化水无量化/湿边压暗/雨环无定量：色带量化+行进泡沫线+湿面三态+雨环密度+Cox-Munk闪光+water declare门（spec/water-rendering §20）；测:scale-water-color/未独立评审;2026-12-22深挖:色带value越界修+湿面数值连续化+Cox-Munk双分量+declare全字段表
+- detail/water-heightfield @bound PARTIAL — 解析波无耦合状态/焦散不同步：波动方程高度场(h/v状态+CFL+边界声明)+冲量/排开体积耦合+微分面积焦散C2.5+Snell/TIR解析折射（spec/water-rendering §21，evanw/webgl-water 机制提炼原创实现）；测:water-heightfield 19项/未独立评审;2026-12-22深挖:边界三态全实现+零均值冲量防净动量漂移+离散能量账+边缘法线斜率修+参数fail-closed
 - detail/caustics @approx — 水底平涂/无焦散：voronoi 亮网+深度衰减；无直引单测
 - detail/sat-lum @bound — 饱和回收过暗/hiSat差量级/饱和住暗带：饱和×亮度联动（gain 反解+min crush 同轮，satLumVerdict 三判，spec/color-and-light §12）；数值 COUPLED 但盲评 glass 输/pelican 平，不叠终版
 - helpers/reflector @exact — 真平面倒影主推原语，自叠 tint/扰动；一般水面 water-system；无直引单测
@@ -72,7 +82,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - helpers/emissive-ladder @bound — 灯/窗/发光核心；无直引单测
 - systems/ambient-system @approx — 环境光洗白/草地荧光平色/阴影侧同亮：半球梯度+逐材质 env 标定+邻近遮蔽烘焙+预算分账+AO 进深衰减
 - systems/gi-system @approx — 阴影侧均匀灰/彩墙不染色/无全局光照：SH 探针网格+AABB 漏光治理+逐顶点采样+一次反弹+自动曝光，HDR 捕获
-- systems/post-system @bound — 反射为空/接触发飘/锯齿/溢光/画面太锐太干：cubemap IBL+接触 AO+SSAO+DOF+bloom+暗角颗粒+FXAA
+- systems/post-system @bound — 反射为空/接触发飘/锯齿/溢光/画面太锐太干：cubemap IBL+接触 AO+SSAO+DOF+bloom+暗角颗粒+FXAA+可选黑洞透镜扭曲/冲击帧反相色差（opt-in 默认关，§1.11/§54）；测:particle-post 79
 - systems/specular-aa @approx — 高光闪烁/低粗糙法线细节跳/远处材质发平：法线方差→粗糙度，onBeforeCompile 串联注入
 - systems/taa-system @approx — 时域闪烁/边缘爬行/细杆虚线/运动锯齿：Halton jitter+深度重投影+方差钳制，HDR 累积替代 RenderPass；FXAA/MSAA 二选一
 - systems/shadow-system @bound — 阴影硬边/接触影无方向/penumbra：PCSS 变半径软影+半径标定；接触贴片转发 contact-patch
@@ -144,6 +154,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/feather-layer @approx — 鸟翼团块/羽面平：羽片瓦叠布局；无直引单测
 - detail/timber-kit @bound — 建筑扁平/木构缺席：柱梁斜撑椽挂板；无直引单测
 - detail/proportion @bound — 玩偶感/团块形体/比例错：头身比+部件比+轮廓收分；无直引单测
+- detail/scale-audit @bound PARTIAL — 场景读作模型/绝对尺度缺失：尺度锚+熟悉尺寸表+层级阶梯+地平线比+透视压缩比+夸张成族+Froude运动尺度（spec/visual-design §8）；测:scale-water-color/未独立评审，起始带 tuned;2026-12-22深挖:地平线比改精确正切式(旧小角近似误差31%)+锚假OK全堵+阶梯GAP+scalePlan总闸
 - detail/person-pose @bound — 人物站桩锥袍/视线丢：关节限位+对立式+重心+视线；无直引单测
 - detail/animal-gait @bound — 动物滑步/蹦跳：相位表+滑步判+躯干起伏；四足相位表在此，步态执行 leg-locomotion
 - detail/leg-locomotion @approx PARTIAL — 步态执行：位移驱动相位/足端轨迹/相位表/二连杆 IK/滑步比（spec/astra-gallery-mechanisms §2）；测:leg-locomotion/步态姿态子集已实渲一题、行走时序未验/未独立评审
@@ -154,7 +165,9 @@ evidence-archive/worldforge-package/，包内 0 图。
 
 - systems/particle-system @approx — 氛围粒子/花粉花瓣/萤火雪火星/画面没空气感：GPU 解析运动六预设+三层视差+软粒子淡出；事件特效 particle-fx
 - systems/particle-fx @approx PARTIAL — 事件特效/爆炸喷泉旋涡闪电碎片烟雾团/粒子碰撞拖尾/特效时序链：解析运动十二族+力场重积分+碰撞+拖尾+PIC-lite 气体+事件链+桶排序/LOD+预算+Unity 画面层（ramp/随龄曲线/侵蚀 sprite/拉伸/curl/软粒子，spec/particles-and-post §1.9-1.10）；测:particle-fx/实渲 check/bypass/held-out+四道盲评（证据未随包）/已盲评，网格碰撞/flipbook/逐粒子生子 PARTIAL，GPU UNVERIFIED
-- systems/vfx-recipes @approx PARTIAL — 爆炸/传送门/闪电/治愈四道配方+成形体+点光节拍（同上 §1.10）；测:particle-fx配方段/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
+- systems/vfx-recipes @approx PARTIAL — 十二道配方(爆炸/传送门/闪电/治愈+expand1八道)+expand2形态语言形状库/拖尾连续+成形体(喷口/冰刺/护盾内芯/护盾泡fresnel半球)+点光节拍（同上 §1.10）；测:particle-fx配方段/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
+- systems/impact-kit @approx PARTIAL — 冲击力通用件:五拍包络(蓄力内吸-过冲1.12-1.25-沉降-余韵)/trauma²震屏+FOV punch纯函数/三值色板/选择性bloom纪律/占幅靶 + 次级层(暗背衬盘/地面光池裂纹/双冲击环/碎屑弹道/前景火花/峰值速度线,六mode)（§1.12）；测:impact-kit/实渲盲评见研究 impact1,GPU UNVERIFIED
+- systems/vfx-gameplay @approx PARTIAL — 玩法向九族:预警指示器(circle/sector/rect,填色面积=倒数进度,判定-视觉同几何)/定向光束(蓄力-过冲-持续-消散)/斩击弧(扫掠尾迹衰减)/投射物全生命周期(飞行-命中-残留)/冲击帧(hit-stop 时间弯折+速度线包络,反相/色差已接 post-system 实渲 §54)/互动贴地雾(解析尾迹密度凹陷)/黑洞(判定-视觉同几何+透镜偏折纯核,RT 扭曲已接 post-system 实渲 §54)/法阵喷发(蓄力-过冲-残留)/齐射调度(fan/ring/wave/homing),状态 t 纯函数（§1.11）；测:vfx-gameplay 138/实渲见研究原件,未独立盲评,GPU UNVERIFIED
 - systems/vfx-forms @approx PARTIAL — VFX 实体形态：爆炸侵蚀壳/传送门隧道/闪电芯晕管/治愈花芽，组装 organic/branch/thickness/sdf 计划（同上 §1.10）；测:vfx-forms/实渲候选对照与盲评见研究原件/已盲评，GPU UNVERIFIED
 - systems/vfx-stage @approx PARTIAL — VFX 舞台：三概念案程序化 PBR+五层纵深+远山空气透视+暗舞台纪律（舞台亮度≤主体芯 40%，同上 §1.10）；测:vfx-stage/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
 - systems/asset-detail @approx PARTIAL — 资产精细度：高分辨率 PBR 四图同源（裂纹/苔/磨损）+侵蚀 sprite 图集+主体纹理+真几何细节+四档 assetPlan；测:asset-detail/实渲候选对照见研究原件/未独立盲评，GPU UNVERIFIED
@@ -181,6 +194,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/composition-anchor @bound — 构图漂移/地平线劈半/主体贴边：三分锚点+占比+边距；无直引单测
 - detail/composition-balance @approx — 非对称失衡/一侧塌空/镜像失效：视觉重量力矩+配重迁移计划
 - detail/color-order @bound — 色彩互抢/全场高饱和：60-30-10+饱和预算+冷暖
+- detail/oklch @exact PARTIAL — HSL门不均匀/color script缺失/色盲零覆盖：OKLCH转换+色相直方图+Machado CVD模拟+保留色+强调色漂移（spec/color-and-light §14）；测:scale-water-color 27项/未独立评审，真人CVD UNVERIFIED;2026-12-22深挖:CVD距离改Oklab欧氏+保留色环绕带+逆变换/色域映射补齐
 - detail/value-gradient @bound — 贴纸感/无纵深：三层步进>=0.12+空气透视
 - detail/motion-beat @bound — 动画飘/接触不落地/循环跳：帧表+五缓动+接缝审计；空输入真空判定残项见 catalog/test-coverage.md §2
 - detail/style-unity @bound — 风格混搭/卡通形写实材：风格向量+混搭判；无直引单测

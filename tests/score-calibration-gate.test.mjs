@@ -4,6 +4,7 @@
 // 差>0.2 触发复评 (均值/地板任一)、复评后解冻、72h 实测
 // 形状回放 (自评地板 2.45 vs 盲评 2.03 必须触发)。
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -109,6 +110,20 @@ const runCli = input => spawnSync(process.execPath, [gate, '-'], { input, encodi
 ok('CLI 正例 exit 0', runCli(JSON.stringify(good)).status === 0);
 ok('CLI 复评触发 exit 1', runCli(JSON.stringify(replay)).status === 1);
 ok('CLI 无参 exit 2', spawnSync(process.execPath, [gate], { encoding: 'utf8' }).status === 2);
+
+// Windows 入口回归 (2026-12-21): 禁 file:// 拼接 argv[1] (反斜杠/
+// 盘符永不相等 -> 静默 exit 0); 相对路径调用与坏 JSON 必须有输出.
+{
+  const src = readFileSync(gate, 'utf8');
+  ok('入口判断无 file://argv 拼接', !/isMain\s*=.*file:\/\//.test(src));
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const rel = spawnSync(process.execPath,
+    [join('tools', gate.split(/[\\/]/).pop()), '-'],
+    { input: '{oops', encoding: 'utf8', cwd: root });
+  ok('CLI 相对路径坏 JSON exit 2 且 stderr 非空',
+    rel.status === 2 && /input error/.test(rel.stderr || ''),
+    `status=${rel.status} stderr=${(rel.stderr || '').slice(0, 80)}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

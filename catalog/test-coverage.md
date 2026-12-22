@@ -1,4 +1,4 @@
-# 单测覆盖与 PARTIAL 标注清单（2026-12-20 缺口C 快照）
+# 单测覆盖与 PARTIAL 标注清单（缺口C 清单，2026-12-22 重导）
 
 本文件是 catalog/asset-index.md 的标注清单：无直引单测的生成件逐件登记在此，
 asset-index 头部指针指到本文件；drift-check check 5/10 机械保证每个 adapters
@@ -46,7 +46,15 @@ unc.forEach(a=>console.log(a));
 "
 ```
 
-## 2. 计数与补测（2026-12-20）
+## 2. 计数与补测（2026-12-20 起，2026-12-22 最新重导）
+
+- 2026-12-22 机械重导（OpenPBR detail/openpbr 后）：分母 159 件、直引覆盖 120 件、
+  无直引 39 件（120/159；新增 detail/openpbr 带直引单测，无直引清单不变）。
+  此前同日扣细节后 119/158 已过期。
+  此前同日 PBR 全覆盖后 117/156 已过期。
+- 2026-12-21 机械重导：分母 151 件、直引覆盖 112 件、无直引 39 件
+  （112/151；新增 scale-audit/water-style/oklch/material-effects/perceptual-kernels/shot-elements 等
+  均带直引单测，无直引清单与下表一致）。
 
 - 重导结果（补测前）：分母 142 件、直引覆盖 95 件、无直引 47 件。
   此前「47/141」的分母已过期（其后新增 detail/production-governor 一件且

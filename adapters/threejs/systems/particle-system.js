@@ -158,7 +158,7 @@ void main(){
   if (fall <= 0.0) discard;
   float a = smoothstep(0.0, 0.55, fall) * vAlpha * uOpacity;
   if (uHasDepth > 0.5 && uSoftRange > 0.0) {
-    float sceneZ = linZ(1.0 - texture2D(tDepth, gl_FragCoord.xy / uResolution).x); // post-system 深度预通道反转存储
+    float sceneZ = linZ(dot(texture2D(tDepth, gl_FragCoord.xy / uResolution), vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0))); // RGBADepthPacking 全通道解包, 与 post-system readDepth 同口径 (2026-12-22 修: 旧 .x 单通道+反转是错的)
     a *= clamp((sceneZ - vViewZ) / uSoftRange, 0.0, 1.0);
   }
   if (a < 0.003) discard;

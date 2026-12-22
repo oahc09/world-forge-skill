@@ -509,7 +509,7 @@ ok('petal axes orthogonal', ortho);
 }
 // 配方: 四道审计过门 / 分层数 / 点光节拍
 {
-  ok('recipes four', VFX_RECIPE_NAMES.length === 4);
+  ok('recipes twelve', VFX_RECIPE_NAMES.length === 12);
   for (const name of VFX_RECIPE_NAMES) {
     const audit = vfxRecipeAudit(name);
     const recipe = vfxRecipe(name);
@@ -550,6 +550,82 @@ ok('petal axes orthogonal', ortho);
     maxOff = Math.max(maxOff, Math.hypot(q[0], q[2]));
   }
   ok('bolt kink offset', maxOff > 0.12, String(maxOff));
+}
+
+// expand2 形态语言: 形状库追加/拖尾连续参数默认旧值
+{
+  const d = fxLayer({});
+  ok('streak trailFade defaults old', d.streak === 1
+    && Math.abs(d.trailFade - 0.85) < 1e-9);
+  const { FX_SHAPES } = await import('../adapters/threejs/systems/particle-fx.js');
+  ok('shape library appended', FX_SHAPES.length === 14
+    && FX_SHAPES[8] === 'glow'
+    && ['tongue','crystal','mote','wisp','floc']
+      .every((x, i) => FX_SHAPES[9 + i] === x));
+  for (const name of ['flame-jet','frost-nova','arcane-missiles',
+    'shield-bubble','tornado','fireworks','holy-beam','soul-dissolve']) {
+    const r = vfxRecipe(name);
+    ok('expand2 shapes ' + name,
+      r.layers.some(l => ['tongue','crystal','mote','wisp','floc'].includes(l.shape)));
+  }
+  const fw = vfxRecipe('fireworks');
+  ok('fireworks trail continuous', fw.layers
+    .filter(l => l.trail > 0)
+    .every(l => l.streak <= 0.15 && l.segments >= 20));
+}
+
+
+// ---- 2026-12-22 打磨: NaN 门/包络尾段/极端参数 ----
+{
+  const { clamp01 } = await import('../adapters/threejs/systems/particle-fx.js');
+  ok('clamp01 NaN safe', clamp01(NaN) === 0 && clamp01(Infinity) === 1
+    && clamp01(-Infinity) === 0 && clamp01(0.3) === 0.3);
+  // 审计 fail-closed: NaN 字段报错 (旧 ok=true 放行)
+  ok('audit NaN count fails', !fxBudgetAudit([fxLayer({ count: NaN })]).ok);
+  ok('audit NaN size fails', !fxBudgetAudit([fxLayer({ size: NaN })]).ok);
+  ok('audit span 0 fails', !fxBudgetAudit([fxLayer()], 0).ok);
+  ok('audit height range checked',
+    !fxBudgetAudit([fxLayer({ height: 9 })]).ok);
+  // lightning bolt height=5.6 合法: 恒等变换不抛 (旧 maxScale 0.893)
+  const bolt = vfxRecipe('lightning').layers
+    .find(l => l.name === 'bolt-core');
+  let identityOk = true;
+  try { transformLayer(bolt, { scale: 1 }); } catch { identityOk = false; }
+  ok('lightning identity transform', identityOk && maxScaleFor(bolt) >= 1);
+  ok('all recipes audit ok', VFX_RECIPE_NAMES
+    .every(n => vfxRecipeAudit(n).ok));
+  // transform 旋钮作者错误抛错
+  for (const bad of [{ speed: 0 }, { scale: NaN }, { scale: -1 },
+    { intensity: -2 }]) {
+    let threw = false;
+    try { transformLayer(fxLayer(), bad); } catch { threw = true; }
+    ok('transform rejects ' + JSON.stringify(bad), threw);
+  }
+  // bucketSort NaN 深度仍是排列 (无重复/缺号)
+  const ord = [...bucketSortOrder([3, NaN, 2, 1])];
+  ok('bucketSort NaN permutation',
+    JSON.stringify([...ord].sort()) === '[0,1,2,3]');
+  ok('bucketSort buckets 0 safe',
+    [...bucketSortOrder([2, 1], 0)].sort().join() === '0,1');
+  ok('flipbook cols 0 safe', Number.isFinite(flipbookFrame(0.5, 0, 4).col)
+    && Number.isFinite(flipbookFrame(NaN, 4, 4).index));
+  // 焦痕尾段收 0 (旧 u=1 仍 0.4 硬消失), 中段剂量不变
+  const gfEnd = groundFeedbackState(1.6, { duration: 1.6 });
+  const gfMid = groundFeedbackState(0.4, { duration: 1.6 });
+  ok('scorch tail fades to 0', gfEnd.scorchA === 0 && gfEnd.glowA === 0
+    && gfMid.scorchA > 0.5);
+  ok('groundFeedback NaN safe',
+    Number.isFinite(groundFeedbackState(0.5, { duration: NaN }).scorchA));
+  ok('curveEval NaN t fallback',
+    curveEval([{ channel: 'glow', at: 0, value: 1 }], 'glow', NaN, 9) === 9);
+  ok('quality metrics empty safe',
+    fxQualityMetrics(new Uint8Array(0), 0, 0).warnings.includes('empty'));
+  // 点光节拍极端参数
+  ok('light negative t zero',
+    vfxLightIntensity({ peak: 15, at: 0.08, decay: 3 }, -1) === 0);
+  ok('light negative decay bounded',
+    vfxLightIntensity({ peak: 15, at: 0.08, decay: -1 }, 5) <= 15);
+  ok('light null safe', vfxLightIntensity(null, 0) === 0);
 }
 
 console.log(`particle-fx: ${pass} passed, ${fail} failed`);

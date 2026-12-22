@@ -1295,3 +1295,53 @@ shader 表面（水/天空）不吃场景光照，与标准材质的
 主体区采样。AB5 终版五题：湖 .489 中调过、古镇
 .365 黄昏过、雪山 .551 高调过、机械 .163 夜景
 过（主体亮锚在）、壁纸 .257 夜景过。
+
+## 14. OKLCH/ColorScript/CVD/记忆色(2026-12-21 检索增量)
+
+单帧秩序已厚,缺时间维度与感知均匀量。纯核 detail/oklch。
+- **OKLCH 定义语言**:palette.space=oklch 写死,裸 RGB 禁入
+  declare;角色 L/C/h 带+share+harmony;色域外沿等 L/h 降 C。
+  起始带 estimated:dominant C0.02-0.10/support≤0.14/accent
+  C0.12-0.25且share≤0.10。像素门:色相直方图(有彩C>0.03,
+  权重面积×C)top簇份额/有效色相数/圆均值R/中性份额,与
+  harmony 声明对读;HSV 口径并行一轮对照后退役。注:color-order
+  饱和阈值与§1.3实测带口径不一致,以 spec 带为准、纯核参数化。
+- **ColorScript**:影片/多场景/昼夜必填(单帧豁免声明):≤20拍
+  {intent,key,dominant_hue,temp,sat_peak,accent}+保留色
+  {hue_band,forbidden_until,release_share_max}+相邻拍过渡声明。
+  门:每拍帧 OKLCH 均值 Δh≤25°、保留色释放前占有彩≤1%、
+  释放拍须可见(≥2%起始);打乱 beats 顺序 fresh viewer 读不出
+  情绪峰=脚本只是配色表。原理 Pixar color script 一手课程。
+- **CVD 门**:交互/UI 必填。永不只靠颜色编码,语义对须冗余
+  通道(shape/icon/label/position/lightness),只靠色相 FAIL;
+  Machado2009 三型模拟后距离≥0.08(OKLCH L/C 距,tuned);
+  必须区分对子默认蓝-橙轴。真人验证 UNVERIFIED。
+- **记忆色保护**:memory_colors[{name,h_band,max_drift_deg,
+  grade_attenuation}],全局分级对记忆色带软衰减;肤色跨镜
+  Δh≤8°(tuned),探针扩多明度肤色阶梯查深浅等效。
+- **强调色曝光爬坡**:每强调色 EV-2..+6 量 OKLCH h/C 曲线,
+  声明亮度内 Δh≤12°(tuned);超预算先降 emissive 提 albedo
+  纯度。split-toning 阴影/中间/高光色相分开声明。
+- 昼夜键帧以太阳高度角为自变量,插值 EV 线性/CCT mired/
+  颜色 OKLab;蓝调段独立叙事。起始带 estimated/tuned。
+
+### 14.1 深挖细化（2026-12-22，探针实测后修复）
+
+- **CVD 距离改 Oklab 欧氏**：旧 hypot(ΔL,ΔC) 丢色相，同 L/C
+  异色相读 0；蓝-橙对 protan 实测旧 0.171 vs 欧氏 0.382，
+  系统性低估可分辨性误杀好配色。阈值 0.08（tuned）不变；
+  redundant 通道枚举校验（任意字符串旧版放行）。矩阵行和=1，
+  白/灰/黑恒等已探针验；severity1.0 最重档判，真人 UNVERIFIED。
+- **保留色环绕带**：[350,20] 型跨 0° 带旧版恒假、泄漏全漏检，
+  改环绕判定（注意 OKLCH 红 h≈29，跨 0° 带是品红区）；
+  share 按帧总和归一。
+- **无彩色相**：白/灰旧 h=89.9（系数残差）会误分簇，C<5e-4
+  时 h 归 0；直方图 share 归一（旧 neutralShare 可读 2.0），
+  空/全中性 effHues=0（旧读 1 像单色主导）；强调色漂移跳过
+  低 C 样本（旧 C=0.01 噪声读 170° 假漂移）。
+- **逆变换补齐**：oklchToSrgb（色域外 inGamut=false 不静默
+  clamp）+ oklchGamutClamp 等 L/h 二分降 C，色板 declare
+  可落像素；往返误差 ≤1/255（单测锁）。
+- PARTIAL 处置：转换/门禁层升级（@exact 口径不变），仍
+  PARTIAL——真人 CVD、记忆色多明度探针、color script 盲评
+  未验。

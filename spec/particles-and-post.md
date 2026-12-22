@@ -217,7 +217,12 @@ heat，归一化 at、linear/smooth、端点 hold 不外推；progress
 环检测报错。部件统一变换 6 旋钮（scale 乘空间量/speed 除
 时间量/intensity 只乘 glow 并钳上限/hue 旋转双色/start 只
 加根层 delay 子层靠事件链跟随/lift 加 offset），maxScale
-由 schema 上限反推预检、超限报错不静默裁剪。part=普通
+由 schema 上限反推预检、超限报错不静默裁剪；旋钮非法
+（scale/speed<=0、intensity<0、非有限）同样抛错（旧式
+speed=0 使 life=Infinity 静默产坏层）。预算审计 fail-closed：
+全 FX_LIMITS 数值字段查界、非有限字段报错（旧式 NaN 比较恒
+false 使 count/size=NaN 审计 ok=true 放行）；height 上限 6
+（lightning bolt 层 5.6 合法，旧上限 5 使恒等变换抛错）。part=普通
 layer 小组无专属 schema、recipe 递归组合——组合免费但
 层数叠加撞 24 上限须在审计报错。发射器 travel 路径
 from→to+抛物 lift。
@@ -249,8 +254,9 @@ UNVERIFIED（headless SwiftShader 实渲只验画面与机制）。
 全部程序化原创。覆盖母集団 70 项（VFX Graph 46 + Shuriken
 24）：implemented 7 / adapted 17 / PARTIAL 41 / rejected 3 /
 unverified 2——PARTIAL 集中在 Output/Attribute/逐粒子事件，
-即画面层；不以「已覆盖 24/70」冒充接近。练习四道（爆炸/
-传送门/闪电/治愈）配方在 systems/vfx-recipes，证据图未随包。
+即画面层；不以「已覆盖 24/70」冒充接近。练习四道（爆炸/传送门/闪电/治愈）+ expand1 八道（火焰喷射/
+冰霜新星/奥术飞弹/护盾泡/龙卷风/烟花/圣光柱/灵魂消散，
+2026-12-21 机制族拓展）配方在 systems/vfx-recipes，证据图未随包。
 
 **病灶先行**：§1.9 机制验收全过而画面被用户否决——诊断场景
 （黑底网格盘+星形散点）从未按成品 VFX 设计。Unity 体系的
@@ -312,9 +318,10 @@ VFX Graph 式；本包定位=解析式语义+VFX 外观层。官方量级
    两倍频叠加；作力场扰动项保 scrub。失效：普通噪声当力
    粒子聚团；频率太高沸腾抖动。
 7. 地面反馈：冲击环（窄带+噪声毛边，扩张减速）/焦痕
-   （中心实边缘侵蚀，衰减慢于主体）/光晕池（hold 呼吸），
-   状态为 t 纯函数。失效：无反馈特效悬浮；环太亮太整读作
-   霓虹椭圆贴纸。
+   （中心实边缘侵蚀，衰减慢于主体，u>0.82 尾段收至 0——
+   旧式 u=1 焦痕 alpha 仍 0.4 随 active 翻转硬消失，探针
+   实测后修）/光晕池（hold 呼吸），状态为 t 纯函数。失效：
+   无反馈特效悬浮；环太亮太整读作霓虹椭圆贴纸。
 8. 时序编排 anticipation→main→decay：预兆收缩/聚光→
    主爆发近同步→错峰长尾，节拍表写进配方 beat 字段，
    点光强度同节拍（peak 时刻+指数衰减/呼吸）。失效：全层
@@ -415,6 +422,24 @@ systems/asset-detail；骨架/机位/峰值时刻冻结、只增精细度）：
 （headless 加载 base ~6s / hi ~23s 量级），真机须缓存或
 降档，未实测不宣称性能达标。
 
+**形态语言判据**（2026-12-21 expand2 沉淀，expand1 八道
+0/8 过 3.5 地板门后）：粒子形状本身是形态语言，通用圆/
+菱形/方形 sprite 读作纸片/虚线/雾幕，调参不破。形状库
+（particle-fx FX_SHAPES 追加 tongue/crystal/mote/wisp/floc，
+旧索引不变）：火舌=泪滴剖面+中轴亮带+尖端侵蚀脱离；
+冰晶=菱形轮廓内切面明暗分区+中脊高光+内芯透亮（白纸片
+=无切面对比）；光尘=小亮核+宽柔晕圆点（方形=硬边未衰减）；
+魂雾=竖向缕双端侵蚀收细+多层噪声破口（矩形硬切=等宽柱+
+均匀 alpha）；尘絮=双尺度团块侵蚀+内部明暗。侵蚀通式
+value=mask*(0.35+0.65n)、阈值随龄上升，边缘先破内部后洞。
+拖尾连续性：ribbon 是连续三角带，虚线段来自沿长条纹调制
+过深（streak 幅度 ±48%）与段数不足；烟花/飞弹 streak
+≤0.15、segments≥20、trailFade 沿程衰减 0.5–0.6，bolt
+保留 streak=1 节点亮斑。主体重心：喷射须实体喷口、冰霜
+须竖刺高度层、护盾须内芯填充（空罩=肥皂泡），成形体
+makeFlameNozzle/makeFrostSpikes/makeShieldCore。check/bypass：
+同配方 ?shape=old 映射回旧形状对照，形状贡献须裁切可见。
+
 **画面验收门**（吸收类视觉交付强制，机制门不代替）：
 交付前必须有 (a) 视觉目标落盘（hero/构图机位/环境语境/
 分层清单/时序节拍/色板曝光靶，环境禁止黑底网格盘真空）；
@@ -425,6 +450,239 @@ verdict 不取平均，地板维 <3.5 不许以完成交付，继续一轮
 作 before 列，同题材尽量同机位，差异标注）；(d) 亲眼看
 每张截图，参数改了画面没变=没改。机械 PASS（单测/
 drift/预算）只判错不判优。
+
+---
+
+### 1.11 玩法向特效九族 (2026-12-22 00GameDevs 机制吸收, PARTIAL)
+
+来源: 00GameDevs Three.js 特效库 (100 道, 投射物/光线/范围/爆炸/
+龙卷/烟雾/防御/传送/环境/画面效果分类, 预览-调参-导出工作流,
+站内自述导出素材可免费商用)。只学机制分类与生命周期思想,
+原创实现 systems/vfx-gameplay, 未复制其代码/资产/文案。
+对照结论: 爆炸/龙卷/烟雾/防御/传送/治愈等族本包 vfx-recipes
+十二道已有对应层, 逐件复制=题材堆积不做; 真缺口是玩法向四族:
+
+1. **预警指示器 telegraph** (circle/sector/rect): 外框=完整危险
+   范围恒显, 填色面积比例=倒数进度 (circle 半径 sqrt(fill),
+   面积口径诚实, 禁半径线性冒充进度), 末段边缘脉冲随剩余时间
+   加速, fire 闪烁后消失。**视觉范围与玩法判定共用同一几何
+   真值** (telegraphContains 纯核), 禁"看起来在圈外却被打中";
+   位置/方向/伤害由游戏控制, 指示器只负责读数。斜面贴合由
+   调用方旋转 group 或地形着色器 (见 astra-gallery 预警圈条目)。
+2. **定向光束 beam**: 蓄力 (源点聚光, 无束) -> 发射 (束宽过冲
+   ~1.35 回落) -> 持续 (呼吸微抖+命中盘) -> 消散。白热芯+
+   彩色晕双层, 晕 opacity 过高读成塑料管 (起始 0.2)。
+3. **斩击弧 slash**: 环带扇区扫掠, 刃口先快后慢 (easeOut),
+   尾迹 alpha 沿角衰减, 刃口亮线在扫掠头; 残影/刃影族同构。
+4. **投射物全生命周期 projectile**: 解析轨迹 posFn(u) (调用方
+   给, scrub 纯函数) -> 飞行 (头+拖尾) -> 命中 (闪光环扩张)
+   -> 残留 (地面痕迹渐暗)。只做飞行段不做命中/残留的投射物
+   在游戏里读作"没打中", 三段缺一不可。
+
+共同纪律: 状态是 t 的纯函数 (与 §1.9 scrub 不变式一致);
+每族生命周期相位有名字且可单测 (idle/warn/fire/done 等);
+画面成立仍走 §1.10 验收门, 机制成立不冒充画面达标。
+候选五族已于同日第二批落地 (用户拍板继续做, 同 systems/
+vfx-gameplay, 共九族):
+
+5. **冲击帧 impact-frame**: hit-stop 时钟缩放 (freeze 期
+   timeScale~0.06) + 闪白/剪影反相/径向速度线/色差/压暗
+   时序包络; impactTimeWarp 解析积分多事件时间弯折 (单调,
+   scrub 由墙钟直算游戏时)。速度线/闪白/压暗本件画, 反相/
+   色差由 post-system ImpactFrameShader 实渲 (2026-12-22
+   闭合: ACES 后显示域, setImpact(state) 喂包络, 量 0 恒等)。
+6. **互动贴地雾 ground-fog**: 扰动体解析轨迹 posFn(t) 在
+   t-age 处采样尾迹 (wakeSamples, 强度衰减半径扩散=留痕
+   慢慢填回), 雾密度场纯核 fogFieldAt (基底噪声-高斯凹陷+
+   推离位移), shader 同构; bypass 关扰动对照凹陷消失。
+7. **黑洞 black-hole**: 判定与视觉同几何 (horizon 捕获/
+   pull 吸积盘外缘/lens 透镜半径 blackHoleRadii), 透镜偏折
+   纯核 lensDeflection (光子环附近峰, 远 ~1/r^2 衰减, 视界内
+   零) + BLACK_HOLE_LENS_GLSL 已接 post-system
+   BlackHoleLensShader 实渲 (2026-12-22 闭合: import 单一
+   来源不复制公式, DOF 后 Bloom 前 HDR 域, center/horizon
+   屏幕坐标, 视界内恒等采样保前景盘); 本件画视界/光子环/
+   吸积盘 (多普勒亮侧)/螺旋吸入粒子 (角动量守恒闭式轨迹),
+   无 post 链时只有盘面。屏幕空间近似无深度感知、单中心。
+8. **法阵喷发 rune-eruption**: 蓄力 (法阵点亮+预警填色复用
+   telegraph 读数+符文转速上升) -> 喷发 (光柱过冲 ~1.18)
+   -> 残留 (符文痕渐暗); 判定半径=法阵半径。
+9. **齐射调度 volley**: 调度纯核 volleySchedule 四模式
+   (fan 扇形依次/ring 环形同发/wave 波次/homing 追踪 seed
+   抖动确定性), 每发复用投射物全生命周期 (命中+残留),
+   homing 轨迹向移动目标 targetFn 解析收敛。
+
+仍 PARTIAL: 未独立盲评机制演示级; 真 GPU/移动端帧时间
+UNVERIFIED。(黑洞 RT 透镜与冲击帧反相/色差已于 2026-12-22
+接 post 链实渲闭合, 见台账 §54, 该两项不再 PARTIAL。)
+
+#### 1.11.1 九族细化: 原理 / 包络不变量 / 边界 / 失败模式 (2026-12-22 深挖)
+
+共同契约 (探针扫包络/确定性/极端参数后固化, 单测
+tests/vfx-gameplay 138 + particle-post 79):
+
+- **参数卫生**: 时长 0=跳过该相位 (合法), 负钳 0, 非有限回默认;
+  纯核对有限 t 永不产 NaN/Infinity; 未知 shape/mode 抛错不静默
+  降级 (旧式 volley 拼写错误静默变 homing、telegraph 变 rect)。
+- **刻意 snap 清单** (其余相位边界必须连续, 单测 jumpAt 守):
+  生成 alpha 0->1 (telegraph/rune)、光束点火 width 0->1、
+  投射物生成 head 出现/命中 head/flash 互换、冲击帧 t=0 全量、
+  telegraph fire 期 edge 闪满 1 且 fire 结束 alpha 1->0 瞬时
+  消失 (危险解除信号, 淡出会延长感知危险期)、黑洞 done 期
+  spin 归零 (alpha=0 不可见, spinPhase 连续)、地面反馈 ringR
+  生成 0->0.12 (ringA=0 不可见)。snap 之外的跳变即 bug (本轮修: beam fade
+  起点取 fire 终值、impact speedLines 尾收 0、rune 残留柱
+  (1-u)^2 消散+alpha 收 0、黑洞 collapse 起点取呼吸终值)。
+- **spin 纪律**: spin 是角速度倍率, 旋转驱动量必须是其解析积分
+  spinPhase (blackHoleState/runeEruptionState 均返回, 导数=spin
+  单测守)。用 t*spin 驱动会在 spin 变化期实际角速度失真
+  (黑洞坍缩期 13-17 倍、法阵符文反转, 均探针实测后修复)。
+- **确定性**: 同 (t, 参数, seed) 深相等; scrub 倒带与连续播放
+  一致; 随机只来自 seed hash, 无 Math.random/时钟读数。
+
+逐族:
+
+1. **telegraph**: 原理=读数诚实 (面积比例=进度, circle 半径
+   sqrt(fill)/sector 角度比例/rect 长度比例; sector 填色
+   drawRange 量化 1/64 步, circle/rect 连续)。边缘脉冲瞬时
+   频率 6+26*fill^2 rad/s, 相位取积分 (t*freq 写法实际冲
+   84 rad/s, 已修)。边界: 判定 contains 与视觉同几何, 负尺寸/
+   非有限坐标恒 false; 斜面贴合归调用方。失败: 1px 线框远距
+   可读性弱 (未做距离分档); fireHold 构建层已暴露
+   (默认 0.12s, 2026-12-22 打磨); alpha 生成 snap 在频繁刷怪
+   时闪烁, 需调用方淡入。
+2. **beam**: 原理=蓄力聚光->过冲 1.35 (前 0.16s 正弦窗)->呼吸
+   ±5%->消散, fade 起点=fire 终值 (短 fire<0.16s 过冲未走完
+   也连续)。构建纪律: 圆柱本地轴 Y, 宽度 scale 落本地 X/Z
+   ((1,w,w) 缩长度+单侧径向, 过冲伸长穿命中点, 已修)。
+   边界: 沿 +X 直线束, 弯曲/分叉/命中点地形裁剪归调用方
+   (length 由射线结果给)。失败: 晕 opacity>0.2 读塑料管;
+   无 bloom 芯柱硬边; 命中盘恒垂直束向, 斜面命中贴合差。
+3. **slash**: 原理=easeOut 扫掠头 (刃速前高后低)+尾迹
+   pow(u,2.2) 衰减+刃口亮线。边界: 平面环带, 朝向归调用方;
+   inner 钳 [0,1]。失败: 相机与挥砍面近平行时读成细线;
+   无残影多重曝光 (需多弧错相位组装)。
+4. **projectile**: 原理=解析轨迹 posFn(u) 三段生命周期。
+   边界: posFn 必须纯函数且 u∈[0,1] 有定义 (拖尾采样
+   u-f*trailSpan 钳 0, 飞行初期拖尾楔形收至出生点);
+   命中闪光/残留痕恒平贴 XZ 于 posFn(1) 投影, 空中命中/
+   墙面命中不贴合。失败: 拖尾条带宽度沿世界 Y, 俯视变薄、
+   垂直轨迹退化; 精确 billboard 用 particle-fx 拖尾件。
+5. **impact-frame**: 原理=hit-stop 时钟缩放+显示域反相/色差
+   (post) 与速度线/闪白/压暗 (本件) 分工; impactTimeWarp
+   解析积分多事件 (重叠事件后者顺延, 单调不减; slowScale
+   钳 [0,1], 非有限事件丢弃)。色差上限 IMPACT_CHROMA_MAX_UV
+   在画面角部达到 (shader 因子 √2, 边缘中点为上限/√2)。
+   边界: timeScale 只给倍率, 游戏时钟积分归调用方 (或用
+   warp 由墙钟直算); 反相只在显示域有意义。失败: freeze
+   过长 (>0.12s) 读作卡顿; 速度线平面不随相机 FOV 适配,
+   size 需按距离标定; 多次命中叠加包络归调用方取 max。
+6. **ground-fog**: 原理=解析尾迹高斯凹陷+推离位移 (shader 在
+   位移后坐标采样噪声使雾纹外翻, push 软钳; 旧版 push 死
+   代码只有凹陷, 已修)。CPU fogFieldAt 与 shader 同构不同参
+   (凹陷系数 0.85 vs 1.35), CPU 值作玩法读数时勿当像素真值。
+   边界: 单扰动体解析轨迹 (多体需多 wake 组或扩 uniform);
+   wake 强度不按 step 归一, 改 step/samples 会改总凹陷量,
+   须连带标定 strength (构建层 wakeStep/wakeLife/wakeRadius/
+   wakeStrength 已暴露, 默认 step .14/life 1.4/radius 1.1/
+   strength 1; 静止扰动体 Σstrength=3.85, shader 凹陷系数
+   1.35 使中心 dent 达 5.2 远超密度, 长驻场景降 wakeStrength);
+   life<=0 只剩头部样本。失败: 雾面
+   单层平面, 相机低角度穿雾无体积感; 扰动体静止时尾迹样本
+   全叠一处凹陷过深 (strength 叠加), 长驻需降 strength。
+7. **black-hole**: 原理=判定/视觉同几何 (horizon/pull/lens),
+   pull 下限 1.6*horizon (盘内缘 1.5*horizon, 更小盘面反转);
+   透镜偏折最大值在视界外缘、与视界内恒等构成刻意不连续
+   (Einstein 环式采样空环), 远场 ~1/r^2 衰减 (非 1/r);
+   螺旋粒子半径指数内收+角动量闭式, 周期回收在视界/外缘
+   两端有 pop (小尺寸+additive 掩盖, 近看可见)。边界:
+   屏幕空间透镜无深度感知、单中心、前景同弯; CPU 镜像
+   lensUvFor 与 shader 同钳 [0,1]。失败: 吸积盘俯角读飞碟;
+   strength 演示剂量 0.55 vs 起始带 0.32 须按场景标定;
+   透镜中心/horizon 屏幕换算归调用方逐帧投影。
+8. **rune-eruption**: 原理=复用 telegraph 读数蓄力->光柱过冲
+   1.18->残留柱 (1-u)^2 消散+符文痕; 符文转角 spinPhase*0.9
+   单调。边界: 判定半径=法阵半径 (contains circle 同参);
+   光柱恒竖直, 斜面法阵柱向归调用方旋转 group。失败:
+   柱 shader FrontSide, 相机进柱内壁消失; 符文刻度盒 24 个
+   独立 Mesh, 多法阵同屏 draw call 线性涨 (需实例化合并)。
+9. **volley**: 原理=确定性调度表+逐发投射物全生命周期;
+   wave 末波不满时按满波网格对齐 (列对齐, 非居中, 刻意);
+   homing 调度 target 只是无 targetFn 时的落点抖动 (半径
+   参数不参与), 有 targetFn 时轨迹向 targetFn(delay+u*flight)
+   收敛, targetFn 返回 [x,z]。边界: count 钳 [0,4096] 取整,
+   perWave>=1; 空表 done=true。失败: 每发独立投射物组
+   (头/晕/拖尾/闪光/痕 5 Mesh), 大齐射 draw call 爆炸,
+   需调用方限 count 或走 particle-fx 批量件; homing 弯折量
+   固定 1.4 不随距离缩放, 远距追踪读作直飞。
+
+PARTIAL 处置 (2026-12-22 深挖后): 包络跳变/spinPhase/雾推离
+死代码/光束缩放轴/极端参数 NaN 类/post 镜像与 setter 部分
+更新, 以上子项已修复并单测关闭, 不再 PARTIAL。仍 PARTIAL:
+未独立盲评 (机制演示级, 画面不冒充宣传图级); 真 GPU/移动端
+帧时间 UNVERIFIED (本地 SwiftShader 实渲); 上列各族"失败"
+中标注未做的距离分档/实例化/多中心透镜等为已知边界, 非
+隐藏缺陷。
+
+---
+
+### 1.12 冲击力层 (2026-12-22 深度打磨, PARTIAL)
+
+用户判定视觉冲击力不足后沉淀。参考量化 (第三方 VFX/game-feel
+breakdown, 数值作起始带非定数): 五拍时序 (蓄力内吸->预警可读形
+->50-110ms 静止/内陷->1-3 帧峰值+光学冲击波->持续载荷->冷却
+余韵), 最大视觉在命中后 60ms 内; hit-stop 轻 35-50/中 60-75/
+重 90-130ms 上限 ~150; trauma 震屏 trauma^2 (拾取 .15/命中 .4/
+爆炸 .7) 衰减 .15-.30s 沿力线, FOV punch +4-8 度 ~.2s 衰减;
+三值色板 (暗 rim/饱和中体/近白带色偏热芯, 永不纯白大面), 对比
+是屏幕预算最强在头部/命中点; 选择性 bloom threshold>=1 (HDR 域)
+radius .22-.34 strength .25-.45 只溢热芯; 分层错峰 0-120ms,
+六同亮元素读作一团、三件错峰读作冲击。
+
+数值靶 (declare 起始带 tuned): 峰值帧主体 bbox 高>=55% 画高
+(持续型>=45%)、宽>=35%; 舞台均值<=主体芯 40%; 近白像素
+(min RGB>=235)<=2.5%; 亮像素 (lum>110) 8-35%; 过冲 1.12-1.25;
+trauma<=.7、FOV punch<=7 度; 低机位 y1.2-1.9 + 近距 + FOV42-50;
+地面反馈每道至少两件 (光池/环/裂纹/残留), 判定与视觉同几何。
+
+通用件 systems/impact-kit: 纯核 impactEnvelope/sustainEnvelope/
+cameraImpact/impactPalette/bloomDiscipline/framingTarget + 次级层
+makeImpactKit (暗背衬光晕盘/地面光池裂纹/双冲击环/实例化碎屑
+解析弹道/前景火花/峰值速度线, 六 mode, update(t) 纯函数)。
+包络纪律 (2026-12-22 打磨探针): impactEnvelope 峰值帧
+scale/afterglow 必须连续 (旧 scale 跳变 0.139、afterglow
+跳 1, 内吸 sin(pi*u) 终点=overshoot 后连续, 内吸底 0.82);
+anticipation 参数=蓄力段秒数真接线 (默认 0.35, telegraph
+静止窗 70ms 落 50-110ms 带; 旧式死参数)。cameraImpact
+震幅与 trauma 同封顶 (按 capped^2/Σlive^2 缩放, dir 归一;
+旧式 10 个 trauma=.7 事件震幅 0.784 绕过封顶, 现上限 0.16);
+trauma 线性衰减归零 0.385s, 震幅∝live^2 感知衰减半幅
+0.11s/一成 0.26s 落 .15-.30 带。bloomDiscipline strength
+上限 0.45 (带顶, intensity=1 时 0.44 不变)。纯核参数卫生
+与九族同口径: 非有限回默认/钳界, 负 decay/trauma 不爆炸
+不产负强度, 未知 mode 抛错。
+失败模式 (实渲两轮证): 次级层剂量过高主体被白圈/光池吞没
+(r1 全面洗白回滚); 背衬 rim 环常开读作巨型泡泡圈抹平各道身份
+(rim alpha 须<=.06 量级); 碎屑均匀大小/高 emissive 读作白纸片;
+速度线只许峰值窗。三轮单变量差异实验 (2026-12-22 impact2):
+地面剂量 (groundDose .36) 双盲 0胜20平1负证伪、噪声剂量
+(noiseDose .22) 1胜19平1负证伪——呈现层剂量在盲评尺度不可见,
+像素层级倒置不是地板约束; 主体凝聚核心 makeSubjectCore
+(多面实体芯+暗rim壳+光柱+轨道碎片, 弱道大剂量强道小剂量)
+10胜11平0负、地板均值 +0.27 成立。判据: 弱主体道 (只有线条/
+平面/雾) 先补凝聚核心再谈剂量; 核心 emissive 过高读作白球
+吞形态 (剂量带 coreR<=.2*radius*dose, emissive<=.55)。
+PARTIAL: 未达宣传图级以盲评为准; 真 GPU
+帧时间 UNVERIFIED。
+细节层判据 (2026-12-22 impact3 逐道 2x 裁切审计): 凝聚核心
+禁止全道同一通用白球/白三角碎片/梯形光柱三件套——裁切下
+同质化是细节地板; 核心须语义变体 (火核/门眼/晶簇/魂灯/
+黑盘芯等 variant) + 三值色 (暗壳/饱和中体/小热芯半径
+<=0.38coreR, 近白只占中心) + 碎片形状族分化 (冰片锥/火星
+长盒/魂屑八面/石块十二面/刃片扁锥, 中体色非白) + 光柱
+收窄降罩感。接触层 contact: 暗接触盘+彩色过渡环使核心
+落地, 悬空核心读作贴纸。审计量化: 近白 (min>=210) 超
+2.5% 道数、饱和度、边缘梯度逐道留账。
 
 ---
 

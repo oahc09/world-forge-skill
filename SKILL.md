@@ -13,7 +13,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 
 | 段 | 输入 | 输出 | 约束 | 判据 | FAIL 怎么办 | 执行者 |
 |---|---|---|---|---|---|---|
-| 1 路由 | 题材/意图 | 档位+原型+启用表+资产清单 | 先判形态再开工；四要素缺一不开工 | spec/routing.md 原型矩阵命中、资产查 catalog/asset-index.md | 回查路由表换形式/资产，不临场发明 | 亲眼（查表） |
+| 1 路由 | 题材/意图 | 档位+原型+启用表+资产清单+trigger plan（批量/对比测试开跑前过 tools/verify.mjs trigger 预检，软件2D/零组装只能标 skill-heuristics-lite，spec/validation-protocol.md §14.6；trigger plan 带 specLoad 装载预算：core 按原型必读/primary 题材主 spec/onDemand 按需分层+逐份字节+档位上限，超预算或必读缺失 FAIL、无 specLoad 封顶 PARTIAL，§14.7） | 先判形态再开工；四要素缺一不开工；批量成本超预算减题数不降单题档位 | spec/routing.md 原型矩阵命中、资产查 catalog/asset-index.md | 回查路由表换形式/资产，不临场发明 | 亲眼（查表） |
 | 1.5 视觉设计 | 路由产出+题材（有参考先查 spec/visual-reference-library.md） | 概念方案集+选优记录+胜案（输案留档） | 路由后、declare 前；六维至少三维真不同（主体尺度/机位/结构/数量/风格/核心技术），同骨架换光色是段 4 变体不算概念案；spec/visual-design.md | 每案六字段齐（体验一句话/主角/构图机位/视觉机制/技术拆解/潜力判据）；概念量表五维选优，判者声明（独立评审默认，亲眼判须声明降级） | 同质凑数重定案；全灭回本段换输案，不原地深挖 | 独立评审（或亲眼声明） |
 | 1.6 主体结构研究 | 1.5 胜案（主角/核心技术）+真实对象/参考 | 对象规格（silhouette/结构层/附属结构/材质/光照五组，spec/object-analysis.md §2）+身份特征清单+逐结构表示选型；研究期步 1–5 在 declare 前，原型期步 6–7 在段 3、步 8 即段 5 | 先研究真实结构再生成；熟悉题材可缩研究深度，五组字段与四关对 hero 主体不撤；选型汇总进 declare assetRoute | 五组字段齐、身份签名非形容词、部件非球/锥/盒团块、尺度大/中/小带来源分级 | 回步 2 补结构研究；身份靠发光/颜色撑回 1.5 段 | 亲眼（查真实结构/参考） |
 | 2 declare 数值靶/预算 | 参考图或起始带 | declare 块：光色/曝光/色板靶+性能预算档+不变量+conceptId/subjectBudget 主体优先份额/assetRoute 路线声明（spec/visual-design.md §4、spec/visual-reference-library.md §5）+prompt 保真清单 items（身份/数量/硬约束/场景身份/交互逐条回扣 prompt 原文）与 representation 表示默认（空间类默认 3d/isometric/perspective、平面须 styleReason、2d 域明示 domain 豁免）/densityBudget 密度预算（主体内密度 vs 背景均匀撒点+负空间占幅靶）/hud 纪律（禁 generic-black-label）三声明（spec/validation-protocol.md §15，段 8 以 tools/prompt-fidelity-gate.mjs 复核） | 有参考先 tools/first-draft-gate.mjs target 采样抄靶，禁凭印象；数字只能被 check 证据移动 | 靶值落盘、预算档+数值顶声明（默认 desktop 三角1.5M/draw300，declare 顶是硬顶）+前景占幅/资产尺度/机位三账、spec/first-draft-protocol.md | 补采样/补声明，不进下一段 | 机械门采样+亲眼定靶 |
@@ -112,7 +112,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 布光/IBL/程序化 PBR 三图/相机表 | spec/render-systems.md | systems/lighting（makeEnvIBL 环境主推）、systems/filament-system、systems/pbr-texture、systems/post-system、helpers/camera-table；helpers/envmap-darkband 降格棚拍窗条专用档 |
 | 天空/背景/云星 | spec/render-systems.md | systems/skybox（主推）；helpers/gradient-sky 降格极简档（纯渐变+太阳盘） |
 | 光照原理/物理单位 EV/HDR/GI 选型 | spec/lighting-theory.md | systems/gi-system、systems/filament-system |
-| 材质参数/配方/物品-材质匹配/材质扩展 | spec/light-and-material.md、spec/material-recipes.md、spec/material-extensions.md，参数表 catalog/material-catalog.md（32 类） | materials/material-router、materials/presets/* |
+| 材质参数/配方/物品-材质匹配/材质扩展 | spec/light-and-material.md、spec/material-recipes.md、spec/material-extensions.md（Filament 基准）、spec/openpbr-mechanisms.md（OpenPBR 互操作+补瓣：EON/F82/coat 变暗/薄壁/双向转换），参数表 catalog/material-catalog.md（44 类） | materials/material-router、detail/filament-brdf、detail/openpbr、materials/presets/* |
 | 水面/水下/焦散/泡沫/岸线 | spec/swash-system.md | 近岸冲流：浅水干湿/双涌浪/湿沙痕/侵蚀，PARTIAL |
 | spec/water-rendering.md | systems/water-system（池塘/近岸主推）、detail/water-body、detail/caustics、helpers/reflector（真平面倒影主推原语）；materials/presets/water 降格开箱双层近似 |
 | 海洋/涌浪/白浪/海平线 | spec/water-rendering.md §19（FFT 谱三级联/双列海况/λmin 泡沫历史/Jerlov 扩散透光，PARTIAL 已实渲标定2026-12-17/未独立盲评） | systems/ocean-system（CPU IFFT 参考实现，GPU compute 为移植路径） |
@@ -122,7 +122,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree（阔叶乔木） |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑光束不对位 | spec/canopy-system.md（空隙一等实体四类+四指标+遮挡一场三用，PARTIAL） | systems/canopy（Forest>Stand>Crown>Branch>Cluster>Leaf，gapDose=0 叶墙 bypass） |
 | 地面单色平/树岩插地无落地/水岸硬切/落叶碎石均匀撒 | spec/ground-contact-system.md（Environment Field 单一事实源+地表材质/接触/湿带/环境散布四机制，PARTIAL） | systems/environment-field（高度/坡度/距水/tau/湿度/散布势+自定义通道/墙脚·路径·背风势工厂）+systems/ground-contact（B/C/D/E，地面位移/kinds 注入/pathBand，dose=0 bypass；接触影复用 systems/contact-patch） |
-| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（四道配方）、systems/vfx-forms（实体形态表示:侵蚀壳/隧道/芯晕管/花芽）、systems/vfx-stage（特效舞台三概念案/暗舞台）、systems/asset-detail（资产精细度四档（final=hi 骨+病灶修复+克制光色）：高精PBR四图/侵蚀图集/主体纹理/真凹槽几何，PARTIAL）、systems/post-system |
+| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（十二道配方）、systems/vfx-gameplay（玩法向九族:预警/光束/斩击弧/投射物生命周期/冲击帧/互动雾/黑洞/法阵喷发/齐射,§1.11）、systems/impact-kit（冲击力层:五拍包络/trauma震屏/三值色板/次级层,§1.12）、systems/vfx-forms（实体形态表示:侵蚀壳/隧道/芯晕管/花芽）、systems/vfx-stage（特效舞台三概念案/暗舞台）、systems/asset-detail（资产精细度四档（final=hi 骨+病灶修复+克制光色）：高精PBR四图/侵蚀图集/主体纹理/真凹槽几何，PARTIAL）、systems/post-system |
 | 天气/雨雪/雾/风暴锋面/闪电/昼夜季节/湿地面/积雪 | spec/weather-system.md（单一状态源:六控制通道+历史通道+太阳几何+锋面采样+单雾纪律,PARTIAL 已实渲标定/未盲评） | systems/weather-system（状态机+雨丝/雪/接触/雾团/闪电五层+云影/高度雾参数;天空外观仍 systems/skybox、氛围粒子仍 systems/particle-system） |
 | 影视级素材/磨损历史/多尺度派生 | spec/cinematic-assets.md | systems/pbr-texture、materials/material-router |
 | 齿轮/轴承/连杆/精密机械/拉丝 | spec/mechanical-assets.md | systems/mechanical-system |
@@ -212,6 +212,11 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | spec/light-and-material.md | 光影材质数值基线 |
 | spec/material-recipes.md | 材质配方与足迹衰减律（数值 tuned 待复验） |
 | spec/material-extensions.md | 材质扩展：基础 PBR 之外的扩展模型与降级 |
+| spec/openpbr-mechanisms.md | OpenPBR Surface(ASWF v1.1.2)对照吸收:slab/layer/mix 结构+42 参数全表与 44 类/Filament 缺口账+EON 粗糙漫反射/F82 金属边缘/coat 吸收变暗粗糙化/体积系数/Abbe 色散/薄壁/fuzz 语义差/双向转换 lossy 清单(规范只读原创实现,PARTIAL) |
+| spec/perceptual-world-mechanisms.md | 四链接方法论提炼:hero/远景交接+weather四通道(cloud-atlas MIT)/单相位时钟+谐波分潮+循环闭合(tideclock无许可只学思想)/光谱错位采样+等值带+尺度揭示(tornasol无许可)/感知波场+距离步态逆解+分层快门(spider-view无许可),原创实现PARTIAL |
+| spec/shot-element-mechanisms.md | 分镜头渲染元素对照盘点(十镜头逐项覆盖与缺口)+缺口九核:镜头光晕/参数曲面/裁剪构建/嵌套介质Cauchy色散/液滴弯月面/VAT烘焙预算/体积降级/镜头转场/SDF文字,实时降级阶梯落账(用户对照表,原创实现PARTIAL) |
+| spec/pipeline-contracts.md | 六技能框架对照吸收:坐标系契约(手性/单位/版本锁定)/拼接板账/画质+帧时双门(SSIM+瓶颈树)/镜头元数据契约,主体已覆盖只补真缺口(原创实现PARTIAL) |
+| spec/gamedev-material-mechanisms.md | csdjk/GameDev-AI(MIT)材质目录提炼:溶解/菲涅尔边光/MatCap/流向图双相位/三平面/薄膜六机制不变量与 declare 审计(原创实现,PARTIAL) |
 | spec/particles-and-post.md | 粒子分层/生命周期/软粒子 + 后处理链序与分档预算 |
 | spec/weather-system.md | 天气单一状态源:控制/派生/历史通道、太阳几何昼夜季节、降水接触、有限路径雾、锋面采样、闪电通道、湿面/积雪响应与分档预算（PARTIAL） |
 | spec/codevember-mechanisms.md | akella Codevember 30日逐个提炼:精确循环构造/烘焙容差/场驱动/视点限定成形/光传输分解/色带投票(PolyForm Noncommercial只学机制) |
@@ -264,7 +269,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | 文件 | 用途 |
 |---|---|
 | catalog/asset-index.md | 资产索引：题材词→生成件、精确度标签、来源 |
-| catalog/material-catalog.md | 32 类材质参数目录 |
+| catalog/material-catalog.md | 44 类材质参数目录 |
 | catalog/asset-evidence.md | 资产来源与证据档案：逐件来源/实测/盲评/历史判定（当前状态以 asset-index 为准） |
 | catalog/test-coverage.md | 单测覆盖与 PARTIAL 标注：无直引单测生成件逐件登记+直引覆盖计数 |
 | tools/first-draft-gate.mjs | 一稿门禁：target/form（hero 占幅带+前景巨面门）/lint/perf（declare 预算/资产尺度/机位硬门）/candidates 五子命令 |
@@ -273,7 +278,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 | tools/density-gate.mjs | 密度审计门，缺指标 PARTIAL |
 | tools/subject-separation-gate.mjs | 主体分离门：占幅/有效分离/ΔE/轮廓梯度，已接入 verify L1 聚合（declared 框 --subject > declare subjectBox > registry subjectBox；无框 UNVERIFIED/PARTIAL 不假 PASS；单测 tests/subject-separation-gate.test.mjs，校准 n=16+held-out 3） |
 | tools/drift-check.mjs | 文档-代码漂移检查：引用存在/计数声明对账（件数重导+断言数指针化）/孤儿可见 |
-| tools/verify.mjs | 验证通路单一入口：--level smoke/standard/full 聚合各门+案例库复跑+独立评审，L1 含保真/材质/校准三声明门聚合（--fidelity/--material/--calibration 或 declare JSON 段）与 assembly-ledger 组装率/检索对账，declare/stats/binding/self-test/ledger/budget/assembly 子命令（ledger=prompt+演示双齐入选门，budget=等预算 D 列账，spec/validation-protocol.md §14/§15.6-15.7、spec/verification-pipeline.md §4.10） |
+| tools/verify.mjs | 验证通路单一入口：--level smoke/standard/full 聚合各门+案例库复跑+独立评审，L1 含保真/材质/校准三声明门聚合（--fidelity/--material/--calibration 或 declare JSON 段）与 assembly-ledger 组装率/检索对账，declare/stats/binding/self-test/ledger/budget/assembly 子命令（ledger=prompt+演示双齐入选门，budget=等预算 D 列账，trigger=技能触发预检（§14.6），spec/validation-protocol.md §14/§15.6-15.7、spec/verification-pipeline.md §4.10） |
 | tools/material-floor-gate.mjs | 材质地板门：路线 E 默认启用判定/逐件材质类标定强制引用/起始带公式/地板不靠均值（spec/material-recipes.md §7，PARTIAL 待 held-out 材质盲评） |
 | tools/score-calibration-gate.mjs | 自评校准硬门：交付分盲评口径、自评扣 0.4 区间、差>0.2 冻结复评（spec/score-loop.md §10，PARTIAL） |
 | tools/prompt-fidelity-gate.mjs | prompt 保真门：保真清单逐条核对（身份/数量/硬约束/场景身份/交互，违硬约束/身份缺失/数量不符/场景身份错 FAIL、unverified 与 present 无 evidence PARTIAL、覆盖率+逐项报告）+representation 表示默认（空间类默认 3d/isometric/perspective、平面须 styleReason、2d 域明示 domain 豁免）+densityBudget 密度预算（主体内密度/背景均匀撒点/负空间占幅靶，tuned 起始带）+hud 纪律（generic-black-label 禁止）+composition 构图三声明（主体占幅靶+实测/大平面低细节面盘点/背景语境层，2026-12-21 10 轮回填）（spec/validation-protocol.md §15，门查声明不查像素、须亲眼/盲评合用，已接入 verify L1 聚合） |
@@ -281,7 +286,7 @@ description: 把稀疏意图编译成可运行世界/影片/交互系统的生�
 ## 9. 引擎分层（引擎无关）
 
 - **规格层 spec/**：流程、路由、审计、数值靶、材质/光照参数表——与引擎无关，C++/Java/C#/Unity/Unreal/Three.js 通用，先读这层。
-- **目录层 catalog/**：资产索引、32 类材质目录（PBR 参数/贴图规格/匹配词，参数可直接抄进任何引擎的材质系统）、资产证据档案与单测覆盖清单。
+- **目录层 catalog/**：资产索引、44 类材质目录（PBR 参数/贴图规格/匹配词，参数可直接抄进任何引擎的材质系统）、资产证据档案与单测覆盖清单。
 - **适配层 adapters/**：参考实现。当前只有 adapters/threejs/（THREE 由调用方注入，纯函数核可单测）；移植到其他引擎时按 spec/engine-adapter.md 接口规格+catalog 参数表重写生成件，保留纯函数核逻辑（噪声/密度/散布/标定公式与语言无关），只换几何/材质/纹理 API；MAGE 无资料未适配，待填实区见该文件 §6。
 - **工具层 tools/**：10 件必备门——tools/prompt-fidelity-gate.mjs（prompt 保真门，段 2 declare 清单+三声明、段 8 复核，spec/validation-protocol.md §15）、tools/material-floor-gate.mjs（材质地板门）、tools/score-calibration-gate.mjs（自评校准硬门）、tools/subject-separation-gate.mjs（主体分离门，已接入 verify L1；declare 写 subjectBox:[x0,y0,x1,y1] 归一化紧贴主体，无框记 UNVERIFIED/PARTIAL）、tools/verify.mjs（验证通路单一入口，spec/verification-pipeline.md）、tools/first-draft-gate.mjs（一稿门禁 target/form/lint/perf/candidates）、tools/frame-gate.mjs、tools/pixel-assert.mjs、tools/density-gate.mjs、tools/drift-check.mjs；零依赖 Node，输入截图 PNG 与文档，与渲染引擎无关。
 - **测试层 tests/**：纯函数核单测，零外部依赖；需宿主引擎的几何测试在各适配层内自备。

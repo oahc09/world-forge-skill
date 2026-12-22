@@ -4,6 +4,7 @@
 // 10 例差异分析真实病灶 (06 无手违硬约束/05 油泵 3≠4/07 无笼
 // 场景身份错/01 缺飞橇身份件), 只借病灶形状不引案例原件。
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -46,6 +47,7 @@ const good = {
       { id: 'ground', share: 0.18, detail: 'detailed',
         evidence: '沥青噪点+伸缩缝+湿地倒影条' },
     ],
+    shot: { type: 'hero', refType: 'hero', azimuthDeg: 35 },
     backgroundContext: { mode: 'context',
       layers: ['远山剪影', '林线', '雾带'],
       evidence: '帧上缘与店后可见剪影层' },
@@ -267,6 +269,16 @@ d.composition.backgroundContext = { mode: 'void',
 ok('背景 void 带理由 PASS', promptFidelityGate(d).verdict === 'PASS',
   JSON.stringify(promptFidelityGate(d).fails));
 
+d = clone(good); delete d.composition.shot;
+ok('整门: shot 未声明 PARTIAL', promptFidelityGate(d).verdict === 'PARTIAL');
+d = clone(good); d.composition.shot = { type: 'gameplay', refType: 'menu', azimuthDeg: 35 };
+ok('整门: 帧型与原版不一致 WARN', promptFidelityGate(d).verdict === 'WARN');
+d = clone(good); d.composition.shot = { type: 'hero', azimuthDeg: 0 };
+ok('整门: 纯侧面方位角 WARN', promptFidelityGate(d).verdict === 'WARN');
+d = clone(good); d.composition.shot = { type: 'hero', azimuthDeg: 0, azimuthReason: '2d插画域侧面构图' };
+ok('shot 方位角带理由 PASS', promptFidelityGate(d).verdict === 'PASS');
+neg('整门: shot.type 非枚举 FAIL', dd => { dd.composition.shot.type = 'cinematic'; }, 'shot.type');
+
 // CLI: stdin 正例退出 0, 负例退出 1, PARTIAL 退出 0, 无参/坏 JSON 退出 2
 const gate = join(dirname(fileURLToPath(import.meta.url)), '..',
   'tools', 'prompt-fidelity-gate.mjs');
@@ -286,6 +298,20 @@ const cliOut = JSON.parse(runCli(JSON.stringify(good)).stdout);
 ok('CLI 输出含 verdict/coverage/逐项',
   cliOut.verdict === 'PASS' && cliOut.coverage === 1
   && cliOut.items.length === 5);
+
+// Windows 入口回归 (2026-12-21): 禁 file:// 拼接 argv[1] (反斜杠/
+// 盘符永不相等 -> 静默 exit 0); 相对路径调用与坏 JSON 必须有输出.
+{
+  const src = readFileSync(gate, 'utf8');
+  ok('入口判断无 file://argv 拼接', !/isMain\s*=.*file:\/\//.test(src));
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const rel = spawnSync(process.execPath,
+    [join('tools', gate.split(/[\\/]/).pop()), '-'],
+    { input: '{oops', encoding: 'utf8', cwd: root });
+  ok('CLI 相对路径坏 JSON exit 2 且 stderr 非空',
+    rel.status === 2 && /input error/.test(rel.stderr || ''),
+    `status=${rel.status} stderr=${(rel.stderr || '').slice(0, 80)}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -66,5 +66,17 @@ ok('heal outer ring opens wider', avg(0) > avg(1));
 ok('heal deterministic',
   JSON.stringify(healBudPlan(42)) === JSON.stringify(h));
 
+
+// makeVfxForm: A 变体返回 null 走配方, 未知 fx/variant 抛错
+{
+  const { makeVfxForm } = await import(
+    '../adapters/threejs/systems/vfx-forms.js');
+  ok('form A variant null', makeVfxForm({}, 'explosion', 'particles') === null);
+  let threwFx = false, threwVar = false;
+  try { makeVfxForm({}, 'nope', 'hybrid'); } catch { threwFx = true; }
+  try { makeVfxForm({}, 'explosion', 'typo'); } catch { threwVar = true; }
+  ok('form unknown throws', threwFx && threwVar);
+}
+
 console.log(`vfx-forms: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

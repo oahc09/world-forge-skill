@@ -4,6 +4,7 @@
 // deviation/E required 未启用/资产账缺/盲评地板), 起始带公式
 // 随场景因子移动 (范围非死值), CLI 退出码。
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -69,7 +70,7 @@ const neg = (name, mutate, needle) => {
 };
 neg('平涂 hero FAIL', dd => { dd.pieces[0].source = 'flat'; }, '平涂');
 neg('缺 materialClass FAIL', dd => { delete dd.pieces[0].materialClass; }, 'materialClass');
-neg('类不在 catalog FAIL', dd => { dd.pieces[0].materialClass = 'unobtanium'; }, '不在 32 类');
+neg('类不在 catalog FAIL', dd => { dd.pieces[0].materialClass = 'unobtanium'; }, '不在 44 类');
 neg('缺 calibrationRef FAIL', dd => { delete dd.pieces[0].calibrationRef; }, 'calibrationRef');
 neg('缺 normal 图 FAIL', dd => { dd.pieces[0].maps.normal = false; }, 'normal');
 neg('缺 surfaceMeters FAIL', dd => { delete dd.pieces[0].surfaceMeters; }, 'surfaceMeters');
@@ -121,6 +122,20 @@ const bad = clone(good); bad.pieces[0].source = 'flat';
 ok('CLI 负例 exit 1', runCli(JSON.stringify(bad)).status === 1);
 ok('CLI 无参 exit 2', spawnSync(process.execPath, [gate], { encoding: 'utf8' }).status === 2);
 ok('CLI 坏 JSON exit 2', runCli('{oops').status === 2);
+
+// Windows 入口回归 (2026-12-21): 禁 file:// 拼接 argv[1] (反斜杠/
+// 盘符永不相等 -> 静默 exit 0); 相对路径调用与坏 JSON 必须有输出.
+{
+  const src = readFileSync(gate, 'utf8');
+  ok('入口判断无 file://argv 拼接', !/isMain\s*=.*file:\/\//.test(src));
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const rel = spawnSync(process.execPath,
+    [join('tools', gate.split(/[\\/]/).pop()), '-'],
+    { input: '{oops', encoding: 'utf8', cwd: root });
+  ok('CLI 相对路径坏 JSON exit 2 且 stderr 非空',
+    rel.status === 2 && /input error/.test(rel.stderr || ''),
+    `status=${rel.status} stderr=${(rel.stderr || '').slice(0, 80)}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

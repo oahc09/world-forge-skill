@@ -27,8 +27,10 @@ export const VFX_FORM_VARIANTS = {
 
 function rng(seed) { let s = (seed >>> 0) || 1;
   return () => (s = (s * 16807) % 2147483647) / 2147483647; }
-const clamp01 = v => Math.max(0, Math.min(1, v));
-const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a));
+const clamp01 = v => v === Infinity ? 1 : v === -Infinity ? 0
+  : Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+const smooth = (a, b, x) => {
+  const t = b > a ? clamp01((x - a) / (b - a)) : (x >= b ? 1 : 0);
   return t * t * (3 - 2 * t); };
 
 const NOISE_GLSL = `
@@ -1252,8 +1254,14 @@ export function makeHealBud(THREE, { variant = 'bud', seed = 42 } = {}) {
   } };
 }
 
-// 统一入口: form 名 -> 构建器 (A 变体由 vfx-recipes 现有件承担)
+// 统一入口: form 名 -> 构建器 (A 变体由 vfx-recipes 现有件承担,
+// 返回 null 告知调用方走配方; 未知 fx/variant 抛错不静默 null,
+// 与 vfx-gameplay 未知 shape/mode 纪律一致, 防拼写错误静默无特效)
 export function makeVfxForm(THREE, fx, variant, opts = {}) {
+  if (!VFX_FORM_VARIANTS[fx])
+    throw new Error('unknown vfx form: ' + fx);
+  if (!VFX_FORM_VARIANTS[fx].includes(variant))
+    throw new Error(`unknown vfx variant: ${fx}/${variant}`);
   if (fx === 'explosion' && variant !== 'particles')
     return makeFireballShell(THREE, { variant, ...opts });
   if (fx === 'portal' && variant !== 'disc')

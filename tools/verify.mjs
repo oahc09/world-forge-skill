@@ -23,6 +23,7 @@
  *   node tools/verify.mjs ledger <ledger.json> [--json]
  *   node tools/verify.mjs budget <budget.json> [--json]
  *   node tools/verify.mjs assembly <declare.json> [entry.html] [--json]
+ *   node tools/verify.mjs trigger <trigger-plan.json> [--json]
  *   node tools/verify.mjs self-test [--json]
  * 保真/材质/校准三声明门进 L1 聚合 (2026-12-21 根因: 三门
  * 不在单一入口, 跑不跑靠执行者记得): 输入来源 = 显式
@@ -38,6 +39,10 @@
  * ledger/budget: 入选双齐门与 D 列等预算账机械校验
  * (spec/validation-protocol.md §14; 旧口径 B 级转述/题材重构/
  * Lite 单帧效果结论/随手 bare 净增益均作废, 本门按新口径判).
+ * trigger specLoad: spec 装载预算分层声明 (core 按原型/
+ * primary 主 spec/onDemand 按需, 逐份字节实测, 超档位上限
+ * 或必读缺失或与 specsRead 对不上 = FAIL; 无 specLoad 旧
+ * plan 封顶 PARTIAL 不 FAIL, §14.7).
  *
  * 层级: L0 静态 / L1 机械门 / L2 复跑对照 / L3 独立评审 / L4 终判报告.
  * 报告 schema v1: items[] 每项 status PASS/FAIL/WARN/BLOCKED/
@@ -131,8 +136,9 @@ function runSeparation(shotPath, box, waive) {
   const r = runNode(args, 60000);
   let parsed = null;
   try { parsed = JSON.parse(r.out); } catch { /* 下方按 exit 兜底 */ }
-  const verdict = parsed?.verdict
-    || (r.code === 0 ? 'WARN' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+  // 无可解析 verdict = 门没跑起来/无输出 (如 Windows 入口判断
+  // 失效 exit 0 空输出), 记 BLOCKED 不降 WARN 静默漏检.
+  const verdict = parsed?.verdict || 'BLOCKED';
   const m = parsed?.metrics || {};
   return { verdict, code: r.code, ms: r.ms, metrics: parsed?.metrics ?? null,
     rows: parsed?.rows || [],
@@ -443,8 +449,7 @@ function runDensity(metrics) {
     const r = runNode([join(TOOLS, 'density-gate.mjs'), p, '--json'], 60000);
     let parsed = null;
     try { parsed = JSON.parse(r.out); } catch { /* 下方按 exit 兜底 */ }
-    const verdict = parsed?.verdict
-      || (r.code === 0 ? 'PASS' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+    const verdict = parsed?.verdict || 'BLOCKED'; // 无输出不假 PASS
     return { verdict, code: r.code, ms: r.ms,
       fails: parsed?.fails ?? null, warns: parsed?.warns ?? null,
       skips: parsed?.skips ?? null, rows: parsed?.rows || [],
@@ -571,8 +576,8 @@ function runGateJson(toolFile, obj) {
     const r = runNode([join(TOOLS, toolFile), p, '--json'], 60000);
     let parsed = null;
     try { parsed = JSON.parse(r.out); } catch { /* exit 兜底 */ }
-    const verdict = parsed?.verdict
-      || (r.code === 0 ? 'WARN' : r.code === 2 ? 'BLOCKED' : 'FAIL');
+    // 无可解析 verdict (门无输出 exit 0 等) = BLOCKED, 不降 WARN.
+    const verdict = parsed?.verdict || 'BLOCKED';
     const bad = parsed
       ? [...(parsed.fails || []), ...(parsed.partials || [])]
       : [];
@@ -734,6 +739,200 @@ export function validateCaseLedger(j) {
   return { ok: verdict === 'PASS', verdict, errors, warnings,
     selected, rejected, targetN: plan.targetN ?? null,
     claim, renderTier: plan.renderTier ?? null };
+}
+
+
+/* ---------- 技能触发预检 (2026-12-21 今日10例复盘) ----------
+ * 病灶: 批量测试以 PIL 软件单帧手写10题, 零 declare/灰模/候选/
+ * adapter/门禁, 却标 skill 臂——技能根本没被触发, 测的是
+ * 执行者记忆里的启发式。开跑前 trigger plan 机械预检:
+ * 档位/段/候选/管线/组装/检索/门禁计划不齐不许开跑;
+ * 软件2D单帧或零组装只能标 skill-heuristics-lite 且
+ * claim=process-only, 标 skill 作效果结论直接 FAIL。 */
+export const TRIGGER_STAGES = ['1','1.5','1.6','2','3','4','5','6','7','8','9','10','11'];
+
+/* ---------- spec 预算装载 (validation §14.7, 2026-12-21) ----------
+ * 病灶: 72 份 spec 共 1,721,524B (2026-12-21 实测) 装不进
+ * 单次执行, 库存≠脑中知识; specsRead 只记读了哪几份, 无
+ * 装载预算则「全读」与「没读」都无账。trigger plan 增
+ * specLoad 分层声明: core 必读核心 (按原型定集) / primary
+ * 题材主 spec / onDemand 按需 (逐份 reason), 每份按整份
+ * 文件字节实测计账 (节选也按整份计, 防低报), totalBytes
+ * 声明须等于实测和, budgetBytes 不得超档位上限 (自抬上限
+ * 无效, 升档或减装载)。上限 tuned 起始档, 依据实测分布:
+ * 画面类 core 四份 109,272B, 单份最大 77,099B
+ * (color-and-light), 中位 18,184B; Lite 192KiB 容 core+
+ * 最大主 spec (186,371B), Standard 256KiB 再容约 3 份
+ * 中位按需, Pro 384KiB 容双大主 spec+按需。字节≠token,
+ * 上限是装载纪律不是上下文保证, 宿主上下文更小时在
+ * budgetBytes 自设更低值。装载清单与 specsRead 双向对账:
+ * 用了没装 / 装了没入 specsRead 均 FAIL。无 specLoad 的
+ * 旧 plan 向后兼容: 不 FAIL, 但封顶 PARTIAL (effect 结论
+ * 须有 specLoad 才许 PASS)。门只查声明×文件字节×清单
+ * 一致, 不证明真读入上下文或读懂 (证据边界 §14.7)。 */
+export const SPEC_LOAD_TIER_CAPS = { Lite: 192*1024,
+  Standard: 256*1024, Pro: 384*1024 };
+export const SPEC_LOAD_PROTOTYPES = ['spatial','static','playable',
+  'film','system-sim','av','compare','tooling','research'];
+const SPEC_LOAD_VISUAL_CORE = ['spec/routing.md',
+  'spec/visual-design.md','spec/object-analysis.md',
+  'spec/render-quality.md'];
+export function specLoadCoreFor(prototype) {
+  // 原型 core 集随 routing 启用阶段表: 无画面原型 1.5/1.6/6
+  // 段不适用, 视觉四份不强制; 未声明原型默认画面类 (旧 plan
+  // 兼容, 与既有 specsRead 必读四份口径一致)。
+  if (['system-sim','av'].includes(prototype))
+    return ['spec/routing.md','spec/scene-representation.md',
+      'spec/validation-protocol.md'];
+  if (['compare','tooling','research'].includes(prototype))
+    return ['spec/routing.md','spec/validation-protocol.md'];
+  return [...SPEC_LOAD_VISUAL_CORE];
+}
+function packageFileBytes(p) {
+  if (!packageFileExists(p)) return null;
+  try { const s = statSync(resolve(ROOT, p));
+    return s.isFile() ? s.size : null; } catch { return null; }
+}
+export function validateSpecLoad(j, specsRead) {
+  const errors = [], warnings = [];
+  const claim = j.claim ?? 'effect';
+  const sl = j.specLoad;
+  if (sl === undefined || sl === null) {
+    warnings.push('specLoad 未声明: 装载预算未入账 (旧 plan 兼容不 FAIL, '
+      + '结论封顶 PARTIAL; effect 结论须补 specLoad 分层清单+字节+上限, §14.7)');
+    return { errors, warnings, partial: true, summary: null };
+  }
+  if (!isObj(sl)) {
+    errors.push('specLoad{core[],primary[],onDemand[],totalBytes,budgetBytes}');
+    return { errors, warnings, partial: false, summary: null };
+  }
+  if (!SPEC_LOAD_PROTOTYPES.includes(j.prototype))
+    errors.push(`prototype(${SPEC_LOAD_PROTOTYPES.join('|')})`
+      + ' specLoad 分层必填 (core 集按原型定)');
+  const layers = {};
+  for (const layer of ['core','primary','onDemand']) {
+    if (!Array.isArray(sl[layer])) {
+      errors.push(`specLoad.${layer}[] (分层清单必填, 无则空数组)`);
+      layers[layer] = [];
+    } else layers[layer] = sl[layer];
+  }
+  if (!layers.primary.length && claim === 'effect')
+    errors.push('specLoad.primary>=1: 题材主 spec 未装载'
+      + ' (SKILL §8 路由表主 spec, effect 结论必填)');
+  const entries = [], seen = new Set();
+  const layerBytes = { core: 0, primary: 0, onDemand: 0 };
+  for (const layer of ['core','primary','onDemand']) {
+    for (const raw of layers[layer]) {
+      const p = typeof raw === 'string' ? raw : raw?.path;
+      if (!nonEmpty(p)) {
+        errors.push(`specLoad.${layer} 条目须路径字符串或 {path,reason}`);
+        continue;
+      }
+      if (seen.has(p)) errors.push(`specLoad 重复装载 ${p} (跨层去重)`);
+      seen.add(p);
+      if (p !== 'SKILL.md' && !/^(spec|catalog)\/[^/]+\.md$/.test(p))
+        errors.push(`specLoad 只计 spec/catalog/SKILL.md: ${p}`);
+      if (layer === 'onDemand' && !nonEmpty(raw?.reason))
+        errors.push(`specLoad.onDemand ${p} 缺 reason (按需装载须声明用途)`);
+      const bytes = packageFileBytes(p);
+      if (bytes === null) {
+        errors.push(`specLoad 不存在 ${p} (装载账造假或路径错)`);
+        continue;
+      }
+      if (isObj(raw) && raw.bytes !== undefined && raw.bytes !== bytes)
+        errors.push(`specLoad ${p} 声明 ${raw.bytes}B != 实测 ${bytes}B`
+          + ' (逐份字节以文件实测为准)');
+      entries.push({ path: p, layer, bytes });
+      layerBytes[layer] += bytes;
+    }
+  }
+  const coreReq = specLoadCoreFor(j.prototype);
+  const coreSet = new Set(entries.filter(e => e.layer === 'core')
+    .map(e => e.path));
+  for (const must of coreReq)
+    if (!coreSet.has(must))
+      errors.push(`specLoad.core 缺 ${must} (必读核心缺失, 原型 ${j.prototype ?? '默认画面类'})`);
+  for (const p of coreSet)
+    if (!coreReq.includes(p))
+      warnings.push(`specLoad.core 非必读 ${p}: 移 primary/onDemand 分层更准`);
+  const measured = entries.reduce((a, e) => a + e.bytes, 0);
+  const tierCap = SPEC_LOAD_TIER_CAPS[j.tier] ?? null;
+  if (!Number.isInteger(sl.budgetBytes) || sl.budgetBytes <= 0)
+    errors.push('specLoad.budgetBytes(>0 整数, 装载预算上限必填)');
+  else if (tierCap !== null && sl.budgetBytes > tierCap)
+    errors.push(`specLoad.budgetBytes ${sl.budgetBytes} 超 ${j.tier} 档上限`
+      + ` ${tierCap} (自抬上限无效, 升档或减装载)`);
+  if (!Number.isInteger(sl.totalBytes) || sl.totalBytes < 0)
+    errors.push('specLoad.totalBytes(>=0 整数, 清单总字节必填)');
+  else if (sl.totalBytes !== measured)
+    errors.push(`specLoad.totalBytes 声明 ${sl.totalBytes} != 实测 ${measured}`
+      + ' (逐份字节见 summary.entries, 改声明或改清单)');
+  if (Number.isInteger(sl.budgetBytes) && measured > sl.budgetBytes)
+    errors.push(`specLoad 超预算: 实测 ${measured}B > budgetBytes`
+      + ` ${sl.budgetBytes}B (减 onDemand/换主 spec/升档, 不抬上限)`);
+  // 双向对账: specsRead (计划/实际读入) × 装载清单
+  const readSet = new Set(Array.isArray(specsRead) ? specsRead : []);
+  for (const p of readSet)
+    if (!seen.has(p))
+      errors.push(`用了没装: specsRead ${p} 不在 specLoad 清单 (装载账不全)`);
+  for (const p of seen)
+    if (!readSet.has(p))
+      errors.push(`装了不用: specLoad ${p} 不在 specsRead (装载未入检索账)`);
+  const summary = { prototype: j.prototype ?? null,
+    coreBytes: layerBytes.core, primaryBytes: layerBytes.primary,
+    onDemandBytes: layerBytes.onDemand, totalBytes: measured,
+    budgetBytes: sl.budgetBytes ?? null, tierCap, entries };
+  return { errors, warnings, partial: false, summary };
+}
+export function validateTriggerPlan(j) {
+  const errors=[], warnings=[];
+  if (!isObj(j)) return {ok:false,verdict:'FAIL',errors:['trigger-plan-object'],warnings,utilization:0,specLoad:null};
+  const tier=j.tier, claim=j.claim??'effect';
+  if (!['Lite','Standard','Pro'].includes(tier)) errors.push('tier(Lite|Standard|Pro)');
+  if (!['effect','process-only'].includes(claim)) errors.push('claim(effect|process-only)');
+  if (claim==='effect' && tier==='Lite')
+    errors.push('lite-effect-claim: Lite 结论不对外宣称效果, 升 Standard 或 claim=process-only');
+  const pipe=j.renderPipeline;
+  const software2d=['pil-2d','software-2d','software-single-frame','canvas-2d-handwritten'].includes(pipe);
+  if (!nonEmpty(pipe)) errors.push('renderPipeline (threejs|engine|pil-2d|...)');
+  if (software2d && claim==='effect')
+    errors.push('software-2d-effect-claim: 软件2D单帧不是技能实渲, 不得作效果结论');
+  const adapters=Array.isArray(j.adaptersPlanned)?j.adaptersPlanned:[];
+  if (software2d && j.armLabel==='skill')
+    errors.push('arm-label-skill-on-software-2d: 只能标 skill-heuristics-lite');
+  if (!adapters.length && claim==='effect' && !nonEmpty(j.zeroAssemblyReason))
+    errors.push('zero-assembly-effect-claim: 零组装须 zeroAssemblyReason 或降 process-only');
+  if (!adapters.length && j.armLabel==='skill' && claim==='effect')
+    errors.push('arm-label-skill-zero-assembly: 零组装手写不得标 skill 效果臂');
+  const stages=new Set((Array.isArray(j.stagesPlanned)?j.stagesPlanned:[]).map(String));
+  const required = tier==='Lite'
+    ? ['1','1.5','1.6','2','3','5','6','7','8','11'] : TRIGGER_STAGES;
+  const missing=required.filter(x=>!stages.has(x));
+  if (missing.length) errors.push(`stages-missing:${missing.join(',')} (${tier} 必备段未计划)`);
+  const minC = tier==='Lite'?1:3, minV = tier==='Lite'?1:3;
+  if (!(j.concepts>=minC)) errors.push(`concepts>=${minC} (${tier} 概念案)`);
+  if (!(j.variants>=minV)) errors.push(`variants>=${minV} (${tier} 变体候选)`);
+  if (j.prototype!==undefined && !SPEC_LOAD_PROTOTYPES.includes(j.prototype))
+    errors.push(`prototype(${SPEC_LOAD_PROTOTYPES.join('|')})`);
+  const specs=Array.isArray(j.specsRead)?j.specsRead:[];
+  for (const must of specLoadCoreFor(j.prototype))
+    if (!specs.includes(must)) errors.push(`specsRead 缺 ${must} (检索未入账)`);
+  for (const sp of specs) if (!packageFileExists(sp)) errors.push(`specsRead 不存在 ${sp}`);
+  const load=validateSpecLoad(j,specs);
+  errors.push(...load.errors); warnings.push(...load.warnings);
+  const gates=new Set(Array.isArray(j.gatesPlanned)?j.gatesPlanned:[]);
+  for (const g of ['prompt-fidelity','material-floor','frame','verify'])
+    if (!gates.has(g)) errors.push(`gatesPlanned 缺 ${g}`);
+  if (j.representation==='side-2d' && claim==='effect' && !nonEmpty(j.styleReason))
+    errors.push('side-2d-no-style-reason: 空间类默认3D, 平面须 styleReason');
+  const utilization = Math.round(100*(required.length-missing.length)/required.length)/100;
+  if (software2d) warnings.push('software-2d: 只证启发式构成, 材质/光照/纵深不可比');
+  const verdict=errors.length?'FAIL'
+    :(claim==='process-only'||software2d||load.partial?'PARTIAL':'PASS');
+  return {ok:verdict==='PASS',verdict,errors,warnings,tier:tier??null,claim,
+    prototype:j.prototype??null,
+    renderPipeline:pipe??null,adaptersPlanned:adapters.length,
+    specsRead:specs.length,utilization,specLoad:load.summary};
 }
 
 // D 列等预算账校验: skill 臂与等预算 bare 臂 (D) 上限四字段
@@ -1122,6 +1321,12 @@ function negativeControls() {
     const calBad = runGateJson('score-calibration-gate.mjs', {
       selfDims: { hook: 4, material: 4 },
       delivery: { basis: 'self', mean: 4 } });
+    // 门无输出/不可解析 verdict 记 BLOCKED 不降 WARN (Windows
+    // 入口失效 exit 0 空输出漏检回归, 2026-12-21).
+    const noOut = runGateJson('no-such-gate.mjs', {});
+    add('gate-no-output-blocked-not-warn',
+      noOut.verdict === 'BLOCKED' && noOut.result === null,
+      `verdict=${noOut.verdict} code=${noOut.code}`);
     add('calibration-self-delivery-fail',
       calBad.verdict === 'FAIL' && calBad.code !== 0,
       JSON.stringify(calBad.result?.fails));
@@ -1154,6 +1359,88 @@ function negativeControls() {
     add('assembly-good-pass', asmGood.verdict === 'PASS'
       && asmGood.assemblyRate === 0.5, JSON.stringify(asmGood),
       '齐全组装账 PASS 不误杀, 组装率入账 (门有效)');
+    const trigBad = validateTriggerPlan({tier:'Lite',claim:'effect',
+      armLabel:'skill',renderPipeline:'pil-2d',representation:'side-2d',
+      stagesPlanned:['1','5','9','11'],concepts:1,variants:1,
+      adaptersPlanned:[],specsRead:[],gatesPlanned:[]});
+    add('trigger-pil-handwritten-skill-arm-rejected',
+      trigBad.verdict==='FAIL' && trigBad.errors.length>=6,
+      JSON.stringify(trigBad.errors),
+      'PIL手写零组装标skill效果臂必FAIL (今日10例病灶)');
+    // specLoad 装载预算 (§14.7): 分层齐全+字节实测+预算内 PASS;
+    // 旧 plan 无 specLoad 封顶 PARTIAL 不 FAIL; 超预算/必读缺失/
+    // 用了没装/装了不用/自抬上限/总字节造假必 FAIL。
+    const trigCore = specLoadCoreFor('spatial');
+    const trigSpecs = [...trigCore,'spec/water-rendering.md',
+      'spec/pitfalls.md'];
+    const loadBytes = ps => ps.reduce((a,p)=>a+packageFileBytes(p),0);
+    const trigBase = {tier:'Standard',claim:'effect',prototype:'spatial',
+      armLabel:'skill',renderPipeline:'threejs',representation:'3d',
+      stagesPlanned:TRIGGER_STAGES,concepts:3,variants:3,
+      adaptersPlanned:['systems/lighting','systems/shadow-system'],
+      specsRead:trigSpecs,
+      specLoad:{core:trigCore,primary:['spec/water-rendering.md'],
+        onDemand:[{path:'spec/pitfalls.md',reason:'各段检查点'}],
+        totalBytes:loadBytes(trigSpecs),
+        budgetBytes:SPEC_LOAD_TIER_CAPS.Standard},
+      gatesPlanned:['prompt-fidelity','material-floor','frame','verify']};
+    const trigGood = validateTriggerPlan(structuredClone(trigBase));
+    add('trigger-standard-full-pass',
+      trigGood.verdict==='PASS' && trigGood.utilization===1
+        && trigGood.specLoad.totalBytes===loadBytes(trigSpecs)
+        && trigGood.specLoad.entries.length===trigSpecs.length,
+      JSON.stringify(trigGood), 'Standard全段+specLoad预算内PASS不误杀');
+    const trigOld = structuredClone(trigBase); delete trigOld.specLoad;
+    const trigOldR = validateTriggerPlan(trigOld);
+    add('trigger-legacy-no-specload-partial-not-fail',
+      trigOldR.verdict==='PARTIAL'
+        && trigOldR.warnings.some(w=>w.includes('specLoad 未声明')),
+      JSON.stringify(trigOldR),
+      '旧plan无specLoad封顶PARTIAL不误杀, effect须补才PASS');
+    const trigOver = structuredClone(trigBase);
+    for (const p of ['spec/color-and-light.md','spec/biological-assets.md']) {
+      trigOver.specsRead.push(p);
+      trigOver.specLoad.onDemand.push({path:p,reason:'负对照堆装载'});
+    }
+    trigOver.specLoad.totalBytes = loadBytes(trigOver.specsRead);
+    const trigOverR = validateTriggerPlan(trigOver);
+    add('trigger-specload-over-budget-rejected',
+      trigOverR.verdict==='FAIL'
+        && trigOverR.errors.some(e=>e.includes('超预算')),
+      JSON.stringify(trigOverR.errors));
+    const trigNoCore = structuredClone(trigBase);
+    trigNoCore.specLoad.core = trigCore
+      .filter(p=>p!=='spec/render-quality.md');
+    trigNoCore.specsRead = trigSpecs
+      .filter(p=>p!=='spec/render-quality.md');
+    trigNoCore.specLoad.totalBytes = loadBytes(trigNoCore.specsRead);
+    const trigNoCoreR = validateTriggerPlan(trigNoCore);
+    add('trigger-specload-core-missing-rejected',
+      trigNoCoreR.verdict==='FAIL'
+        && trigNoCoreR.errors.some(e=>e.includes('specLoad.core 缺')),
+      JSON.stringify(trigNoCoreR.errors));
+    const trigUnloaded = structuredClone(trigBase);
+    trigUnloaded.specsRead.push('spec/weather-system.md');
+    const trigUnused = structuredClone(trigBase);
+    trigUnused.specsRead = trigSpecs
+      .filter(p=>p!=='spec/pitfalls.md');
+    add('trigger-specload-reconcile-both-ways',
+      validateTriggerPlan(trigUnloaded).errors
+          .some(e=>e.includes('用了没装'))
+        && validateTriggerPlan(trigUnused).errors
+          .some(e=>e.includes('装了不用')),
+      JSON.stringify([validateTriggerPlan(trigUnloaded).errors,
+        validateTriggerPlan(trigUnused).errors]),
+      'specsRead与装载清单双向对账');
+    const trigRaise = structuredClone(trigBase);
+    trigRaise.specLoad.budgetBytes = SPEC_LOAD_TIER_CAPS.Standard + 1;
+    trigRaise.specLoad.totalBytes += 1;
+    const trigRaiseR = validateTriggerPlan(trigRaise);
+    add('trigger-specload-self-raise-and-fake-total-rejected',
+      trigRaiseR.verdict==='FAIL'
+        && trigRaiseR.errors.some(e=>e.includes('自抬上限'))
+        && trigRaiseR.errors.some(e=>e.includes('totalBytes 声明')),
+      JSON.stringify(trigRaiseR.errors));
     add('separation-bad-box-rejected',
       parseSubjectArg('0.9,0.9,0.1,0.1') === null
         && parseSubjectArg('0.3,0.25,0.7,0.75') !== null
@@ -1172,7 +1459,8 @@ function negativeControls() {
 const cmd = argv[0];
 if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     || cmd === 'density' || cmd === 'separation' || cmd === 'self-test'
-    || cmd === 'ledger' || cmd === 'budget' || cmd === 'assembly') {
+    || cmd === 'ledger' || cmd === 'budget' || cmd === 'assembly'
+    || cmd === 'trigger') {
   let result, code = 0;
   if (cmd === 'declare') {
     const p = argv[1];
@@ -1272,7 +1560,7 @@ if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     result = binding(resolve(entry), shot ? resolve(shot) : null,
       { query: opt('--query', ''), viewport: opt('--viewport', '960x600') });
     code = result.shotSha256 ? 0 : 1;
-  } else if (cmd === 'ledger' || cmd === 'budget') {
+  } else if (cmd === 'ledger' || cmd === 'budget' || cmd === 'trigger') {
     const p = argv[1];
     if (!p || !existsSync(p)) {
       console.error(`usage: verify.mjs ${cmd} <${cmd}.json>`);
@@ -1284,8 +1572,9 @@ if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
       console.error(`${cmd} JSON 不可解析: ${e.message}`);
       process.exit(2);
     }
-    result = cmd === 'ledger'
-      ? validateCaseLedger(j) : validateBudgetLedger(j);
+    result = cmd === 'ledger' ? validateCaseLedger(j)
+      : cmd === 'trigger' ? validateTriggerPlan(j)
+      : validateBudgetLedger(j);
     result.file = p;
     code = result.ok ? 0 : 1;
   } else if (cmd === 'assembly') {

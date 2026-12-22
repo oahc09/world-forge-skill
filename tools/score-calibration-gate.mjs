@@ -26,7 +26,9 @@
  * 用法: node score-calibration-gate.mjs <scores.json|-> [--json]
  * 退出码 0=PASS/WARN/PARTIAL, 1=FAIL, 2=用法/输入错误。
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const CALIBRATION = {
   // 自评校准扣减点值 (72h 10 例实测高估 0.4, 起始校准)
@@ -188,7 +190,16 @@ export function scoreCalibrationGate(input = {}) {
 }
 
 // --- CLI ---
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+// 入口判断跨平台: 禁 `file://${process.argv[1]}` 拼接 — Windows
+// argv[1] 是 D:\... 反斜杠+盘符, 与 file:///D:/... 永不相等,
+// CLI 静默 exit 0 无输出 (2026-12-21 Windows 实测). 用路径比较,
+// win32 大小写不敏感 (盘符/目录大小写不定).
+let entryPath = process.argv[1] ? resolve(process.argv[1]) : '';
+try { entryPath = realpathSync(entryPath); } catch { /* 不存在则保持原值 */ }
+const selfPath = fileURLToPath(import.meta.url);
+const isMain = !!entryPath && (process.platform === 'win32'
+  ? entryPath.toLowerCase() === selfPath.toLowerCase()
+  : entryPath === selfPath);
 if (isMain) {
   const arg = process.argv[2];
   if (!arg) {

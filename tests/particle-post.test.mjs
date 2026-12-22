@@ -2,7 +2,12 @@
 import { mulberry32, lifecycleAlpha, sizeCurve, softFade, particlePreset,
   particleState, PARTICLE_PRESETS, accumulatedAlpha, smokeAlphaCap,
   smokeAlphaAudit, makeParticles } from '../adapters/threejs/systems/particle-system.js';
-import { bloomThresholdFor, ssaoKernel, BLOOM_PRESETS, makePostChain } from '../adapters/threejs/systems/post-system.js';
+import { bloomThresholdFor, ssaoKernel, BLOOM_PRESETS, makePostChain,
+  BlackHoleLensShader, ImpactFrameShader, lensUniformsFor, lensUvFor,
+  impactUniformsFor, impactInvertColor, IMPACT_CHROMA_MAX_UV }
+  from '../adapters/threejs/systems/post-system.js';
+import { BLACK_HOLE_LENS_GLSL, lensDeflection, impactFrameState }
+  from '../adapters/threejs/systems/vfx-gameplay.js';
 let pass = 0, fail = 0;
 const ok = (name, cond) => { cond ? pass++ : (fail++, console.log('FAIL', name)); };
 const near = (a, b, e = 1e-9) => Math.abs(a - b) < e;
@@ -87,6 +92,7 @@ class MockRT {
 }
 class MockShaderPass {
   constructor(shader) {
+    this.shader = shader;
     this.uniforms = Object.fromEntries(
       Object.entries(shader.uniforms).map(([k, v]) => [k, { value: v.value }]));
   }
@@ -155,6 +161,142 @@ ok('smoke preset opacity clamped to cap',
 const pollenSys = makeParticles(mockTHREE2, 'pollen', { count: 10 });
 ok('non-smoke preset not clamped',
   pollenSys.alphaAudit === null && pollenSys.effectiveOpacity === 0.75);
+
+// ---- 黑洞透镜 + 冲击帧 post 闭合 (2026-12-22) ----
+// 单一来源: lens shader 内嵌的正是 vfx-gameplay 的 GLSL 原文, 非复制件
+ok('lens shader embeds shared GLSL verbatim',
+  BlackHoleLensShader.fragmentShader.includes(BLACK_HOLE_LENS_GLSL));
+// uniform 映射: 默认/别名/钳制/非有限回退, 永不 NaN
+const lu0 = lensUniformsFor({});
+ok('lens uniforms defaults', lu0.uHorizon === 0.12 && lu0.uStrength === 0.32
+  && lu0.uCenter[0] === 0.5 && lu0.uAspect === 1);
+ok('lens radius alias', lensUniformsFor({ radius: 0.2 }).uHorizon === 0.2);
+const luBad = lensUniformsFor({ center: [NaN, Infinity], horizon: -1,
+  strength: NaN, aspect: 0 });
+ok('lens uniforms sanitized no NaN',
+  Object.values(luBad).flat().every(Number.isFinite)
+  && luBad.uHorizon === 0 && luBad.uStrength === 0.32 && luBad.uAspect > 0);
+// CPU 镜像: 强度0/半径0/视界内恒等; 视界外外推量=lensDeflection 同值
+const lopts = { center: [0.5, 0.5], horizon: 0.12, strength: 0.32, aspect: 1 };
+ok('lens uv strength0 identity',
+  JSON.stringify(lensUvFor([0.8, 0.5], { ...lopts, strength: 0 })) === '[0.8,0.5]');
+ok('lens uv horizon0 identity',
+  JSON.stringify(lensUvFor([0.8, 0.5], { ...lopts, horizon: 0 })) === '[0.8,0.5]');
+ok('lens uv inside horizon identity',
+  JSON.stringify(lensUvFor([0.55, 0.5], lopts)) === '[0.55,0.5]');
+const ringUv = lensUvFor([0.5 + 0.12 * 1.45, 0.5], lopts);
+ok('lens uv ring deflection matches pure kernel',
+  near(ringUv[0] - (0.5 + 0.12 * 1.45),
+    lensDeflection(0.12 * 1.45, { horizon: 0.12 }, { strength: 0.32 }), 1e-12)
+  && ringUv[0] > 0.5 + 0.12 * 1.45);
+const farUv = lensUvFor([0.95, 0.5], lopts);
+ok('lens uv decays far', farUv[0] - 0.95 < ringUv[0] - (0.5 + 0.12 * 1.45)
+  && farUv[0] > 0.95);
+ok('lens uv aspect x scaled',
+  lensUvFor([0.8, 0.5], { ...lopts, aspect: 2 })[0] < lensUvFor([0.8, 0.5], lopts)[0]);
+// 冲击帧包络 -> shader 参数: 0 恒等, 满量映射, 越界钳制, NaN 回退
+const iu0 = impactUniformsFor({});
+ok('impact uniforms zero identity', iu0.uInvert === 0 && iu0.uChroma === 0);
+const freeze = impactFrameState(0.01);
+const iuF = impactUniformsFor(freeze);
+ok('impact freeze envelope maps', iuF.uInvert === freeze.invert
+  && near(iuF.uChroma, freeze.chroma * IMPACT_CHROMA_MAX_UV, 1e-12)
+  && iuF.uInvert > 0.8 && iuF.uChroma > 0);
+ok('impact uniforms clamped/sanitized',
+  impactUniformsFor({ invert: 5, chroma: -2 }).uInvert === 1
+  && impactUniformsFor({ invert: 5, chroma: -2 }).uChroma === 0
+  && impactUniformsFor({ invert: NaN, chroma: Infinity }).uInvert === 0);
+ok('impact invert color 0 identity / 1 inverted',
+  JSON.stringify(impactInvertColor([0.2, 0.5, 1], 0)) === '[0.2,0.5,1]'
+  && near(impactInvertColor([0.2, 0.5, 1], 1)[0], 0.8, 1e-12));
+ok('impact done envelope zero',
+  impactUniformsFor(impactFrameState(2)).uInvert === 0
+  && impactUniformsFor(impactFrameState(2)).uChroma === 0);
+// 链组装: 默认不建两 pass (旧链 Render+Bloom+ACES+FXAA=4 不变),
+// opt-in 后链序 Lens<Bloom<ACES<Impact<FXAA, setter 喂量/未建返回 false
+ok('post default no lens/impact pass',
+  postDefault.lensPass === null && postDefault.impactPass === null
+  && postDefault.composer.passes.length === 4
+  && postDefault.setLens({ strength: 1 }) === false
+  && postDefault.setImpact(freeze) === false);
+const postFx = makePostChain(mockTHREE, mockRenderer, {}, {}, mockClasses,
+  { lens: { center: [0.5, 0.55], horizon: 0.1, strength: 0.4 }, impact: true });
+const passShaders = postFx.composer.passes.map(p => p.shader);
+ok('post fx chain order lens<bloom<aces<impact<fxaa',
+  postFx.composer.passes.length === 6
+  && passShaders.indexOf(BlackHoleLensShader) === 1
+  && passShaders.indexOf(ImpactFrameShader) === 4);
+ok('post lens uniforms from opts + aspect from size',
+  postFx.lensPass.uniforms.uHorizon.value === 0.1
+  && postFx.lensPass.uniforms.uStrength.value === 0.4
+  && near(postFx.lensPass.uniforms.uAspect.value, 800 / 450, 1e-12));
+ok('post impact default zero', postFx.impactPass.uniforms.uInvert.value === 0
+  && postFx.impactPass.uniforms.uChroma.value === 0);
+ok('setLens partial update keeps rest',
+  postFx.setLens({ strength: 0 }) === true
+  && postFx.lensPass.uniforms.uStrength.value === 0
+  && postFx.lensPass.uniforms.uHorizon.value === 0.1);
+ok('setImpact feeds envelope',
+  postFx.setImpact(freeze) === true
+  && postFx.impactPass.uniforms.uInvert.value === freeze.invert
+  && near(postFx.impactPass.uniforms.uChroma.value,
+    freeze.chroma * IMPACT_CHROMA_MAX_UV, 1e-12));
+postFx.setSize(1000, 500);
+ok('setSize updates lens aspect',
+  near(postFx.lensPass.uniforms.uAspect.value, 2, 1e-12));
+
+// ---- 2026-12-22 深挖: post 极端参数/镜像/setter 部分更新 ----
+ok('lens aspect nonpositive falls back 1',
+  lensUniformsFor({ aspect: -2 }).uAspect === 1
+  && lensUniformsFor({ aspect: 0 }).uAspect === 1
+  && lensUniformsFor({ aspect: NaN }).uAspect === 1);
+ok('lens center object form',
+  JSON.stringify(lensUniformsFor({ center: { x: .2, y: .3 } }).uCenter)
+  === '[0.2,0.3]');
+ok('lens uv clamped to frame like shader',
+  lensUvFor([.8, .5], { center: [.5, .5], horizon: .12, strength: 10 })[0] <= 1);
+ok('impact chroma shader factor sqrt2 max at corner',
+  ImpactFrameShader.fragmentShader.includes('uChroma * 1.41421356'));
+const postPartial = makePostChain(mockTHREE, mockRenderer, {}, {}, mockClasses,
+  { lens: { center: [.2, .3], horizon: .1, strength: .4 }, impact: true });
+postPartial.setLens({ strength: 0 });
+ok('setLens undefined fields keep center',
+  JSON.stringify(postPartial.lensPass.uniforms.uCenter.value) === '[0.2,0.3]'
+  && postPartial.lensPass.uniforms.uStrength.value === 0);
+postPartial.setLens({ center: undefined, horizon: undefined });
+ok('setLens explicit undefined keeps all',
+  JSON.stringify(postPartial.lensPass.uniforms.uCenter.value) === '[0.2,0.3]'
+  && postPartial.lensPass.uniforms.uHorizon.value === .1);
+postPartial.setImpact({ invert: 1, center: [.7, .7] });
+postPartial.setImpact({ invert: 0 });
+ok('setImpact partial keeps center',
+  JSON.stringify(postPartial.impactPass.uniforms.uCenter.value) === '[0.7,0.7]'
+  && postPartial.impactPass.uniforms.uInvert.value === 0);
+// 默认关零回归: 不传 lens/impact 时 pass 数与旧链一致 (Render/Bloom/ACES/FXAA)
+ok('post default chain length unchanged',
+  postDefault.composer.passes.length === 4
+  && postDefault.lensPass === null && postDefault.impactPass === null);
+
+
+
+// impact 包络量 Infinity 钳满量 (旧回 0 关反相), NaN 回 0
+{
+  const { impactUniformsFor } = await import(
+    '../adapters/threejs/systems/post-system.js');
+  const uInf = impactUniformsFor({ invert: Infinity, chroma: Infinity });
+  ok('impact uniforms Inf clamp full', uInf.uInvert === 1
+    && uInf.uChroma > 0);
+  ok('impact uniforms NaN zero',
+    impactUniformsFor({ invert: NaN }).uInvert === 0);
+}
+
+// 软粒子深度解包与 post-system 同口径 (RGBADepthPacking 全通道, 防 .x 单通道回归)
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../adapters/threejs/systems/particle-system.js', import.meta.url), 'utf8');
+  ok('soft depth RGBA unpack', src.includes('dot(texture2D(tDepth') && src.includes('1.0/16581375.0'));
+  ok('soft depth no single-channel invert', !src.includes('1.0 - texture2D(tDepth'));
+}
 
 console.log(`particle-post: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
