@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // verify.mjs 验证通路单测: 子命令 + 绕过尝试必被抓.
 // 跑法: node tests/verify.test.mjs (零依赖, spawn exact CLI)
+import { png } from './png-fixture.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -141,13 +142,22 @@ try {
   ok('stats tier/类型错拒绝', r.code === 1 && r.json?.ok === false,
     r.out.slice(-200));
 
+  for (const tier of ['mobile-low', 'mobile-mid', 'mobile']) {
+    const input = write(tier + '.json', JSON.stringify({ tier, tris: 12, drawCalls: 1 }));
+    ok('stats accepts ' + tier, run('stats', input, '--json').code === 0);
+    const decl = write(tier + '.md', '# Declare\n主角色 **c8281c**\n预算 ' + tier +
+      ' 三角≤1.5M/draw≤300。meanLstar 0.42–0.62; 中带 ≥0.34; 暗带 ≤0.38;');
+    ok('declare parses ' + tier, run('declare', decl, '--json').json?.budgetTier === tier);
+  }
   // binding: 图码哈希指纹稳定
   const entry = write('index.html', '<html>scene</html>');
-  const shot = write('shot.png', Buffer.from([137, 80, 78, 71]));
+  const shot = write('shot.png', png(320, 200, (x, y) =>
+    [40 + x % 180, 45 + y % 170, 60 + (x + y) % 140]));
   r = run('binding', entry, shot, '--query', 'v=over', '--json');
   ok('binding 指纹', r.code === 0 && !!r.json?.fingerprint &&
     !!r.json?.entrySha256 && !!r.json?.shotSha256, r.out.slice(-200));
 
+  const bound = r.json;
   // 绕过尝试: 跳层不声明理由 -> 拒跑 exit2
   r = run('--level', 'smoke', '--skip', 'L2');
   ok('跳层无理由拒跑', r.code === 2, r.out.slice(-200));
@@ -167,27 +177,71 @@ try {
   r = run('--level', 'smoke', '--skip', 'L9', '--skip-reason', 'x');
   ok('坏 skip 层拒跑', r.code === 2, r.out.slice(-200));
 
-  // P1-2/P0-1 回归: 临时案例库
-  const lib = join(dir, 'case-lib');
-  mkdirSync(join(lib, 'runs', 'old-run'), { recursive: true });
-  writeFileSync(join(lib, 'registry.json'), JSON.stringify({
-    sets: { smoke: ['case-a'] },
-    cases: [{ id: 'case-a', set: 'smoke', status: 'rerunnable',
-      entry: 'entry.html', baselineShot: 'base.png' }],
+  const lib = join(dir, 'cases');
+  mkdirSync(join(lib, 'runs', 'old'), { recursive: true });
+  write('cases/registry.json', JSON.stringify({
+    cases: [{ id: 'one', entry: 'index.html', status: 'rerunnable' }], sets: { smoke: ['one'] },
   }));
-  writeFileSync(join(dir, 'entry.html'), '<html>x</html>');
-  writeFileSync(join(dir, 'base.png'), Buffer.from([137, 80, 78, 71]));
-  // 历史成功报告 (旧目录) 不得冒充本轮
-  writeFileSync(join(lib, 'runs', 'old-run', 'report.json'), JSON.stringify({
-    pass: 1, cached: 0, total: 1,
-    results: [{ id: 'case-a', status: 'PASS' }] }));
-  // 不存在案例: dry-run 必须 FAIL (P1-2)
-  r = run('--level', 'standard', '--case', 'no-such-case', '--dry-run',
-    '--case-lib', lib, '--skip', 'L0,L1,L3', '--skip-reason', '单测',
-    '--out', join(dir, 'out2'));
-  ok('不存在案例 dry-run FAIL (P1-2)',
-    r.code === 1 && /rerun-dry-run/.test(r.out) && /FAIL/.test(r.out),
-    r.out.slice(-500));
+  const row = { id: 'one', status: 'PASS', binding: bound,
+    statsMeasured: { tier: 'desktop', tris: 100, drawCalls: 10 } };
+  const old = { runId: 'old', pass: 1, total: 1, results: [row] };
+  write('cases/runs/old/report.json', JSON.stringify(old));
+  function probe(script, ...args) {
+    write('cases/rerun.mjs', script);
+    const result = run('--case-lib', lib, '--skip', 'L0,L1,L3', '--skip-reason', 'fixture',
+      '--out', join(dir, 'probe'), '--query', 'v=over', '--json', ...args);
+    return result.json?.items.find(i => i.layer === 'L2')?.status;
+  }
+  const emit = (change = '') => [
+    "import { writeFileSync } from 'node:fs';",
+    'const r = ' + JSON.stringify(old) + ';',
+    'r.runId = process.env.WORLDFORGE_RUN_ID;',
+    change,
+    'writeFileSync(process.env.WORLDFORGE_REPORT_PATH, JSON.stringify(r));',
+  ].join('\n');
+  ok('stale report + exit 1', probe('process.exit(1)') === 'FAIL');
+  ok('exit 0 without report', probe('') === 'UNVERIFIED');
+  ok('empty selection', probe('', '--case', 'missing', '--dry-run') === 'FAIL');
+  ok('dry run is not a rerun', probe('', '--dry-run') === 'UNVERIFIED');
+  ok('wrong run', probe(emit("r.runId = 'old';")) === 'FAIL');
+  ok('wrong case', probe(emit("r.results[0].id = 'other';")) === 'FAIL');
+  ok('missing evidence', probe(emit('delete r.results[0].binding;')) === 'UNVERIFIED');
+  ok('current evidence', probe(emit()) === 'PASS');
+  // Real report writer, imported by a separate process from the URL supplied by verify.
+  const adapted = (status, extra = {}) => [
+    'const { writeRerunReport } = await import(process.env.WORLDFORGE_PROTOCOL_URL);',
+    'writeRerunReport([' + JSON.stringify({ id: 'one', status, entry, shot,
+      params: bound.params, statsMeasured: row.statsMeasured, ...extra }) + ']);',
+  ].join('\n');
+  ok('protocol cached', probe(adapted('CACHED', { cacheSource: 'old', binding: bound })) === 'PASS');
+  ok('protocol cache refused', probe(adapted('CACHED', { cacheSource: 'old', binding: bound }),
+    '--no-cache') === 'UNVERIFIED');
+  ok('protocol blocked', probe(adapted('BLOCKED')) === 'BLOCKED');
+  ok('protocol check', probe(adapted('CHECK')) === 'UNVERIFIED');
+  ok('protocol fresh', probe(adapted('PASS')) === 'PASS');
+  const integration = stats => run('--level', 'standard', '--case-lib', lib,
+    '--skip', 'L0,L3', '--skip-reason', 'fixture', '--stats', stats,
+    '--query', 'v=over', '--out', join(dir, 'probe'), '--json').json.items;
+  const legacy = write('legacy.json', JSON.stringify({ ...row.statsMeasured,
+    provenance: 'renderer.info measured by rerun harness' }));
+  ok('legacy evidence matched', integration(legacy).some(i => i.name === 'stats-provenance' && i.status === 'PASS'));
+  const mismatch = write('different.json', JSON.stringify({ ...row.statsMeasured,
+    tris: 99, provenance: 'renderer.info', evidence: 'declared-only' }));
+  ok('declared evidence cannot override actual stats', integration(mismatch)
+    .some(i => i.name === 'stats-provenance' && i.status === 'UNVERIFIED'));
+  const items = integration(measStats);
+  ok('stats matched to rerun', items.some(i => i.name === 'stats-provenance' && i.status === 'PASS'));
+  ok('missing baseline', items.some(i => i.name.startsWith('baseline-gates') && i.status === 'UNVERIFIED'));
+  const fake = write('fake.json', JSON.stringify({ ...row.statsMeasured, provenance: 'not measured' }));
+  ok('not measured', integration(fake).some(i => i.name === 'stats-provenance' && i.status === 'UNVERIFIED'));
+  const black = write('black.png', png(320, 200, () => [0, 0, 0]));
+  const invalidShot = run('binding', entry, black, '--query', 'v=over', '--json').json;
+  ok('black shot with correct hash', probe(emit('r.results[0].binding = ' +
+    JSON.stringify(invalidShot) + ';')) === 'FAIL');
+  write('index.html', 'changed');
+  ok('protocol stale cache', probe(adapted('CACHED', { cacheSource: 'old', binding: bound })) === 'FAIL');
+  ok('modified entry', probe(emit()) === 'FAIL');
+
   const historyLib = join(dir, 'history-lib');
   mkdirSync(historyLib);
   const hist = (id, title, arm, score, set = 'heldout') =>
@@ -231,46 +285,6 @@ try {
   ok('L3 JSON 报告保留逐候选评审 ID 与分歧', scorerGate?.status === 'PASS'
     && scorerGate?.value.winner.reviewers.join() === 'j1,j2'
     && scorerGate?.value.winner.disagreement.weighted === 0.2, r.out.slice(-800));
-  // 本轮 rerun 失败 + 旧成功报告在场: L2 必须 FAIL (P0-1)
-  writeFileSync(join(lib, 'rerun.mjs'), 'process.exit(1);\n');
-  r = run('--level', 'standard', '--set', 'smoke', '--case-lib', lib,
-    '--skip', 'L0,L1,L3', '--skip-reason', '单测',
-    '--out', join(dir, 'out3'));
-  ok('旧报告不冒充本轮复跑 (P0-1)',
-    r.code === 1 && /子进程失败/.test(r.out), r.out.slice(-600));
-  // 本轮 rerun 成功但报告案例集不匹配: FAIL
-  // (夹具取自身目录须用 fileURLToPath: URL.pathname 在 Windows 丢盘符,
-  //  cwd 在另一盘符时解析成 E:\C:\... 子进程即崩; 2026-12-19 修)
-  writeFileSync(join(lib, 'rerun.mjs'), [
-    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
-    "const d = path.join(path.dirname(fileURLToPath(import.meta.url)),",
-    "  'runs', 'new-run-' + Date.now());",
-    "fs.mkdirSync(d, { recursive: true });",
-    "fs.writeFileSync(path.join(d, 'report.json'), JSON.stringify({",
-    "  pass: 1, cached: 0, total: 1,",
-    "  results: [{ id: 'other-case', status: 'PASS' }] }));",
-  ].join('\n'));
-  r = run('--level', 'standard', '--set', 'smoke', '--case-lib', lib,
-    '--skip', 'L0,L1,L3', '--skip-reason', '单测',
-    '--out', join(dir, 'out4'));
-  ok('报告案例集不匹配 FAIL (P0-1)',
-    r.code === 1 && /绑定失败/.test(r.out), r.out.slice(-600));
-  // 本轮 rerun 成功且报告匹配: L2 PASS (正常输入不误杀)
-  writeFileSync(join(lib, 'rerun.mjs'), [
-    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
-    "const d = path.join(path.dirname(fileURLToPath(import.meta.url)),",
-    "  'runs', 'good-run-' + Date.now());",
-    "fs.mkdirSync(d, { recursive: true });",
-    "fs.writeFileSync(path.join(d, 'report.json'), JSON.stringify({",
-    "  pass: 1, cached: 0, total: 1,",
-    "  results: [{ id: 'case-a', status: 'PASS' }] }));",
-  ].join('\n'));
-  r = run('--level', 'standard', '--set', 'smoke', '--case-lib', lib,
-    '--skip', 'L0,L1,L3', '--skip-reason', '单测',
-    '--out', join(dir, 'out5'));
-  ok('本轮报告匹配 L2 PASS 不误杀',
-    /rerun:smoke \| PASS/.test(r.out), r.out.slice(-600));
-
   // density-gate 进 verify: 子命令三态 (稀疏 FAIL/缺指标 PARTIAL/正常 PASS)
   const densGood = { parts: [{ name: 'hero', tier: 'hero', parts: 38,
       smallParts: 18, budgetParts: 40, budgetSmall: 20 }],

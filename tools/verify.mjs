@@ -63,6 +63,9 @@
  * 零依赖 Node. 案例库不在包内: --case-lib 或默认研究目录探测,
  * 找不到时 L2 记 BLOCKED, L0/L1 照常.
  */
+import { isDeepStrictEqual } from 'node:util';
+import { binding } from '../adapters/rerun-protocol.mjs';
+export { binding };
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -94,10 +97,10 @@ const multiOpt = k => {
 const sha = buf => createHash('sha256').update(buf).digest('hex').slice(0, 16);
 const now = () => Date.now();
 
-function runNode(args, timeoutMs = 300000) {
+function runNode(args, timeoutMs = 300000, env = process.env) {
   const t = now();
   const r = spawnSync(process.execPath, args,
-    { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+    { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
   return {
     code: r.status, ms: now() - t,
     out: (r.stdout || '') + (r.stderr || ''),
@@ -204,8 +207,8 @@ export function parseDeclare(text, isJson) {
     d.heroWidth = band(/bbox\s*宽带?\s*\**\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i)
       || band(/hero[-\s]?width[^\d]{0,8}([\d.]+)\s*[–—-]\s*([\d.]+)/i);
     d.heroShare = band(/share\s*(?:带|band)?\s*\**\s*([\d.]+)\s*[–—-]\s*([\d.]+)/i);
-    const tier = text.match(/预算[^\n]{0,16}(mobile|desktop|hero)/i)
-      || text.match(/(mobile|desktop|hero)\s*(?:档|三角|tier)/i);
+    const tier = text.match(/预算[^\n]{0,16}(mobile-low|mobile-mid|mobile|desktop|hero)/i)
+      || text.match(/(mobile-low|mobile-mid|mobile|desktop|hero)\s*(?:档|三角|tier)/i);
     d.budgetTier = tier ? tier[1].toLowerCase() : null;
     const tris = text.match(/三角\s*[≤<]?\s*([\d.]+)\s*M/i);
     d.budgetTris = tris ? Math.round(parseFloat(tris[1]) * 1e6) : null;
@@ -276,8 +279,8 @@ export function parseDeclare(text, isJson) {
   for (const k of ['heroWidth', 'heroShare', 'ambient'])
     if (d[k] !== null && d[k] !== undefined && !bandOk(d[k]))
       d.missing.push(`${k}-invalid-band`);
-  if (d.budgetTier && !['mobile', 'desktop', 'hero'].includes(d.budgetTier))
-    d.missing.push('budgetTier-enum(mobile|desktop|hero)');
+  if (d.budgetTier && !['mobile-low', 'mobile-mid', 'mobile', 'desktop', 'hero'].includes(d.budgetTier))
+    d.missing.push('budgetTier-enum(mobile-low|mobile-mid|mobile|desktop|hero)');
   for (const k of ['budgetTris', 'budgetDraw'])
     if (d[k] !== null && d[k] !== undefined
         && (typeof d[k] !== 'number' || !Number.isFinite(d[k]) || d[k] <= 0))
@@ -352,12 +355,14 @@ export function checkStats(j) {
       provenance: null, kind: 'invalid', note: 'stats 不是对象' };
   for (const k of ['tier', 'tris', 'drawCalls'])
     if (j[k] === undefined) missing.push(k);
-  if (j.tier !== undefined && !['mobile', 'desktop', 'hero'].includes(j.tier))
-    errors.push(`tier must be mobile|desktop|hero, got ${JSON.stringify(j.tier)}`);
+  if (j.tier !== undefined && !['mobile-low', 'mobile-mid', 'mobile', 'desktop', 'hero'].includes(j.tier))
+    errors.push(`tier must be mobile-low|mobile-mid|mobile|desktop|hero, got ${JSON.stringify(j.tier)}`);
   for (const k of ['tris', 'drawCalls', 'texMB'])
     if (j[k] !== undefined
         && (typeof j[k] !== 'number' || !Number.isFinite(j[k]) || j[k] < 0))
       errors.push(`${k} must be a finite non-negative number, got ${JSON.stringify(j[k])}`);
+  for (const k of ['tris', 'drawCalls'])
+    if (j[k] !== undefined && !Number.isSafeInteger(j[k])) errors.push(k + ' must be a safe integer');
   // Provenance is an exact enum, never substring matching ('not
   // measured' must not read as measured). Measured additionally
   // binds collection evidence: structured provenance
@@ -365,7 +370,7 @@ export function checkStats(j) {
   //  evidence:'<path|hash|run-id>'} or top-level evidence field.
   const prov = j.provenance ?? j.measuredBy ?? j.source ?? null;
   const LEGACY_MEASURED = new Set([
-    'renderer.info', 'rerun-harness', 'measured', '实测',
+    'renderer.info', 'rerun-harness', 'rerun', 'harness', 'rerun.statsmeasured', 'window.__worldforgestats', 'measured', '实测',
     'renderer.info measured via shot harness',
     'renderer.info measured by rerun harness']);
   const SELF = new Set(['self-reported', 'self', 'author', '自报', 'estimated', 'estimate']);
@@ -380,6 +385,7 @@ export function checkStats(j) {
   } else if (typeof prov === 'string') {
     if (LEGACY_MEASURED.has(prov.trim().toLowerCase())) declared = 'measured';
     else if (SELF.has(prov.trim().toLowerCase())) declared = 'self-reported';
+    else if (prov.trim().toLowerCase() === 'not measured') declared = 'self-reported';
     else errors.push(`provenance not in enum: ${JSON.stringify(prov)} (substring claims rejected)`);
   } else if (prov !== null) {
     errors.push(`provenance must be enum string or structured object, got ${JSON.stringify(prov)}`);
@@ -394,24 +400,11 @@ export function checkStats(j) {
     ok: missing.length === 0 && errors.length === 0,
     missing, errors, provenance: prov, evidence: hasEvidence ? evidence : null,
     kind,
-    note: kind === 'measured' ? '实测来源枚举+采集证据绑定'
+    note: kind === 'measured' ? '实测来源与证据已声明，待本轮采集值核对'
       : kind === 'measured-declared-no-evidence'
         ? '声明实测但无采集证据 (evidence): 按未验证处理, perf 结论 UNVERIFIED'
         : kind === 'invalid' ? `stats 无效: ${errors.join('; ')}`
         : '无实测来源声明: 按自报处理, perf 结论 UNVERIFIED, 须 rerun statsMeasured 或 renderer.info 证据',
-  };
-}
-
-/* ---------- 图码绑定 ---------- */
-export function binding(entryPath, shotPath, params = {}) {
-  const entry = readFileSync(entryPath);
-  const shot = shotPath && existsSync(shotPath) ? readFileSync(shotPath) : null;
-  return {
-    entry: entryPath, entrySha256: sha(entry),
-    shot: shotPath || null, shotSha256: shot ? sha(shot) : null,
-    params, boundAt: new Date().toISOString(),
-    fingerprint: sha(Buffer.from(
-      sha(entry) + '|' + (shot ? sha(shot) : 'no-shot') + '|' + JSON.stringify(params))),
   };
 }
 
@@ -1477,6 +1470,8 @@ if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     result = checkStats(j);
     result.file = p;
     const perf = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'perf', p], 60000);
+    result.verified = false;
+    if (perf.code !== 0) result.ok = false;
     result.perfExit = perf.code;
     result.perfTail = tail(perf.out);
     code = !result.ok || perf.code !== 0 ? 1 : 0;
@@ -1615,7 +1610,10 @@ if (!['smoke', 'versus', 'heldout', 'mechanism', 'finished', 'system',
 }
 const limitRaw = opt('--limit');
 const limit = limitRaw === null ? null : Number(limitRaw);
-if (limit !== null && (!Number.isInteger(limit) || limit <= 0)) {
+if (has('--case') && (!opt('--case') || opt('--case').startsWith('--'))) {
+  console.error('--case 须提供案例 ID'); process.exit(2);
+}
+if (has('--limit') && (!Number.isSafeInteger(limit) || limit <= 0)) {
   console.error(`usage: --limit 须正整数, got ${limitRaw}`); process.exit(2);
 }
 const jobsRaw = opt('--jobs');
@@ -1688,6 +1686,9 @@ if (caseLib) {
   try { registry = JSON.parse(readFileSync(join(caseLib, 'registry.json'), 'utf8')); }
   catch { registry = null; }
 }
+if (registry && (!Array.isArray(registry.cases) || registry.cases.some(c => !c?.id)
+    || new Set(registry.cases.map(c => c.id)).size !== registry.cases.length
+    || (registry.sets?.smoke != null && !Array.isArray(registry.sets.smoke)))) registry = null;
 let selExpected = 0, selMissingIds = [];
 function selectCases() {
   if (!registry) return [];
@@ -1699,7 +1700,7 @@ function selectCases() {
   }
   let sel;
   if (setName === 'smoke') {
-    const ids = registry.sets?.smoke || [];
+    const ids = (registry.sets?.smoke || []).slice(0, limit ?? Infinity);
     selExpected = ids.length;
     sel = ids.map(id => registry.cases.find(c => c.id === id)).filter(Boolean);
     selMissingIds = ids.filter(id => !registry.cases.some(c => c.id === id));
@@ -1710,10 +1711,13 @@ function selectCases() {
     sel = registry.cases.filter(c => c.set === setName && c.status === 'rerunnable');
     selExpected = sel.length;
   }
-  if (limit) { sel = sel.slice(0, limit); selExpected = sel.length; }
+  if (limit && setName !== 'smoke') { sel = sel.slice(0, limit); selExpected = sel.length; }
   return sel;
 }
 const sel = selectCases();
+const invalidSelection = !sel.length || sel.length !== selExpected ||
+  new Set(sel.map(c => c.id)).size !== selExpected;
+let pendingStats = null;
 const selEmpty = !!registry && sel.length === 0;
 if (!skip.has('L1')) {
   for (const it of negativeControls()) items.push(it);
@@ -1772,8 +1776,10 @@ if (!skip.has('L1')) {
         const s = checkStats(j);
         const perf = runNode([join(TOOLS, 'first-draft-gate.mjs'), 'perf', statsPath], 60000);
         push('L1', 'stats-provenance',
-          !s.ok ? 'FAIL' : s.kind === 'measured' ? 'PASS' : 'UNVERIFIED',
+          !s.ok || perf.code !== 0 ? 'FAIL' : 'UNVERIFIED',
           `${s.kind}; ${s.note}`, { evidence: resolve(statsPath), value: s });
+        if (s.ok && perf.code === 0 && s.kind.startsWith('measured'))
+          pendingStats = { item: items.at(-1), data: j };
         push('L1', 'perf-budget', perf.code === 0 ? 'PASS' : 'FAIL',
           tail(perf.out), { ms: perf.ms });
         if (declareParsed) {
@@ -2095,7 +2101,7 @@ if (!skip.has('L1')) {
       const fr = runNode([join(TOOLS, 'frame-gate.mjs'), shot, ...(gate.frame || [])], 60000);
       const px = runNode([join(TOOLS, 'pixel-assert.mjs'), shot,
         ...(gate.pixel || ['--night']), '--json'], 60000);
-      if (fr.code !== 0 && !/WAIVED/.test(fr.out)) { failed++; fails.push(`${c.id}:frame`); }
+      if (fr.code !== 0) { failed++; fails.push(`${c.id}:frame`); }
       if (px.code !== 0) { failed++; fails.push(`${c.id}:pixel`); }
       let measuredEdge = null;
       try { measuredEdge = JSON.parse(px.out)?.[0]?.metrics?.edgeShare ?? null; }
@@ -2195,106 +2201,102 @@ if (!skip.has('L1')) {
 }
 
 /* L2 复跑对照 */
-let rerunReport = null;
+function frameErrors(c, shot) {
+  const gate = c.rerun?.gate || {};
+  const errors = [];
+  for (const [tool, flags] of [['frame-gate', gate.frame ?? []],
+    ['pixel-assert', gate.pixel ?? ['--night']]]) {
+    const result = runNode([join(TOOLS, tool + '.mjs'), shot, ...flags], 60000);
+    if (result.code !== 0) errors.push(c.id + ':' + tool);
+  }
+  return errors;
+}
+
+// Only consume the child report at this invocation's unique path.
+const runId = randomUUID();
+function checkRerun(file) {
+  if (!existsSync(file)) return ['UNVERIFIED', '缺少本轮报告，检查 rerun.mjs 是否支持 WORLDFORGE_REPORT_PATH'];
+  let report;
+  try { report = JSON.parse(readFileSync(file, 'utf8')); }
+  catch { return ['FAIL', '复跑报告不可解析']; }
+  if (report?.runId !== runId) return ['FAIL', 'runId 与本轮不符'];
+  const rows = report.results;
+  const ids = new Set(sel.map(c => c.id));
+  if (!Array.isArray(rows) || report.total !== ids.size || rows.length !== ids.size ||
+      rows.some(row => !ids.delete(row?.id)))
+    return ['FAIL', '复跑案例 ID 重复、缺失或与选集不符'];
+  const byId = new Map(rows.map(row => [row.id, row]));
+  if (rows.some(row => !['PASS', 'CACHED', 'CHECK', 'BLOCKED'].includes(row.status)))
+    return ['FAIL', '复跑失败或状态不合法'];
+  if (rows.some(row => row.status === 'BLOCKED')) return ['BLOCKED', '存在受阻案例'];
+  if (rows.some(row => row.status === 'CHECK')) return ['UNVERIFIED', '存在待复核案例'];
+  const cached = rows.filter(row => row.status === 'CACHED').length;
+  if (report.pass !== rows.length && report.pass !== rows.length - cached)
+    return ['FAIL', 'PASS 计数与逐题记录不符'];
+  for (const c of sel) {
+    const row = byId.get(c.id);
+    const b = row.binding;
+    if (!b?.params || !b.shot || !b.entrySha256 || !b.shotSha256 || !b.fingerprint ||
+        (row.status === 'CACHED' && (!row.cacheSource || has('--no-cache'))))
+      return ['UNVERIFIED', c.id + ': 缺图码绑定或缓存来源无效'];
+    try {
+      const actual = binding(resolve(caseLib, '..', c.entry), resolve(dirname(file), b.shot), b.params);
+      if (!actual.shotSha256 || b.entrySha256 !== actual.entrySha256 ||
+          b.shotSha256 !== actual.shotSha256 || b.fingerprint !== actual.fingerprint ||
+          (opt('--query', '') !== (b.params?.query ?? '')))
+        return ['FAIL', c.id + ': 入口、截图哈希或参数不一致'];
+      const errors = frameErrors(c, actual.shot);
+      if (errors.length) return ['FAIL', errors.join(', ')];
+    } catch { return ['FAIL', c.id + ': 图码证据不可读取']; }
+  }
+  if (pendingStats) {
+    const { item, data } = pendingStats;
+    const row = byId.get(data.caseId ?? (rows.length === 1 ? rows[0].id : null));
+    const measured = row?.statsMeasured;
+    if (row?.status === 'PASS' && measured &&
+        ['tier', 'tris', 'drawCalls', 'texMB', 'probeCapture', 'pixels', 'shadowMapSize',
+          'postPasses', 'transparentOverdraw'].every(k =>
+          isDeepStrictEqual(data[k], measured[k]))) {
+      item.status = 'PASS';
+      item.detail = row.id + ': 本轮 statsMeasured 与预算输入一致';
+      item.value.runId = runId;
+    }
+  }
+  return ['PASS', rows.length + ' 题证据核对通过，缓存 ' + cached];
+}
 if (!skip.has('L2')) {
-  if (!caseLib || !registry) {
+  if (caseLib && !registry) {
+    push('L2', 'case-library', 'FAIL', 'registry.json 无效或案例 ID 重复');
+  } else if (!caseLib) {
     push('L2', 'case-library', 'BLOCKED',
       '案例库未找到 (包外研究目录): 传 --case-lib 或设 WORLDFORGE_CASE_LIB');
+  } else if (invalidSelection) {
+    push('L2', 'selection', 'FAIL', '选集为空、重复或不完整，预期 ' + selExpected + '，实际 ' + sel.length);
   } else if (has('--dry-run')) {
     const kb = resolve(caseLib, '..');
-    const missing = sel.filter(c => !c.entry || !existsSync(join(kb, c.entry)));
-    push('L2', `rerun-dry-run:${setName}`,
-      selEmpty || missing.length || selMissingIds.length ? 'FAIL' : 'PASS',
-      `预期 ${selExpected} 题, 选定 ${sel.length} 题, 缺失 id ${selMissingIds.length}` +
-      `${selMissingIds.length ? ' (' + selMissingIds.join(',') + ')' : ''}` +
-      `, 入口缺失 ${missing.length}` +
+    const missing = sel.filter(c => !c.entry || !statSync(join(kb, c.entry), { throwIfNoEntry: false })?.isFile());
+    push('L2', `rerun-dry-run:${setName}`, missing.length ? 'FAIL' : 'UNVERIFIED',
+      `选定 ${sel.length} 题, 入口缺失 ${missing.length}` +
       (limit ? ` (limit=${limit} 截断, 非全集)` : ''));
-  } else if (selEmpty || selMissingIds.length) {
-    push('L2', `rerun:${setName}`, 'FAIL',
-      `空选集/缺失 id 不复跑: 预期 ${selExpected} 题, 实际 ${sel.length} 题` +
-      (selMissingIds.length ? `, 缺失 id: ${selMissingIds.join(',')}` : ''));
   } else {
-    // Bind this run: unique runId passed to rerun, snapshot of
-    // pre-existing runs/ dirs, and afterwards only a NEW report
-    // whose result ids exactly equal the selected case set counts.
-    // A stale report can never impersonate this run; a failed
-    // subprocess outranks any report.
-    const runId = randomUUID();
-    const runsDir = join(caseLib, 'runs');
-    const before = new Set(existsSync(runsDir) ? readdirSync(runsDir) : []);
-    const args = [join(caseLib, 'rerun.mjs'), '--run-id', runId];
+    const args = [join(caseLib, 'rerun.mjs')];
     if (opt('--case')) args.push('--case', opt('--case'));
     else args.push('--set', setName);
     if (opt('--jobs')) args.push('--jobs', opt('--jobs'));
     if (has('--no-cache')) args.push('--no-cache');
-    else args.push('--cache');
+    else args.push('--cache'); // 默认开缓存, 源码变哈希失效自动重跑
     if (opt('--query')) args.push('--query', opt('--query'));
     if (limit) args.push('--limit', String(limit));
     const timeout = level === 'full' ? 4 * 3600e3 : 3600e3;
-    const startedAt = now();
-    const r = runNode(args, timeout);
-    let latest = null;
-    if (existsSync(runsDir)) {
-      const fresh = readdirSync(runsDir)
-        .filter(d => !before.has(d))
-        .map(d => join(runsDir, d))
-        .filter(d => { try { return statSync(d).isDirectory(); } catch { return false; } })
-        .filter(d => existsSync(join(d, 'report.json'))
-          && statSync(join(d, 'report.json')).mtimeMs >= startedAt - 2000)
-        .sort((a, b) => statSync(join(b, 'report.json')).mtimeMs
-          - statSync(join(a, 'report.json')).mtimeMs);
-      if (fresh.length) latest = join(fresh[0], 'report.json');
-    }
-    if (latest) {
-      try { rerunReport = JSON.parse(readFileSync(latest, 'utf8')); }
-      catch { rerunReport = null; }
-    }
-    const bindErrors = [];
-    if (!latest) bindErrors.push('本轮无新报告 (旧报告不复用)');
-    else if (!rerunReport || !Array.isArray(rerunReport.results))
-      bindErrors.push('本轮报告不可解析或缺 results[]');
-    else {
-      const want = sel.map(c => c.id).sort();
-      const got = rerunReport.results.map(x => x?.id).sort();
-      if (JSON.stringify(want) !== JSON.stringify(got))
-        bindErrors.push(`报告案例集不匹配: 预期 [${want.join(',')}] 实际 [${got.join(',')}]`);
-      if (rerunReport.total !== sel.length)
-        bindErrors.push(`报告 total=${rerunReport.total} != 选定 ${sel.length}`);
-      const passCount = rerunReport.results
-        .filter(x => x.status === 'PASS' || x.status === 'CACHED').length;
-      const declaredPass = (rerunReport.pass || 0) + (rerunReport.cached || 0);
-      if (declaredPass !== passCount)
-        bindErrors.push(`报告 pass+cached=${declaredPass} != results 实数 ${passCount}`);
-      if (rerunReport.runId !== undefined && rerunReport.runId !== runId)
-        bindErrors.push('报告 runId 与本轮不匹配');
-    }
-    if (r.timedOut) {
-      push('L2', `rerun:${setName}`, 'BLOCKED',
-        `复跑超时 (${timeout / 1000}s 上限) runId=${runId}, 已完成部分见 runs/`,
-        { ms: r.ms, value: { runId } });
-    } else if (r.code !== 0) {
-      push('L2', `rerun:${setName}`, 'FAIL',
-        `rerun 子进程失败 exit=${r.code} runId=${runId} (失败优先于任何报告): ${tail(r.out)}`,
-        { ms: r.ms, evidence: latest || undefined, value: { runId } });
-    } else if (bindErrors.length) {
-      push('L2', `rerun:${setName}`, 'FAIL',
-        `复跑报告绑定失败 runId=${runId}: ${bindErrors.join('; ')}`,
-        { ms: r.ms, evidence: latest || undefined, value: { runId, bindErrors } });
-    } else {
-      const results = rerunReport.results;
-      const blocked = results.filter(x => x.status === 'BLOCKED').length;
-      const check = results.filter(x => x.status === 'CHECK').length;
-      const cached = results.filter(x => x.status === 'CACHED').length;
-      const failedCases = results
-        .filter(x => !['PASS', 'CACHED', 'CHECK', 'BLOCKED'].includes(x.status)).length;
-      push('L2', `rerun:${setName}`,
-        failedCases ? 'FAIL' : blocked ? 'BLOCKED' : check ? 'WARN' : 'PASS',
-        `${rerunReport.pass + cached}/${rerunReport.total} PASS/CACHED (pass ${rerunReport.pass}, cached ${cached}), CHECK ${check}, ` +
-        `BLOCKED ${blocked}, CACHED ${cached}, 异常状态 ${failedCases}; ` +
-        `runId=${runId} 报告绑定本轮新目录+案例集; MAD 大须亲眼看图, 真实 GPU UNVERIFIED`,
-        { ms: r.ms, evidence: latest,
-          value: { runId, pass: rerunReport.pass, total: rerunReport.total } });
-    }
+    const file = join(caseLib, 'runs', 'rerun-' + runId, 'report.json');
+    mkdirSync(dirname(file), { recursive: true });
+    const r = runNode(args, timeout, { ...process.env,
+      WORLDFORGE_PROTOCOL_URL: new URL('../adapters/rerun-protocol.mjs', import.meta.url).href,
+      WORLDFORGE_RUN_ID: runId, WORLDFORGE_REPORT_PATH: file });
+    const [status, detail] = r.timedOut ? ['BLOCKED', '复跑超时']
+      : r.code !== 0 ? [r.code === 1 ? 'FAIL' : 'BLOCKED', '复跑退出码 ' + r.code + ' ' + tail(r.out)]
+      : checkRerun(file);
+    push('L2', 'rerun:' + setName, status, detail, { ms: r.ms, evidence: file });
     if (limit)
       push('L2', 'limit-note', 'WARN',
         `--limit=${limit} 截断选定集, 本轮非全集 ${setName}, 结论不代表整集`);
@@ -2421,7 +2423,7 @@ if (registry) {
       if (typeof v === 'number' && v < 3.0) floorDims.push(`${c.id}:${k}=${v}`);
 }
 const report = {
-  schema: 'worldforge-verify/v1',
+  schema: 'worldforge-verify/v1', runId,
   stamp: new Date().toISOString(),
   level, set: setName, case: opt('--case'), limit,
   caseLib, verdict, exitCode,
@@ -2434,8 +2436,8 @@ const report = {
 const stamp = report.stamp.replace(/[:.]/g, '-').slice(0, 19);
 const outDir = opt('--out')
   ? resolve(opt('--out'))
-  : caseLib ? join(caseLib, 'runs', `verify-${stamp}`)
-    : join(process.cwd(), `verify-${stamp}`);
+  : caseLib ? join(caseLib, 'runs', `verify-${stamp}-${runId}`)
+    : join(process.cwd(), `verify-${stamp}-${runId}`);
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
 const md = [

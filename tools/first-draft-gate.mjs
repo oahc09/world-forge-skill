@@ -528,11 +528,11 @@ const LADDER_MOBILE = ['pixelRatio', 'transparentLayers', 'shadowMapSize',
 function perfVerdict(s) {
   const errors = [];
   if (!s || typeof s !== 'object' || Array.isArray(s)) errors.push('stats must be an object');
-  const tier = s?.tier ?? 'desktop';
-  if (!TIERS[tier]) errors.push(`unknown tier: ${JSON.stringify(tier)} (mobile-low|mobile-mid|mobile|desktop|hero)`);
+  const tier = s?.tier;
+  if (typeof tier !== 'string' || !Object.hasOwn(TIERS, tier)) errors.push(`unknown tier: ${JSON.stringify(tier)} (mobile-low|mobile-mid|mobile|desktop|hero)`);
   for (const k of ['tris', 'drawCalls'])
-    if (typeof s?.[k] !== 'number' || !Number.isFinite(s[k]) || s[k] < 0)
-      errors.push(`${k} must be a finite non-negative number, got ${JSON.stringify(s?.[k])}`);
+    if (!Number.isSafeInteger(s?.[k]) || s[k] < 0)
+      errors.push(`${k} must be a non-negative safe integer, got ${JSON.stringify(s?.[k])}`);
   for (const k of ['texMB', ...PERF_OPTIONAL]) {
     if (s?.[k] === undefined) continue;
     if (typeof s[k] !== 'number' || !Number.isFinite(s[k]) || s[k] < 0)
@@ -541,14 +541,16 @@ function perfVerdict(s) {
         && !Number.isInteger(s[k]))
       errors.push(`${k} must be an integer, got ${JSON.stringify(s[k])}`);
   }
-  const cap = TIERS[tier] || TIERS.desktop;
+  const cap = Object.hasOwn(TIERS, tier) ? TIERS[tier] : TIERS.desktop;
   const ratios = {};
   for (const k of Object.keys(cap)) {
     if (PERF_OPTIONAL.includes(k) && s?.[k] === undefined) continue;
     ratios[k] = typeof s?.[k] === 'number' && Number.isFinite(s[k])
       ? +(s[k] / cap[k]).toFixed(3) : null;
   }
-  const max = Math.max(...Object.values(ratios).filter(v => v !== null), 0);
+  // Round only displayed ratios, never the budget decision.
+  const max = Math.max(...Object.keys(cap).map(k =>
+    Number.isFinite(s?.[k]) ? s[k] / cap[k] : 0));
   // probeCapture (render-systems §9.2 capture-cost discipline): report
   // capture time separately; >30s is OVER, simplify/hideSmall off is
   // WARN. Absent field = no probe GI in scene, no judgement (compat).
@@ -556,6 +558,8 @@ function perfVerdict(s) {
   let probeCapture = null, probeOver = false;
   const pc = s?.probeCapture;
   if (pc != null) {
+    if (!['number', 'object'].includes(typeof pc) || Array.isArray(pc))
+      errors.push('probeCapture must be a duration or object');
     const o = typeof pc === 'number' ? { ms: pc } : pc;
     const ms = o.ms ?? o.durationMs ?? o.timeMs ?? null;
     const simplify = o.simplify ?? o.simplifyMaterials ?? null;
@@ -568,7 +572,7 @@ function perfVerdict(s) {
     for (const [k, v] of [['simplify', simplify], ['hideSmall', hideSmall]])
       if (v !== null && typeof v !== 'boolean')
         errors.push(`probeCapture.${k} must be boolean, got ${JSON.stringify(v)}`);
-    else if (ms > 30000) {
+    if (Number.isFinite(ms) && ms > 30000) {
       probeOver = true;
       warnings.push(`probeCapture ${ms}ms > 30000ms OVER: check draw count and per-piece material creation before cutting probe density`);
     }
@@ -670,7 +674,7 @@ function perfVerdict(s) {
       : [] };
 }
 const RUBRIC = { hook: 0.2, composition: 0.2, light: 0.2, material: 0.25, motion: 0.15 };
-const REVIEWER_ROLES = new Set(['independent', 'reviewer', '独立评审', '评审']);
+const REVIEWER_ROLES = new Set(['independent', 'reviewer', 'independent-reviewer', '独立评审', '评审']);
 
 function validScores(scores, applicable, label, partialReasons) {
   if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
@@ -683,8 +687,8 @@ function validScores(scores, applicable, label, partialReasons) {
   }
   for (const k of applicable) {
     const value = scores[k];
-    if (!Number.isFinite(value) || value < 0 || value > 5) {
-      partialReasons.push(label + ' dim ' + k + ' missing/invalid (need finite 0-5); declare N/A in advance');
+    if (!Number.isFinite(value) || value < 1 || value > 5) {
+      partialReasons.push(label + ' dim ' + k + ' missing/invalid (need finite 1-5); declare N/A in advance');
     }
   }
   return partialReasons.length === before;
@@ -700,7 +704,7 @@ function readCandidateReviews(candidate, dims, label, partialReasons, roles) {
   const reviews = new Map();
   if (Array.isArray(candidate?.reviews)) {
     for (const review of candidate.reviews) {
-      const id = typeof review?.id === 'string' ? review.id.trim() : '';
+      const id = typeof review?.id === 'string' ? review.id.trim().toLowerCase() : '';
       const role = typeof review?.role === 'string' ? review.role.trim().toLowerCase() : '';
       if (!id || !REVIEWER_ROLES.has(role) || review.blind !== true) {
         partialReasons.push(label + ' review requires a stable id, independent role and blind:true');

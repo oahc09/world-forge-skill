@@ -1,10 +1,10 @@
-# world-forge-skill 世界锻造
+# WorldForge 世界锻造
 
 把稀疏意图编译成可运行世界/影片/交互系统的引擎无关生产技能包。
 
 面向 AI agent 的世界生成技能：先落规格与中间表示，再程序化生成，用可观察反馈（灰模门、机械门、像素门、独立评审、视觉逆向诊断）收敛，而不是一次生成碰运气。规格与引擎无关（可移植 C++/Java/C#/Unity/Unreal），`adapters/threejs/` 为 Three.js 参考实现。入口读 `SKILL.md`，安装与触发见 `spec/install-and-trigger.md`，效果定数与口径警告见 `spec/evidence-ledger.md`。
 
-**安装**时用 `git clone https://github.com/oahc09/world-forge-skill.git` 获取仓库，将整个目录放进 host 的 skills 目录。包内工具和测试以 Node.js 24 为验证基线，无需安装 npm 依赖。各 host 路径与触发验证见 [安装与触发](spec/install-and-trigger.md)。
+**安装**时将当前仓库复制到宿主技能目录的 `worldforge/`。上游 [world-forge-skill](https://github.com/oahc09/world-forge-skill) 使用不同的技能名。包内工具和测试以 Node.js 24 为验证基线，无需安装 npm 依赖。各 host 路径与触发验证见 [安装与触发](spec/install-and-trigger.md)。
 
 **English**
 
@@ -26,6 +26,15 @@ node --test "tests/*.test.mjs"        # 全量单测
 状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，真实 GPU 帧时间 UNVERIFIED（开发环境为软件渲染），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；版本号待首发 tag 确定；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
 
 零依赖口径分两层：**运行零依赖**——包内无 npm 依赖，tools/tests 只用 Node 内置模块，adapters 的 THREE 由宿主注入（宿主引擎本身不在包内）；**证据不随包**——外部知识库、案例原件、校准截图集与多数 validation 场景在包外，文中引用不等于随包分发，包内 0 图（tech-detail 预览图 2 张已移包外 evidence-archive/worldforge-package/，无 provenance 不作验收证据；drift-check 机械查包内图片=0）。
+
+## 使用与升级
+
+- [场景结构与环境关系](spec/scene-representation.md) 说明怎样从地形、遮挡与接触关系构造场景。[叶幕与透光](spec/vegetation-and-forms.md#38-林窗叶簇与透光联动) 提供林地诊断方法。本版含 systems/canopy、systems/environment-field 等生成件，外部实验报告仍需另行复核。
+
+- 从 [SKILL.md](SKILL.md) 路由。只查当前任务需要的资料，实验结论及其适用范围见 [证据记录](spec/evidence-ledger.md)。
+- 噪声哈希修正会改变相同种子的纹理、山脊和建筑细节。需要逐像素复现时保留旧生成器和原始图，新版单独建基线。
+- 本地验证可用 `node tools/verify.mjs --level standard --skip L2,L3 --skip-reason local`。主动跳层得到 PARTIAL，请按报告逐项核对。实景验收还需帧、人工检查及独立评审。
+- 外部复跑器使用 [共享协议模块](adapters/rerun-protocol.mjs)。接入示例与必填证据见 [验证通路](spec/verification-pipeline.md)。
 
 ## 结构
 - `SKILL.md` 入口：全流程链总览表 + §0–9 流程本体 + §8 题材路由表 + 分组参考表（先读）

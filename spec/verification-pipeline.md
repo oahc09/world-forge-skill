@@ -84,9 +84,9 @@ verify 只聚合不替代；历史定数不被复跑覆盖。
 
 ## 3. 报告 schema 与退出码
 
-报告落 `<case-lib>/runs/verify-<时间戳>/report.json+report.md`
+报告落 `<case-lib>/runs/verify-<时间戳>-<runId>/report.json+report.md`
 （无案例库时落当前目录）。schema `worldforge-verify/v1`：
-`level/set/case/verdict/totalMs/counts/items[]/floorDimBelow3/unverified[]`；
+`runId/level/set/case/verdict/totalMs/counts/items[]/floorDimBelow3/unverified[]`；
 每 item：`layer/name/status/detail/ms/evidence/value`，
 status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
 
@@ -112,28 +112,24 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
    procedural/hybrid 枚举记 FAIL，subjectBudget 五份额和偏离
    100 超 ±1 记 WARN。subjectBox 主体框可选（§4.9）：缺失 WARN
    且 separation 记 UNVERIFIED，给了但非法 FAIL。
-2. **stats 来源分级**（`verify.mjs stats`）：provenance 为精确枚举
-   （renderer.info / rerun-harness / measured / 实测，或结构化
-   {kind:'measured',method,evidence}），子串声明（如 "not measured"）
-   一律拒绝；数值须有限非负、tier 须枚举。声明实测但无采集证据
-   （evidence）按未验证处理；无实测来源按自报处理，perf 数值只作
-   参考、结论 UNVERIFIED；实测以复跑时
-   页面 `window.__worldforgeStats` 读取为准（rerun 记 statsMeasured，
-   读不到记 UNVERIFIED，不拿自报文件冒充）。
+2. **stats 来源分级**。接受 mobile-low、mobile-mid、mobile（别名）、desktop、hero 档，tris、drawCalls 必须是非负安全整数，texMB 与探针耗时必须是非负有限数。预算按原始数值判定。
+   `verify.mjs stats` 单独检查格式、来源声明和预算，`verified: false` 表示尚未核对采集证据。
+   provenance、measuredBy 或 source 须完整匹配 renderer.info、renderer.info measured by rerun harness、rerun、harness、rerun.statsMeasured 或 window.__worldforgeStats。兼容新版枚举 rerun-harness、measured、实测、renderer.info measured via shot harness 和结构化 {kind: "measured", method: "renderer.info" 或 "rerun-harness", evidence}。仅提供 evidence 字符串不能证明实测。
+   主通路 `--stats` 还要求同轮非缓存案例的 statsMeasured 与 tier、tris、drawCalls、texMB、probeCapture、pixels、shadowMapSize、postPasses 和 transparentOverdraw 一致。多题时在 stats.json 指定 caseId。缺少证据记 UNVERIFIED。
 3. **候选原始评分**由 first-draft-gate 核验。每个候选填写
    `candidates[].reviews`，单条记录为 `{id, role, blind, scores}`。
-   `id` 为稳定且非空的评审标识，同一候选内须唯一。`role` 填
+   `id` 为稳定且非空的评审标识，同一候选内去除首尾空白并忽略大小写后须唯一。`role` 填
    `independent` 或 `reviewer`，`blind` 为 `true`。
    `scores` 含 `hook`、`composition`、`light`、`material`、`motion`
-   五项有限数值（0–5）。不适用维由顶层 `notApplicableDims` 和
+   五项有限数值（1–5）。不适用维由顶层 `notApplicableDims` 和
    `notApplicableReason` 预声明。每个候选至少两条完整的独立盲评，
    以逐维均值计算排名并报告逐维和加权总分极差。作者评分、重复标识、
    非盲评、缺项和旧版汇总分均使结论降为 `PARTIAL`。胜者分低于 3.5
    记一稿未成立。无合格胜者或独立盲评记录不全时，筛选增益留空。
-4. **图码绑定**（`verify.mjs binding` + rerun 每题记录）：
-   入口 html 与截图 sha256 + 参数（query/viewport/wait）合成指纹，
-   旧图冒充新代码可核对；入口哈希与 registry 登记不一致时
-   rerun 报 WARN「源码已变，基线对照降级」。
+4. **复跑和图码绑定**。`--dry-run` 只检查入口，成功仍记 UNVERIFIED。空选集、缺失案例 ID 或重复 ID 失败。基线截图缺失逐项列出，不能跳过后算全过。
+   verify.mjs 为子进程提供 `WORLDFORGE_RUN_ID` 和 `WORLDFORGE_REPORT_PATH`（父目录已创建）。包外 rerun.mjs 须将 JSON 写到指定路径，顶层包含 runId（原样回传）、total、pass、results。非零退出不读取报告。旧版未写指定报告时记 UNVERIFIED，禁止拿历史报告补位。
+   results 与选中案例逐项对应，每项包含 id、status 和 binding。binding 取 `node tools/verify.mjs binding <入口> <截图> --query <本轮查询参数> --json` 的完整输出，无查询参数时省略 --query。截图可用绝对路径或相对本轮报告目录的路径。核对入口与截图的 SHA-256 前 16 位十六进制、参数指纹及 query，并在该截图上重跑 frame/pixel 两门。
+   PASS 可附 statsMeasured 采集对象。CACHED 必须注明 cacheSource，禁用缓存时不可采信。CHECK 待复核，BLOCKED 阻塞，未知状态失败。主报告 items[].evidence 记录复跑报告路径。
 5. **负对照进通路**：L1 先跑合成坏样本（纯黑帧、注释吞代码、
    author scorer、缺必填 declare、自报/伪实测 stats、缺维+匿名
    评审、负数 perf、density 稀疏/缺指标/异常指标、人工声明不
@@ -227,6 +223,22 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
     单查。负对照同批进 L1（空白大面+虚空背景、平涂
     hero、自评交付、组装声明未兑现、hybrid 零组装+
     检索造假、齐全组装账 PASS）。
+
+### 包外 rerun.mjs 接入
+
+在本轮所有任务完成后、退出前调用一次。保留原有命令行、截图、双门、缓存判定和独立运行报告。以下 `results` 指当前进程采集的结果，禁止从历史目录选取最新报告。只在受信任的 verify 父进程设置协议地址时动态导入，也可以把 `adapters/rerun-protocol.mjs` 放在案例库内并直接静态导入。
+
+```js
+if (process.env.WORLDFORGE_PROTOCOL_URL) {
+  const { writeRerunReport } = await import(process.env.WORLDFORGE_PROTOCOL_URL);
+  writeRerunReport(results);
+}
+```
+
+- 每项传入 `id`、`status`。对 PASS 和 CACHED，传入入口 HTML 绝对路径 `entry`、截图绝对路径 `shot`、实际采集参数 `params`（含字符串 `query`，无查询时为空串，另带实际 viewport 和 wait）。要在写报告前保留对应文件，避免后续案例覆盖同名截图。
+- PASS 仅传页面实采的 `statsMeasured`，没有就省略。缓存首次写入时可用同模块的 `binding(entry, shot, params)` 保存指纹。CACHED 要传原始 `binding` 和非空来源字符串 `cacheSource`。无指纹的旧缓存应重新截图，不能就地补签。缓存数据不参与本轮实测。
+- CHECK、BLOCKED、FAIL 可传 `detail`。写入异常应保留非零退出码。模块不扫描旧报告，不覆盖已存在的目标文件。独立调用且两个运行变量均缺省时返回 null。
+- 本地验证命令为 `node tests/verify.test.mjs`。测试在临时案例库中运行子进程，仅覆盖协议与门禁。真实接入还需用实际案例分别验证首次运行、缓存命中和 `--no-cache`。
 
 ## 5. 定数结构化与口径
 

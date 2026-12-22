@@ -343,10 +343,25 @@ try {
     r.code === 0 && r.json.ranking[0].id === 'A' && r.json.winner.id === 'B'
       && r.json.screeningGain === -0.083, r.out.slice(0, 300));
 
+  for (const [name, ids] of [['case-folded', ['A', ' a ']], ['one-review', ['a']]]) {
+    const reviewers = ids.map(id => ({ id, role: 'independent', blind: true }));
+    r = runCandidates(name + '.json', ballots(three, reviewers));
+    ok(name, r.code === 1 && r.json.verdict === 'PARTIAL', r.out);
+  }
+  r = runCandidates('split-panel.json', three.map(c => ({
+    id: c.id, reviews: [{ id: c.id, role: 'independent', blind: true, scores: c.scores }]
+  })));
+  ok('reviewers must cover each candidate', r.code === 1 && r.json.verdict === 'PARTIAL', r.out);
+
   // ---------- perf: probeCapture ----------
   const stats = (name, obj) => write(name, JSON.stringify(obj));
   const base = { tier: 'desktop', tris: 500000, drawCalls: 120,
     texMB: 80 };
+  for (const invalid of [{ tris: -1 }, { tris: 0.5 }, { drawCalls: 1.1 }, { drawCalls: null }, { texMB: '1' },
+    { tier: 'unknown' }, { probeCapture: -1 }, { probeCapture: 'later' }, { tris: 1500001 }]) {
+    r = run('perf', stats('invalid.json', { ...base, ...invalid }), '--json');
+    ok('perf refuse ' + JSON.stringify(invalid), r.code === 1, r.out);
+  }
   r = run('perf', stats('perf-ok.json', base), '--json');
   ok('perf 无 probeCapture 向后兼容 OK',
     r.code === 0 && r.json.verdict === 'OK', r.out.slice(0, 200));
@@ -355,7 +370,7 @@ try {
       hideSmall: true } }), '--json');
   ok('perf probeCapture ms>30000 OVER exit1',
     r.code === 1 && r.json.verdict === 'OVER'
-      && r.json.warnings.some(w => w.includes('30000')),
+      && r.json.warnings.filter(w => w.includes('30000')).length === 1,
     r.out.slice(0, 300));
   r = run('perf', stats('perf-probe-warn.json',
     { ...base, probeCapture: { ms: 5000, simplify: false,

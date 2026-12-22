@@ -240,7 +240,7 @@ export function palm(THREE,{height=7,seed=1,lean=.16,fronds=15}={}){
      const zAx=new THREE.Vector3().crossVectors(xAx,D).normalize();
      mats.push(basis(xAx.multiplyScalar(H*(.36+R()*.16)),
        D.clone().multiplyScalar(llen),zAx.multiplyScalar(llen),attach));
-     cols.push(new THREE.Color(L.col).offsetHSL(0,0,(R()-.5)*.08));}}); 
+     cols.push(new THREE.Color(L.col).offsetHSL(0,0,(R()-.5)*.08));}});
    g.add(mesh(THREE,merge(THREE,stubItems),
      stdMat(THREE,0xffffff,.95,{vertexColors:true})));
    const inst=new THREE.InstancedMesh(leaflet,

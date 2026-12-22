@@ -11,3 +11,4 @@ verify-*/
 *.jpeg
 *.gif
 *.webp
+/worldforge-skill-report*.html

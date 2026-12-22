@@ -33,6 +33,17 @@ budget: {time:, cost:, rounds:}
 stop: <达标/无提升/预算>
 ```
 
+## 溪谷示例（沿用上方六字段）
+
+`formation` 先定河床与水位再布岸石、树根和覆盖物。大、中、小尺度分别关注林窗与河谷走向、岸石与浅滩、湿泥与落叶。下列关系放入 representation.relationships，场景采样映射见 spec/scene-representation.md §3。
+
+```yaml
+relationships:
+  - {between: [bed, roots, rocks], kind: support, observable: 侧视根石落地}
+  - {between: [creek, bankWetness, groundCover], kind: shoreDistance, observable: 关闭湿润层时几何与水位不动}
+  - {between: [crowns, groundLight, shafts], kind: sunTransmittance, observable: 林窗和光束方向一致}
+```
+
 ## StyleRecipe 槽位
 身份 id/title/mechanism；检索分面 material/light/movement/camera/mood/scale/colour；构造 form/surface/optics/timing；keep/change/shared；diagnosticFrame；check（机制成立的样子）；bypass（只关该机制的对照）。
 
