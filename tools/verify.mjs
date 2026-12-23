@@ -1659,7 +1659,23 @@ if (!skip.has('L0')) {
   };
   walk(join(ROOT, 'adapters')); walk(TOOLS);
   const t = now();
-  const bad = jsFiles.filter(f => runNode(['--check', f], 30000).code !== 0);
+  // 批量语法解析: 单子进程 vm.SourceTextModule 逐文件 parse
+  // (包 type:module, 与 node --check 同为 module goal; 185 次
+  // spawn --check 实测 17s 是 smoke 超 110s 的主因之一)。
+  // 子进程失败/输出不可解析 = FAIL 不假 PASS (fail-closed)。
+  const syntaxScript = [
+    'import vm from "node:vm"; import fs from "node:fs";',
+    'const bad = [];',
+    'for (const f of process.argv.slice(1)) {',
+    '  try { new vm.SourceTextModule(fs.readFileSync(f, "utf8")); }',
+    '  catch (e) { bad.push(f + ": " + e.message); } }',
+    'console.log(JSON.stringify(bad));',
+  ].join('\n');
+  const sr = runNode(['--no-warnings', '--experimental-vm-modules',
+    '--input-type=module', '-e', syntaxScript, '--', ...jsFiles], 120000);
+  let bad = null;
+  try { bad = JSON.parse(sr.out.trim().split('\n').pop()); } catch { /* 下方 fail-closed */ }
+  if (!Array.isArray(bad)) bad = [`syntax 子进程无可解析输出 (exit=${sr.code}): ${tail(sr.out, 2)}`];
   push('L0', 'syntax-smoke adapters+tools', bad.length ? 'FAIL' : 'PASS',
     `${jsFiles.length} 文件, 坏 ${bad.length}${bad.length ? ': ' + bad.join(',') : ''}`,
     { ms: now() - t });
@@ -1668,11 +1684,45 @@ if (!skip.has('L0')) {
   const runTests = level === 'smoke'
     ? testFiles.filter(f => ['gates.test.mjs', 'verify.test.mjs'].includes(f))
     : testFiles;
-  for (const f of runTests) {
-    const rr = runNode([join(ROOT, 'tests', f)], 600000);
+  // smoke 两份测试互相独立 (各自 mkdtemp, 无共享状态) 并行跑;
+  // standard/full 全量保持顺序跑, 不改变既有行为与资源占用。
+  // 并行 runner 失败 = 逐份 FAIL (fail-closed), 不回退假 PASS。
+  let testResults = null;
+  if (runTests.length > 1 && runTests.length <= 2) {
+    const runnerScript = [
+      'const { spawn } = require("node:child_process");',
+      'const files = process.argv.slice(1);',
+      'Promise.all(files.map(f => new Promise(res => {',
+      '  const t = Date.now(); let out = "";',
+      '  const p = spawn(process.execPath, [f], { encoding: "utf8" });',
+      '  const killer = setTimeout(() => p.kill("SIGKILL"), 600000);',
+      '  p.stdout.on("data", d => { out += d; });',
+      '  p.stderr.on("data", d => { out += d; });',
+      '  p.on("error", e => { clearTimeout(killer);',
+      '    res({ code: null, ms: Date.now() - t, out: String(e) }); });',
+      '  p.on("close", code => { clearTimeout(killer);',
+      '    res({ code, ms: Date.now() - t, out: out.slice(-4000) }); });',
+      '}))).then(rs => console.log(JSON.stringify(rs)));',
+    ].join('\n');
+    const pr = runNode(['-e', runnerScript, '--',
+      ...runTests.map(f => join(ROOT, 'tests', f))], 660000);
+    try {
+      const parsed = JSON.parse(pr.out.trim().split('\n').pop());
+      if (Array.isArray(parsed) && parsed.length === runTests.length)
+        testResults = parsed;
+    } catch { /* 下方 fail-closed */ }
+    if (!testResults)
+      testResults = runTests.map(() => ({
+        code: null, ms: pr.ms,
+        out: `并行 test runner 无可解析输出 (exit=${pr.code}): ${tail(pr.out, 2)}`,
+      }));
+  }
+  runTests.forEach((f, i) => {
+    const rr = testResults ? testResults[i]
+      : runNode([join(ROOT, 'tests', f)], 600000);
     push('L0', `test:${f}`, rr.code === 0 ? 'PASS' : 'FAIL',
       tail(rr.out, 2), { ms: rr.ms, evidence: join(ROOT, 'tests', f) });
-  }
+  });
   if (level === 'smoke')
     push('L0', 'tests:full-suite', 'SKIPPED',
       `smoke 档只跑 gates+verify, 全量 ${testFiles.length} 份在 standard/full`);

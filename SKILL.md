@@ -137,7 +137,7 @@ metadata:
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree（阔叶乔木） |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑光束不对位 | spec/canopy-system.md（空隙一等实体四类+四指标+遮挡一场三用，PARTIAL） | systems/canopy（Forest>Stand>Crown>Branch>Cluster>Leaf，gapDose=0 叶墙 bypass） |
 | 地面单色平/树岩插地无落地/水岸硬切/落叶碎石均匀撒 | spec/ground-contact-system.md（Environment Field 单一事实源+地表材质/接触/湿带/环境散布四机制，PARTIAL） | systems/environment-field（高度/坡度/距水/tau/湿度/散布势+自定义通道/墙脚·路径·背风势工厂）+systems/ground-contact（B/C/D/E，地面位移/kinds 注入/pathBand，dose=0 bypass；接触影复用 systems/contact-patch） |
-| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（十二道配方）、systems/vfx-gameplay（玩法向九族:预警/光束/斩击弧/投射物生命周期/冲击帧/互动雾/黑洞/法阵喷发/齐射,§1.11）、systems/impact-kit（冲击力层:五拍包络/trauma震屏/三值色板/次级层,§1.12）、systems/vfx-forms（实体形态表示:侵蚀壳/隧道/芯晕管/花芽）、systems/vfx-stage（特效舞台三概念案/暗舞台）、systems/asset-detail（资产精细度四档（final=hi 骨+病灶修复+克制光色）：高精PBR四图/侵蚀图集/主体纹理/真凹槽几何，PARTIAL）、systems/post-system |
+| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效:解析路径族+力场扰动重积分scrub一致/PIC气体/事件链/拖尾/LOD;§1.10 Unity VFX映射+画面成立层+画面验收门,PARTIAL） | systems/particle-system（常驻氛围）、systems/particle-fx（事件特效）、systems/vfx-recipes（十二道配方）、systems/vfx-gameplay（玩法向九族:预警/光束/斩击弧/投射物生命周期/冲击帧/互动雾/黑洞/法阵喷发/齐射,§1.11）、systems/impact-kit（冲击力层:五拍包络/trauma震屏/三值色板/次级层,§1.12）、systems/aim-casting+detail/linear-casting（玩家瞄准/skillshot:米制SDF箭头+落点圈/射程环/front解析时钟/无量纲记录/snap/beam三层/kink折线/灯池预算,spec/linear-casting-mechanisms,PARTIAL）、systems/vfx-forms（实体形态表示:侵蚀壳/隧道/芯晕管/花芽）、systems/vfx-stage（特效舞台三概念案/暗舞台）、systems/asset-detail（资产精细度四档（final=hi 骨+病灶修复+克制光色）：高精PBR四图/侵蚀图集/主体纹理/真凹槽几何，PARTIAL）、systems/post-system |
 | 天气/雨雪/雾/风暴锋面/闪电/昼夜季节/湿地面/积雪 | spec/weather-system.md（单一状态源:六控制通道+历史通道+太阳几何+锋面采样+单雾纪律,PARTIAL 已实渲标定/未盲评） | systems/weather-system（状态机+雨丝/雪/接触/雾团/闪电五层+云影/高度雾参数;天空外观仍 systems/skybox、氛围粒子仍 systems/particle-system） |
 | 影视级素材/磨损历史/多尺度派生 | spec/cinematic-assets.md | systems/pbr-texture、materials/material-router |
 | 齿轮/轴承/连杆/精密机械/拉丝 | spec/mechanical-assets.md | systems/mechanical-system |
@@ -213,7 +213,7 @@ metadata:
 | spec/install-and-trigger.md | 安装与触发：各 host 技能目录/触发词/验证触发方法 |
 | spec/engine-adapter.md | 引擎适配接口：资产→引擎原语映射/材质参数传递/性能校准/新引擎验收（MAGE 待资料填实） |
 | spec/prior-externalization.md | 先验外化增量全录 |
-| spec/detail-polish.md | 细节打磨 polish30：密度/构图/色彩/形体/接触等逐轮维度 |
+| spec/detail-polish.md | 细节打磨 R1–R34：密度/构图/色彩/形体/接触/机位类型/媒介先行等逐轮维度 |
 
 ### 渲染与光色
 | 文件 | 用途 |
@@ -232,6 +232,16 @@ metadata:
 | spec/shot-element-mechanisms.md | 分镜头渲染元素对照盘点(十镜头逐项覆盖与缺口)+缺口九核:镜头光晕/参数曲面/裁剪构建/嵌套介质Cauchy色散/液滴弯月面/VAT烘焙预算/体积降级/镜头转场/SDF文字,实时降级阶梯落账(用户对照表,原创实现PARTIAL) |
 | spec/pipeline-contracts.md | 六技能框架对照吸收:坐标系契约(手性/单位/版本锁定)/拼接板账/画质+帧时双门(SSIM+瓶颈树)/镜头元数据契约,主体已覆盖只补真缺口(原创实现PARTIAL) |
 | spec/gamedev-material-mechanisms.md | csdjk/GameDev-AI(MIT)材质目录提炼:溶解/菲涅尔边光/MatCap/流向图双相位/三平面/薄膜六机制不变量与 declare 审计(原创实现,PARTIAL) |
+| spec/linear-casting-mechanisms.md | achrefelouafi/LinearAbiltyCastingThreeJS(MIT,资产不在MIT内)对照吸收:瞄准状态机统一cast契约/米制SDF指示器读数诚实/travelling front解析时钟/无量纲记录+live参数/snap双时钟/参数ribbon角色复用/beam三层权重/灯池预算契约(只读原创实现,PARTIAL) |
+| spec/opus56-mechanisms.md | dataelement/awesome-opus-5.6(名单CC0,作品归作者多无许可)22例逐个拆解:乐谱即世界模型(整数帧节拍网格/乐谱查询层/track绑定账/事件账本/母带响度)+身份守恒变换(元素池key匹配/刚性件/爆炸装配/pass门一致/守恒单调/帧审计/EDT铺装),原创实现PARTIAL |
+| spec/opus56-6repos-mechanisms.md | Opus5.6六仓(JackChen/emilyduet/flowith/evalcases/fengyiqicoder/mehditalebi)857条毛数逐仓拆解去重:验收即玩法(attract/demo同规则/bot分离)+笔势识别+体素贪心网格+线团针织浇铸守恒,原创实现PARTIAL |
+| spec/film-timing-mechanisms.md | X帖sunset_evm四角色/timing.json单一时钟提炼:Director/Builder/Sound/Critic交接账+timing校验+导出帧计划(10s30fps只导300帧)+弹簧过冲闭式+硬检查先于盲评AB+BT.709打标(要点转述原创实现,PARTIAL) |
+| spec/vfx-forge-mechanisms.md | kevintngo/vfx-forge(MIT)15效+引擎深挖:欧拉气体/体积链/损伤场逐片显形/光谱大气纯核,题材已有不重做(只读原创实现,PARTIAL) |
+| spec/pixel-world-mechanisms.md | aimrdy/pixel-worlds(MIT)悬浮方块小世界提炼:像素画EPX+投票mip链与整像素纪律/动态部件合并账(part-id+矩阵调色板)/多方位剪影IoU跨作品防重/逐像素颤动定位+held对照(只读原创实现,PARTIAL) |
+| spec/poolroom-mechanisms.md | 泳池后室题材通则(poolrooms-next站空壳未证实,不声称复刻):模数房间图连通回路门洞对齐/静水反射+Beer+焦散分账契约/瓷砖世界网格转角对齐与摩尔纹衰减/涉水漫游碰撞减速帧率无关(原创实现,PARTIAL) |
+| spec/rayengine-mechanisms.md | juggrnaute/rayengine(Apache-2.0,介绍文+README只读)路径追踪量测提炼:线性HDR真值对账/冻时间定路径采序列看闪烁/时域settle账/镜面主表面替换/按功率选光pdf分账/能力探针fail-visible(原创实现,PARTIAL) |
+| spec/fluid-mechanisms.md | jeantimex/fluid(MIT)粒子流体提炼:SPH双密度松弛+近压/MAC tent传输+PIC-FLIP混合+APIC仿射钳制/外推含真零/红黑GS泊松残差账/漂移单侧补偿/白水三态/屏幕空间弦长厚度/哈希碰撞审计/CFL子步/半径解耦(只读原创实现,源缺陷修正,PARTIAL) |
+| spec/fire-mechanisms.md | maxliebscher/FireyJS(MIT)解析体积火焰提炼:反应薄层段积分+质量归一体积/蔓延三通道(接触max/辐射环带/飞火哈希)+防火带断言/热材料体历史单调与回火/风历史回溯+在途燃料延迟(只读原创实现,源自调值不抄,PARTIAL) |
 | spec/particles-and-post.md | 粒子分层/生命周期/软粒子 + 后处理链序与分档预算 |
 | spec/weather-system.md | 天气单一状态源:控制/派生/历史通道、太阳几何昼夜季节、降水接触、有限路径雾、锋面采样、闪电通道、湿面/积雪响应与分档预算（PARTIAL） |
 | spec/codevember-mechanisms.md | akella Codevember 30日逐个提炼:精确循环构造/烘焙容差/场驱动/视点限定成形/光传输分解/色带投票(PolyForm Noncommercial只学机制) |

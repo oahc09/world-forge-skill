@@ -601,3 +601,188 @@ NaN 已修。PARTIAL 保留：fuzz LTC 表未吸收（数据不在规范文本�
 GGX 多重散射补偿仍缺、真 GPU UNVERIFIED。基准决策：Filament
 仍为 BRDF 基准，OpenPBR 作互操作+补瓣层不翻转全包语义。
 只改本地未打包未 push。
+
+## 61. 2026-12-22 LinearAbiltyCastingThreeJS 吸收（PARTIAL）
+
+用户令吸收 achrefelouafi/LinearAbiltyCastingThreeJS。只读深挖
+（commit 97f1de1，代码 MIT Copyright (c) 2026
+mohamedachrefelouafi；FBX/HDR/贴图资产不在 MIT 内不吸收），
+未运行/构建其代码，README 数字为作者自述不作定数。对照九族/
+particle-fx/post-system：单点机制本包更深，真缺口在交互施法
+工程层——玩家瞄准状态机统一 cast 契约、米制 SDF 指示器、
+travelling front 时钟、无量纲记录+live 参数、snap 双时钟、
+参数 ribbon 角色复用、beam facing 三层权重、灯池/冷却/分数
+发射器预算契约。原创落地 detail/linear-casting 纯核+
+systems/aim-casting 指示器件+spec/linear-casting-mechanisms，
+单测 71 项（front 解析积分/反函数往返、米制恒宽、zone 外唇
+诚实、snap 落回、合并原型污染防护等）。刻意不同于源：状态 t
+纯函数可 scrub（源 dt 积分+Math.random）、读数诚实外唇=真半径
+（源 boundaryBias 越界）、invalid 非颜色单编码、cast 载荷拷贝。
+PARTIAL 保留：指示器件未实渲盲评、事件流式 GPU 粒子池/decal
+池/distortion 通道/program prewarm 未落地、灯池无优先级抢占、
+真 GPU UNVERIFIED。只改本地未打包未 push。
+
+## 62. 2026-12-22 awesome-opus-5.6 22 例逐个拆解吸收（PARTIAL）
+
+用户令逐个拆解 dataelement/awesome-opus-5.6（commit a55cbcc，名单
+CC0-1.0 只覆盖名单，作品归作者；Opus 5.6 未正式发布、归属与耗时
+均为作者自述无失败分母）。分母 22 件：3D 5/Web 3/动画带源码 7/
+纯视频 7，作者集中于约 8 人。证据分级：动画 7 例+jazii 三例+
+tiles+inkling 读源码文本（只读未运行）；3 个 claude.ai artifact
+源码不可达只有描述层；纯视频 7 例只有 6 帧预览节选、机制推断
+标强度。许可证仅 bide/inkling MIT，其余多无声明=保留权利，
+同人 IP 不碰，全部只学抽象机制原创重写。理论提炼两轴：乐谱即
+世界模型（整数帧节拍网格/乐谱查询层/track 绑定账/事件账本）与
+身份守恒变换（元素池 key 匹配/刚性件无 scale 槽/爆炸装配/
+pass 门同谓词/守恒单调账）。原创落地 detail/film-score（47 测）
++detail/identity-morph（39 测）+spec/opus56-mechanisms（22 例
+逐个表/理论/缺口账），drift --strict PASS（spec 79/tests 100/
+adapters 163，直引 123/163）。PARTIAL 保留：合成人声全链、deck
+机制、FPS viewmodel、2D 手绘叙事、纸媒介、cel 头等登记未落地；
+新核未实渲盲评，听感/真 GPU/真独立评审 UNVERIFIED。只改本地
+未打包未 push。
+
+## 63. 2026-12-22 Opus 5.6 六仓逐个拆解吸收（PARTIAL）
+
+用户令逐个拆解 JackChen-me/awesome-claude-opus-5.6-games（41）、
+emilyduet/opus-demos（16=4题×4强度）、flowith-ai/awesome-claude-opus-5.6
+（679=作品306+对照373）、evalcases/awesome-claude-opus-5-6-cases（36）、
+fengyiqicoder/awesome-opus-5.6（80）、mehditalebidev/claude-opus-5-6-showcase
+（建成5）。毛数857仓间大量同作转载不报合并唯一数；模型归属/耗时全作者
+自述无失败分母，对照帖无盲评禁止读作模型优劣。许可证：三仓名单CC0只
+覆盖名单、evalcases无许可保留权利、emilyduet CC BY-NC禁商用、mehdi整体
+MIT。去重：fengyiqi id1-23与已吸收22例同集、evalcases确切重复2、flowith
+疑似同作14-17（标题改写须id对齐）。理论补三轴：验收即玩法、制造过程
+即叙事、强度梯度只加验证深度。原创落地 detail/attract-contract（22测）+
+detail/gesture-recognize（17测）+detail/voxel-mesh（21测）+detail/thread-craft
+（20测）+spec/opus56-6repos-mechanisms。PARTIAL保留：地理数据管线/时间
+冻结/风格前锋/塞流延迟/公平分配/照片消融/Blender DCC（定位冲突待裁决）
+等登记未落地；四核未实渲盲评，真GPU/真独立评审UNVERIFIED。只改本地
+未打包未push。
+
+## 64. 2026-12-22 vfx-forge 吸收（PARTIAL）
+
+kevintngo/vfx-forge（MIT, Kevin Ngo, 52b2b79）只读深挖未运行：15 效
+完整小场景，题材本包已有；真缺口引擎层四组原创落地
+detail/fluid-kernels+volume-kernels（欧拉气体/体积链纯核）+
+detail/scar-reveal（损伤场/逐片显形/级联）+detail/spectral-air
+（光谱大气/alpha 覆盖率）+spec/vfx-forge-mechanisms，单测 23 项。
+PARTIAL：GPU 流体编排/云顶场/远景图集/扭曲通道等登记未做，
+未实渲盲评，真 GPU UNVERIFIED。只改本地未打包未 push。
+
+## 65. 2026-12-22 X 帖 sunset_evm 四角色/timing 吸收（PARTIAL）
+
+用户发 X 帖 sunset_evm/status/2135368155950125413，主聊天读全文
+转述要点（四角色 Director/Builder/Sound/Critic、timing.json 单一
+时钟纯函数 renderAt(t)、10s30fps 只导 300 帧、弹簧过冲闭式、
+check.py 硬检查盲评 AB、BT.709 打标）；未复制帖文/代码/常量，
+效果耗时类自述不作定数。对照已有 renderAt 原则/film-score 乐谱/
+springStep 数值积分/盲评翻转教训，真缺口为 timing 文件契约与
+导出门。原创落地 detail/film-timing 纯核（timingVerdict/四角色
+交接账读旧版 FAIL/framePlan 终点不导非整数如实报/springClosedForm
+解析解三档+过冲峰时 settle 公式/exportHardCheck 一票否决/
+bt709TagVerdict 三标签成套 srgb 冒充硬错/blindABVerdict 位置
+偏倚作废）+spec/film-timing-mechanisms，单测 13 项全过。
+PARTIAL：未实渲短片盲评、709 只验声明值未验编码器写出与
+播放器读回、四角色漂移率未测，真 GPU/听感 UNVERIFIED。
+只改本地未打包未 push。
+
+## 66. 2026-12-22 三链接吸收 pixel-worlds/poolroom/FireyJS（PARTIAL）
+
+三源只读深挖后只补真缺口、原创实现（不复制代码/资产/文案/
+调参值），只改本地未打包未 push。
+1) aimrdy/pixel-worlds（MIT，1d24d86，零测试）：像素画 mip 链
+（EPX 上采样+投票下采样+整像素纪律）、动态部件合并账
+（part-id+矩阵调色板，scene-merge 只管静态）、多方位剪影 IoU
+跨作品防重、逐像素颤动翻转定位+held 对照。落地
+detail/pixel-world-kernels+spec/pixel-world-mechanisms，单测
+12 项（含 EPX→投票往返恒等、单方位雷同即 FAIL、held 不确定
+负对照）。
+2) poolrooms-next.pages.dev（Poolcore 泳池后室站）：只能抓到
+加载空壳，引擎与画面未证实，不声称复刻该站；机制为题材通则
+原创：模数房间图（连通/回路/门洞对齐）、静水一体化契约
+（Fresnel 反射+Beer 吸收+焦散分账不超支）、瓷砖世界网格
+（转角缝对齐+远距摩尔纹衰减）、涉水漫游纯核（碰撞滑动/
+水深减速/帧率无关解析积分）。落地 detail/poolroom-kernels+
+spec/poolroom-mechanisms，单测 12 项（含断连/门错位/焦散
+超支/转角错位负对照、30/120/7Hz 同终点）。
+3) maxliebscher/FireyJS（MIT，93a4c30，数值作者自调不抄）：
+反应薄层段积分+质量归一体积积分、蔓延三通道网格（接触 max/
+辐射环带/飞火哈希确定性，防火带断言）、带历史热材料体
+（指数精确解/炭化结壳单调/回火计数/大步细步一致）、风历史
+积分年龄回溯+在途燃料关阀尖端延迟。落地 detail/fire-kernels+
+spec/fire-mechanisms，单测 16 项（含接触不双倍、防火带篡改
+负对照、一步与三百步同账）。
+新单测合计 40 项全过，drift --strict PASS（spec 85/tests 109/
+adapters 175、索引 175/175、台账至 §66），全量测试 499 pass/
+0 fail（约 179s）。PARTIAL 保留：三核均未实渲盲评、效果层未验证；IoU 阈值/
+摩尔纹带/涉水与蔓延参数为起始带未标定；poolroom 目标站未证。
+真 GPU/真独立评审 UNVERIFIED。
+
+## 67. 2026-12-22 至 12-23 Opus 5.6 五例/十例测试与细节 R32–R34（PARTIAL）
+
+六仓案例挑 5 例（火把地牢/浮世绘赛车/冻结暴雨/夜市捞金鱼/
+窗边猫，均有 prompt 与演示）Standard 全流程：trigger 预检全过、
+每例组装 4–6 件，盲评 20/20 选技能版（图底栏 arm 标签泄盲，
+只作弱证据）；原作图后补官方预览图入三列最后一列。差异主因
+机位类型错位（远景沙盘 vs 贴身视角），沉淀 detail-polish R32
+机位先对齐+pitfalls「远景沙盘默认」；五例各 3 轮单变量打磨后
+盲评赢 3 输 2（暴雨/猫贴身特写放大形体材质短板，如实记输）。
+再挑 10 例带逐字 prompt+官方效果图测试：trigger 全过、组装
+4–5 件，盲评 40/40 选技能版（同泄盲弱证据），保真门后 5 例
+因身份件缺失如实 FAIL、材质门 10 例 PARTIAL（程序化材质非
+资产级）未凑绿；剩余差距媒介错位与密度账，沉淀 R33 媒介先
+对齐+原作密度账+盲评清标签。十例各 3 轮细节打磨（媒介→密度
+→光）盲评打磨后 16 胜打磨前 4 胜（标签已清、翻转一致），
+沙鲸输（像原作不等于更好看）如实记，沉淀 R34 媒介层先行。
+明细 validation/opus56-test5-20261222/、opus56-polish-20261222/、
+opus56-test10-20261222/、opus56-detail-20261223/（均包外）。
+PARTIAL 保留：同模型自盲非真独立评审、资产密度与形体差距、
+真 GPU UNVERIFIED。只改本地未打包未 push。
+
+## 68. 2026-12-23 补齐输的方向 R35 与 verify smoke 超时根因（PARTIAL）
+
+十例打磨输/平三例补细节丰富度：沙鲸放大占半屏找回冲击力
+（粒子 900→5700、前景沙脊、逆光金纹）、潜艇甲板收窄拉长
+纵深+军舰三级件+海面真起伏、剑斗甲胄逐件分层+地面软边
+反光+岩簇宝塔密度；盲评 6/6 选打磨后（左右互换同选），
+沉淀 detail-polish R35。资产层差距保留：鲸写实皮肤、军舰
+表面明暗、斗士比例姿态、真镜像反射，调参数补不了。
+梳理时 verify smoke 110 秒超时未确认，今晨查清非卡死：
+实测全程 128s（verify.test 91.7s 内含约 14 次 standard
+复跑、syntax-smoke 185 次 spawn --check 占 17.2s、
+gates.test 16.8s 顺序跑），110s 是调用方上限不够。
+修法不降门：syntax-smoke 改单子进程 vm.SourceTextModule
+批量 parse（185 文件 17.2s→0.23s，坏文件负对照实测能抓，
+子进程无可解析输出记 FAIL）；smoke 两份测试并行跑
+（standard/full 全量仍顺序，runner 失败逐份 FAIL）。
+复跑 smoke PASS 47/47、SKIPPED 7（与修前同分母），
+全程 107.6s。本机 1.5 核并行有争用（verify.test 并行下
+104.6s），下一杠杆是 negativeControls 约 40 次 spawn
+批量化，本轮未做。PARTIAL 保留：同模型自盲非真独立评审、
+真 GPU UNVERIFIED。只改本地未打包未 push。
+
+## 69. 2026-12-23 RayEngine 量测机制吸收（PARTIAL）
+
+用户发 3dnchu 介绍文，追官方仓 juggrnaute/rayengine
+（Apache-2.0，75dba9b）只读 README，未运行未读源码。
+12 项机制处置：已有 5（同光题材/同渲染器纪律/混合光追
+分账/降噪契约/真值原则）、补 5（线性 HDR 对账/冻时间
+定路径采序列+settle 账/镜面主表面替换/按功率选光 pdf/
+能力探针 fail-visible，detail/ray-measure 纯核单测 8 项）、
+登记未做 2（打包传递闭包、MCP 编辑）。源帧数与驱动
+宣称作者自述不作定数。PARTIAL 保留：未实渲、真光追
+GPU/降噪质量/真值收敛 UNVERIFIED。只改本地未打包未 push。
+
+## 70. 2026-12-23 jeantimex/fluid 粒子流体吸收（PARTIAL）
+
+用户发仓（MIT，9daf3ae，约 4.5 万行）三线只读深挖：
+SPH 双密度松弛、FLIP/APIC 四变体、渲染四路。20 项机制
+处置已有 5/补 12/登记未做 3（GPU 编排、PCG、真表面
+张力），shot-element 登记的真 FLIP/SPH 纯核缺口补齐：
+detail/particle-fluid 单测 13 项。源缺陷修正后吸收：
+压力改 Monaghan 逐对守动量、粘度归一化双缓冲、外推含
+真零速、厚度弦长不截断、仿射钳制、补 CFL 子步与哈希
+相邻碰撞审计。PARTIAL 保留：未实渲、真 GPU/帧时
+UNVERIFIED、参数未标定。只改本地未打包未 push。
+

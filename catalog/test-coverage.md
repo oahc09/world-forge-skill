@@ -48,6 +48,17 @@ unc.forEach(a=>console.log(a));
 
 ## 2. 计数与补测（2026-12-20 起，2026-12-22 最新重导）
 
+- 2026-12-22 机械重导（三链接 detail/pixel-world-kernels+poolroom-kernels
+  +fire-kernels 后，含此前 vfx-forge 四核与 film-timing 未登账增量）：
+  分母 175 件、直引覆盖 135 件、无直引 40 件（135/175；新增纯核均带
+  直引单测，无直引清单不变）。
+- 2026-12-22 机械重导（Opus5.6 六仓 detail/attract-contract+gesture-recognize
+  +voxel-mesh+thread-craft 后）：分母 167 件、直引覆盖 127 件、无直引 40 件
+  （127/167；本轮新增四纯核均带直引单测，无直引清单不变）。
+- 2026-12-22 机械重导（awesome-opus-5.6 detail/film-score+identity-morph 后）：
+  分母 163 件、直引覆盖 123 件、无直引 40 件（123/163；本轮新增两纯核均带直引
+  单测，无直引较 OpenPBR 时 +1 为同日 linear-casting 的 systems/aim-casting
+  绘制件无直引）。
 - 2026-12-22 机械重导（OpenPBR detail/openpbr 后）：分母 159 件、直引覆盖 120 件、
   无直引 39 件（120/159；新增 detail/openpbr 带直引单测，无直引清单不变）。
   此前同日扣细节后 119/158 已过期。
