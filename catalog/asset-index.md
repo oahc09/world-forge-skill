@@ -85,6 +85,21 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/vrrt @approx PARTIAL — 光追预算分配/去遮挡滞后/高斯不能重光照:恒定预算整数分配+梯度预检+历史累积+方向分组+高斯代理配对+缓存资格+降噪输入审计(spec/vrrt-mechanisms,uns1k1s MIT只读原创);测:vrrt 10项/未实渲
 - detail/any-hair @approx PARTIAL — 发块转groom:引导子发分配/头皮生根清除/发束剖面/束发喉口/卡片预算/XPBD烘焙属性/导出偏差/发旋流向(spec/any-hair-mechanisms,baitouwuya/any-hair Apache-2.0只读原创);测:any-hair 12项/未实渲
 - detail/op-nova @approx PARTIAL — AI原生引擎生产账:战斗可解性图/草稿应用门/按类调度失败分级/队列纪律/导出闭包/导入损失/性能对比(spec/op-nova-mechanisms,ZSeven-W/op-nova MIT只读原创);测:op-nova 13项/未实渲
+- detail/astra63-atlas @approx PARTIAL — 图谱439例机制:时间状态scrub/溯源账/仿真审计/群集队形/联动选择/投影歧义/充气压溃/参数扫描(spec/astra63-atlas-mechanisms,只读元数据原创);测:astra63-atlas 11项/未实渲
+- detail/opus56-atlas @approx PARTIAL — 图谱72例机制:路亚抛投线账咬口公平/镜头甩出主体检测修复/盲盒力矩反推不可辨识/对数尺度梯/观察者感官/物理时间参数化/多米诺事件音乐/莫比乌斯行走/三维标注锚定+人群取暖分级群集/驾驶舱框景/舱段图一致/雪崩前锋/声音导航(spec/opus56-atlas-mechanisms,只读元数据原创;esp32制造登记不做);测:opus56-atlas 20项/未实渲
+- detail/tiny-planet @approx PARTIAL — 小行星组装账:参数分账/icosphere计数/气候场/群系覆盖序/相对尺度/道具锚定预算/村庄朝向/晨昏耦合/导出声明/球面飞行(spec/tiny-planet-mechanisms,lasseastrup/Tinyplanet无许可证只读原创);测:tiny-planet 12项/未实渲
+- detail/flexora @approx PARTIAL — 针织撕裂:逐列承重/剂量阈值/蠕变脱落/开口保留/股线级联/双层传载/表示选型/弱区/烘焙携带(spec/flexora-mechanisms,recode2025/Flexora只读原创);测:flexora 9项/未实渲
+- detail/battleworld @exact PARTIAL — 补丁工坊治理:认领租约/复现门/精确锚定补丁/双轨刷新/能力边界/范围护栏限流/陪玩同意(spec/battleworld-mechanisms,battleworld.io只读原创);测:battleworld 10项
+- detail/ca-unity @approx PARTIAL — CA.unity三讲:粒子选型/instancing门/盈亏平衡/法线只烘焙净内存/动画焦散二阶调迟滞(spec/ca-unity-mechanisms,gamemakers.jp报道只读原创);测:ca-unity 9项/未实渲
+- detail/lol-vfx @approx PARTIAL — LoL VFX指南:主次分离/判定对齐/重要性分级/明度饱和预算/互补色主导/时间节奏残留/形状噪声拖影(spec/lol-vfx-mechanisms,阅读站只读原创);测:lol-vfx 12项/未实渲
+- detail/procedural-mesh @approx PARTIAL — 程序化网格账:属性审计绕序/切线UV/接缝焊接/法线选型/分形预算钳制/空间殖民管道/弯头防翻/参数再生/动画更新路径(spec/procedural-mesh-mechanisms,SiggiG/ProceduralMeshDemos MIT只读原创);测:procedural-mesh 13项/未实渲
+- detail/eteru-vfx @approx PARTIAL — Eteru预设目录治理:ID锁/种子回放/三级文档/引用闭包/表面反应矩阵/反应雾双波/导出保真/分母纪律LOD迟滞(spec/eteru-vfx-mechanisms,Apache-2.0只读原创);测:eteru-vfx 8项/未实渲
+- detail/foods @approx PARTIAL — 程序化食物状态账:plan/build分离/年代错置门/cook绝对量厚滞后湿法不褐变/age绝对量易腐率/状态向量最未熟部件/pantry共享一菜一draw/挂货环高/空闲纪律(spec/foods-mechanisms,maxliebscher/FoodsJS MIT只读原创);测:foods 9项/未实渲
+- detail/lakeside-fireworks @approx PARTIAL — 湖畔像素烟花:像素量化/调色板守恒/弹体生命周期/波场倒影/爆光耦合/小镇分层/终幕预算(spec/lakeside-fireworks-mechanisms,原站空壳题材通则原创);测:lakeside-fireworks 7项/未实渲
+- detail/atlas5-polish @approx PARTIAL — 图谱五例三轮打磨审计:贴坡符号/亮面积剂量/post管线/表面约定/贴花排序/飞溅三群/噪声值域/streak轴/徽章化/色相跨度/体积三层/扇缘渐隐(spec/atlas5-polish-mechanisms);测:atlas5-polish 12项/案例实渲亲眼,无独立评审
+- detail/nanolize @approx PARTIAL — 重写防火墙与影片验收:四角色防火墙/敲除验证冻结检查/未跑记缺口/通过绑定确切文件/修复有界功能先于压缩/product=video visual-exact-tolerance三档/trace need-set/隐藏值空间/双版本同步拖杆mesh-final/瘦身复用序永不砍(spec/nanolize-mechanisms,NVlabs/nanolize Apache-2.0只读原创);测:nanolize 12项/未实渲
+- detail/loop30-polish @approx PARTIAL — 30轮循环打磨:目标锁序/剂量阶梯/keep回滚/逐例地板护栏/统计接近分(spec/loop30-polish-mechanisms);测:loop30-polish 9项/atlas10实跑30轮,无独立评审
+- detail/loop10-density @approx PARTIAL — 密度/形体10轮:目标锁序/边缘饱和判定路由form/回滚记账(spec/loop10-density-mechanisms);测:loop10-density 6项/atlas10实跑10轮,无独立评审
 - detail/prism-forge @approx PARTIAL — 杯具组装:液体量液面反解/倾斜溢出/预设可比性/焦散预算/标签畸变/依赖烘焙(spec/prism-forge-mechanisms,CGbox介绍文原创);测:prism-forge 10项/未实渲
 - detail/world-taste @approx PARTIAL — 品味流程:三旋钮/单方向审计/逐机位参考/固定机位检查分账/slop六类/两轮规则/运动账/交付证明(spec/world-taste-mechanisms,StarKnightt/world-taste MIT只读原创);测:world-taste 9项/未实渲
 - detail/neon-river @approx PARTIAL — 无尽夜河:环弯折wrap/解析雾积分/涌光前锋/滑动波片/镜面竖条/路径跟随体/可见性摆放/淡出换位/滴事件耦合(spec/neon-river-mechanisms,iamtechartist/threejs-neon-river MIT只读原创);测:neon-river 9项/未实渲
@@ -200,6 +215,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - systems/vfx-recipes @approx PARTIAL — 十二道配方(爆炸/传送门/闪电/治愈+expand1八道)+expand2形态语言形状库/拖尾连续+成形体(喷口/冰刺/护盾内芯/护盾泡fresnel半球)+点光节拍（同上 §1.10）；测:particle-fx配方段/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
 - systems/impact-kit @approx PARTIAL — 冲击力通用件:五拍包络(蓄力内吸-过冲1.12-1.25-沉降-余韵)/trauma²震屏+FOV punch纯函数/三值色板/选择性bloom纪律/占幅靶 + 次级层(暗背衬盘/地面光池裂纹/双冲击环/碎屑弹道/前景火花/峰值速度线,六mode)（§1.12）；测:impact-kit/实渲盲评见研究 impact1,GPU UNVERIFIED
 - systems/vfx-gameplay @approx PARTIAL — 玩法向九族:预警指示器(circle/sector/rect,填色面积=倒数进度,判定-视觉同几何)/定向光束(蓄力-过冲-持续-消散)/斩击弧(扫掠尾迹衰减)/投射物全生命周期(飞行-命中-残留)/冲击帧(hit-stop 时间弯折+速度线包络,反相/色差已接 post-system 实渲 §54)/互动贴地雾(解析尾迹密度凹陷)/黑洞(判定-视觉同几何+透镜偏折纯核,RT 扭曲已接 post-system 实渲 §54)/法阵喷发(蓄力-过冲-残留)/齐射调度(fan/ring/wave/homing),状态 t 纯函数（§1.11）；测:vfx-gameplay 138/实渲见研究原件,未独立盲评,GPU UNVERIFIED
+- systems/slash-fx @approx PARTIAL — 斩击 trait 派生层:七性状派生层剂量(主导压制/涌现燃烧放电烟)/刀姿关键帧扫掠面/定向破碎波/解析飞行/双背景 alpha+flipbook 契约/帧故障检查,七元素预设自标定（§1.13）；测:slash-fx 260/实渲七元素对照见研究 slashfx-20261224,未盲评,GPU UNVERIFIED
 - systems/aim-casting @approx PARTIAL — 玩家瞄准/技能指示器/skillshot 瞄准箭头/落点圈/射程环:米制 SDF 箭头(物理宽度不随射程缩放)+zone 落点圈(外唇=真半径)+条带射程环,invalid 斜纹非颜色单编码;纯核 detail/linear-casting(瞄准解算/状态机/front 解析时钟/无量纲记录/snap/beam 三层/kink/角色分区/灯池冷却发射器/live 合并防护,spec/linear-casting-mechanisms,LinearAbiltyCastingThreeJS MIT 只读原创实现);测:linear-casting 71项/未实渲未独立评审,GPU UNVERIFIED
 - detail/linear-casting @bound PARTIAL — 瞄准解算/施法前锋/无量纲记录/snap 过冲/beam 三层/kink 折线/灯池预算纯核（spec/linear-casting-mechanisms，systems/aim-casting 绘制件配套）；测:linear-casting 71项
 - detail/fluid-kernels @bound PARTIAL — 欧拉气体纯核(MacCormack/静止坐标/燃烧/涡量/压力对角/图集/黑体,spec/vfx-forge-mechanisms,vfx-forge MIT只读原创);测:vfx-forge 23项/GPU编排未做

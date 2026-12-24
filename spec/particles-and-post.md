@@ -686,6 +686,55 @@ PARTIAL: 未达宣传图级以盲评为准; 真 GPU
 
 ---
 
+### 1.13 斩击 trait 派生层 (2026-12-24 slashfx 原理吸收, PARTIAL)
+
+来源 KanghyuckMoon/slashfx (MIT, 2026-12-24 建仓 3 commits):
+Rust 软件渲染器, 刀路+元素双文件生成透明 flipbook 供 Unity/Godot。
+只学机制原创实现, 未复制源码/预设值/文案。覆盖矩阵 72 项:
+已有 25 / 真缺口 43 / 不适用 3 / 拒绝 1 (预设内容表), 见研究
+slashfx-20261224/coverage.md。本轮落地 P0 地基+主体层骨架,
+其余真缺口 (液膜撕裂/重液下灌/浪卷/切痕焦痕/自动选机位/
+规则修正回路等) 登记 PARTIAL 待续。
+
+核心原理:
+- **trait 派生而非枚举类型**: 七个材质性状 (solidity/fluidity/
+  energy/weight/sharpness/glow/turbulence) 按单调规则派生全部
+  层剂量; 主导物质压制其余 (facets 高则 sheet/lines 退让),
+  保证一个主体读数, 避免多主体同亮读作一团。作者只声明物质,
+  不逐层调剂量; 具名覆盖是逃生口且未知键须报错。
+- **涌现相**: 相变是性状空间区域非类型标签——glow*turbulence
+  高且上升 (weight<0) 涌现燃烧 (温度色阶/火舌/余烬), lines
+  尖锐湍流涌现放电分叉, 低 glow 高湍流涌现烟 (无液滴)。
+  中间带自动混合, 规格须声明避开的混合带。
+- **刀路扫掠面**: 挥砍由刀姿关键帧 (握端 base+刀尖 tip) 样条
+  定义, 弧面是姿态扫出的曲面; 层用扫掠坐标 (u 沿程/v 跨宽)
+  放置, 尺寸以刀长归一。宽度剖面尖尾-收腰-重头; 细长约束
+  防短路径出胖团。扫掠面近边缘视角时宽度滚向相机/自动选
+  机位最大化扫掠面投影, 否则斩击读作细线 (本轮实渲亲证)。
+- **定向破碎波**: 身体破碎时刻是路径分数的函数 (尾->头波+
+  横向错峰), 噪声侵蚀阈值随龄推进; 不是整体淡出。松散件
+  阻尼+重力+卷曲闭式飞行, 出生时刻=刃到达时刻, scrub 纯函数。
+- **双背景 alpha 提取**: 同帧渲黑底与灰底, 差分给出背景透过率,
+  一条规则得玻璃/烟/纯光的正确预乘透明度, 供 flipbook 导出
+  (网格/fps/米制尺寸/hit_seconds 契约, 预乘混合)。此项关闭
+  §1.9 flipbook 烘焙 PARTIAL 的 alpha 求解核心, 导出器本体
+  (逐帧渲染+拼图) 仍 PARTIAL。
+- **帧检查故障类**: 空时刻/裁边/烧白 (近白>2.5%)/主体被遮/
+  峰后亮度回升/尾段静止; 检查只报告, 自动修正只出建议量
+  不静默改作者参数。
+
+通用件 systems/slash-fx: 纯核 deriveSlashLook/sampleBladePath/
+sweptRibbonData/slashProfile/breakupDeath/flyPiece/
+alphaFromDualBackground/flipbookMeta/checkSlashFrames +
+makeSlashFx (扫掠带 shader 按派生剂量混合 facets/sheet/lines/
+burn 四主体 + 松散件 + 地面光池 + 命中闪光); 七元素预设为
+自标定 trait 示例。旧 makeSlashArc 平面环带保留 (轻量场景),
+新件为任意刀路+材质组合。单测 slash-fx 260; 实渲七元素+
+三路径同舞台对照 (研究 slashfx-20261224), 未独立盲评,
+机制演示级; 真 GPU UNVERIFIED。
+
+---
+
 ## 2. 后处理
 
 ### 2.1 链序（通用顺序，理由先于实现）

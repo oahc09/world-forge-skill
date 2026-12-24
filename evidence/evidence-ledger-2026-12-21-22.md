@@ -1,8 +1,8 @@
-# 效果证据台账明细 §41–§51
+# 效果证据台账明细 §41–§52、§54
 
-2026-12-21 至 12-22 的逐轮完整记录：今日案例与 trigger 假触发、比例/水体/色彩、材质与感知机制吸收、粒子 expand1/expand2、分镜头与管线契约、Windows CLI 修复、trigger 预检与 specLoad、Standard 10 例全流程复测、00GameDevs 玩法特效。
+2026-12-21 至 12-22 的逐轮完整记录：今日案例与 trigger 假触发、比例/水体/色彩、材质与感知机制吸收、粒子 expand1/expand2、分镜头与管线契约、Windows CLI 修复、trigger 预检与 specLoad、Standard 10 例全流程复测、00GameDevs 玩法特效、黑洞透镜与冲击帧 post 闭合。§53（PBR 全覆盖）明细在包外 `validation/pbr-full-20261222/report.md`，不在本文件。
 
-本文件收 `spec/evidence-ledger.md` §41–§51 的完整逐轮记录，
+本文件收 `spec/evidence-ledger.md` §41–§52、§54 的完整逐轮记录，
 章节号与主台账一致，引用写「evidence-ledger §41」
 等原号；主台账同节是结论索引，旧结论被后续轮次推翻或收窄处
 以主台账索引的标注为准，本文件原文保留当时口径。数字口径
@@ -209,7 +209,7 @@ errors=[], 截图亲眼 (斩击弧沉地/光束晕柱过实/拖尾过短三处�
 黑洞扭曲/法阵喷发/多投射物齐射未吸收记候选。真 GPU UNVERIFIED,
 效果层 PARTIAL。未打包未 push (用户拍板先留本地)。
 
-## §52 2026-12-22 00GameDevs 候选五族落地（PARTIAL）
+## 52. 2026-12-22 00GameDevs 候选五族落地（PARTIAL）
 
 用户拍板「候选五族继续做」。trigger 预检 PASS（Standard，
 specLoad 213,926/262,144B，研究 expand/trigger-plan.json）。
@@ -230,7 +230,7 @@ volleySchedule fan/ring/wave/homing 确定性发射表（同 seed
 回调、齐射头过大成饼、雾凹陷偏弱。未独立盲评机制演示级，
 真 GPU UNVERIFIED。先留本地，未打包未 push。
 
-## §54 2026-12-22 黑洞透镜+冲击帧 post 闭合（PARTIAL）
+## 54. 2026-12-22 黑洞透镜+冲击帧 post 闭合（PARTIAL）
 
 §52 遗留两 PARTIAL 闭合：post-system 新增 opt-in
 BlackHoleLensShader（import vfx-gameplay BLACK_HOLE_LENS_GLSL/

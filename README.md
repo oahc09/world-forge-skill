@@ -37,16 +37,16 @@ node --test "tests/*.test.mjs"        # 全量单测
 - 外部复跑器使用 [共享协议模块](adapters/rerun-protocol.mjs)。接入示例与必填证据见 [验证通路](spec/verification-pipeline.md)。
 
 ## 结构
-- `SKILL.md` 入口：全流程链总览表 + §0–9 流程本体 + §8 题材路由表 + 分组参考表（先读）
-- `spec/` 规格层 119 份（引擎无关）：原 33 份 + 后续增量 86 份（geology/实验 detail、流程改造、诊断/VRE/主体结构、题材系统与外部机制提炼等，2026-12-17 至 12-22）；分组清单与逐份用途见 SKILL.md 参考文件表，各 spec 内有来源与许可证声明
+- `SKILL.md` 入口（2026-12-24 瘦身）：全流程链总览表 + §0–9 流程本体 + 紧凑规格/脚本索引；§8 题材路由表与分组参考表下沉 `spec/routing-index.md`
+- `spec/` 规格层 135 份（引擎无关）：原 33 份 + 后续增量 102 份（geology/实验 detail、流程改造、诊断/VRE/主体结构、题材系统与外部机制提炼等，2026-12-17 至 12-22）；分组清单与逐份用途见 spec/routing-index.md 参考文件表，各 spec 内有来源与许可证声明
 - 流程链 11 段+1.5/1.6 段：路由后、declare 前先过 1.5 段视觉设计（概念 A/B/C 真不同选方向、主体优先预算、主体独立门，`spec/visual-design.md`），再过 1.6 段主体结构研究（真实结构→身份→尺度→逐结构选表示→独立原型→参考对照→组装，对象规格模板+轮廓/结构/材质/信息保留四关（保留关 FAIL 用 spec/diagnostic-views.md 十模式逐层定位），`spec/object-analysis.md`），段 9 质量+卓越双量表并列判优（`spec/score-loop.md` §8）；外部视觉参考库为可选包外件，包内零图不变（`spec/visual-reference-library.md`）
 - 执行档位 Lite/Standard/Pro（默认 Standard）：路由同一步定档+定原型，档位只在原型启用集内收窄流程深度（Lite 单候选、跳独立评审须声明，机械门不撤），矩阵与升档触发见 `spec/routing.md`「执行档位」
-- 效果证据随包：`spec/evidence-ledger.md` 登记定数链（60 hottest 基准/fresh 与 held-out 一稿线/versus1–5/统一 12 题/rerun10–11，至 §93 OP Nova AI原生引擎机制吸收））及分母、口径、评审方式与口径警告；证据图不随包，台账数字与包内 spec 原文互校
+- 效果证据随包：`spec/evidence-ledger.md` 登记定数链（60 hottest 基准/fresh 与 held-out 一稿线/versus1–5/统一 12 题/rerun10–11，至 §111 atlas10 加资产））及分母、口径、评审方式与口径警告；证据图不随包，台账数字与包内 spec 原文互校
 - 安装与触发：各 host 技能目录、触发词与验证触发方法见 `spec/install-and-trigger.md`（本机 Muse 自定义技能已注册与外部未装分开说，不冒充自动触发）
 - `catalog/` 目录层 4 件：asset-index 资产索引 / material-catalog 44 类材质参数目录 / asset-evidence 资产来源与证据档案 / test-coverage 单测覆盖与 PARTIAL 标注
 - `adapters/threejs/` Three.js 参考实现（可移植，映射表见其 README，不固化为特定引擎）：systems 系统件 / materials 材质路由+预设 / forms 形体 17 件 / helpers 函数件 / detail 细节件（THREE 注入式）
 - `tools/` 必备门 10 件：prompt-fidelity-gate prompt 保真门（保真清单/表示默认/密度负空间/HUD 纪律/composition 占幅靶+大平面+背景语境，spec/validation-protocol.md §15）/ material-floor-gate 材质地板门 / score-calibration-gate 自评校准硬门（三声明门已接入 verify L1 聚合，组装率/检索账 assembly-ledger 对账）/ subject-separation-gate 主体分离门 /verify 验证通路单一入口（--level smoke/standard/full）/ first-draft-gate 一稿门禁（target/form/lint/perf/candidates）/ frame-gate 首帧门 / pixel-assert 像素断言 / density-gate 密度门 / drift-check 文档漂移检查（引用/计数声明对账，零依赖 Node）
-- `tests/` 纯函数核单测 144 份（零依赖，Node 内置 test runner；直引覆盖与无直引件登记见 `catalog/test-coverage.md`，vegetation/building-material 单测未随包见 catalog 标注）
+- `tests/` 纯函数核单测 164 份（零依赖，Node 内置 test runner；直引覆盖与无直引件登记见 `catalog/test-coverage.md`，vegetation/building-material 单测未随包见 catalog 标注）
 - `archive/` 退役/降格登记与旧件（可回滚，随包）；证据图在包外研究目录（`astra-theory-kb/evidence-archive/`），打包不随包；包内无 validation/ 目录、无任何图片文件
 - `examples/stone-study/` 岩石标本示例（规格/IR→灰模与材质 PNG→随包工具验帧）；`AGENTS.md`/`CLAUDE.md` 仓库协作指南（入口表/维护约定/验证命令）
 
