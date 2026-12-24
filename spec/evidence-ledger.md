@@ -786,3 +786,308 @@ detail/particle-fluid 单测 13 项。源缺陷修正后吸收：
 相邻碰撞审计。PARTIAL 保留：未实渲、真 GPU/帧时
 UNVERIFIED、参数未标定。只改本地未打包未 push。
 
+
+## 71. 2026-12-23 彩绘玻璃光传输机制吸收（PARTIAL）
+
+用户发 iamtechartist/threejs-stained-glass-animals（MIT，
+fdc8928，2026-12-22 建仓）只读深挖 light/mats/stag/post/
+glass 全文与 animals/water/main/views/sound/fx 注释头，未运行
+未复制；动物石件为 Tripo/Blender 资产不吸收。机制处置：已有
+（透明介质/焦散/身份守恒/步态/水面反射/post/音景/机位）、
+补 6 组（光视角双层染色 shell×inside+静动缓存、Voronoi 铅条
+片场、按铅条切体+逐片装配熔铅热、投彩球极幻灯、体积步进
+同源光束分账，detail/stained-glass 单测 16 项）、登记未做 2
+（UI 厚玻璃 SDF 折射、五图材质 GPU 编排）。核心一致性：光束/
+地面色块/投彩同源同一染色账。PARTIAL 保留：未实渲、真 GPU/
+帧时 UNVERIFIED、软度/铅条占幅参数未标定。只改本地未打包
+未 push。
+
+## 72. 2026-12-23 GameDev-AI 全站对照吸收（PARTIAL）
+
+用户发 csdjk.github.io/GameDev-AI/?lang=zh。站点 SPA 文本
+空壳，以数据包条目表（精选 40：特效15/后处理14/材质7/
+渲染2/性能1/工具1）+README.zh-CN 为准，只读未运行未复制，
+仓 MIT。2026-12-21 材质六机制已入包，本次逐类：已有
+（材质7/特效15题材/暗角颗粒FXAA自动曝光眩光/草实例化）、
+补 6 组（战争迷雾 LOS+记忆、UV 笔刷接缝+texel 密度、
+Panini 投影、调色套件、SDF 粒子碰撞、网格粒子出生+
+视差闪卡，detail/gamedev-catalog 单测 6 项）、登记未做
+（Unity/URP 案例集逐条、社区/术语、复现包宿主工程）。
+PARTIAL：未实渲、白平衡近似、网格 LOS 非多边形可见性。
+只改本地未打包未 push。
+
+## 73. 2026-12-23 《ひとつぶ》宝石研磨机制吸收（PARTIAL）
+
+用户发 frontiergames.jp/games/hitotsubu。原站 JS 空壳
+（辉光%/鉴定/削りすぎ%），玩法以公开介绍文为准：72 种
+宝石 8 光学家族、粗磨去皮/细磨去雾/久磨同处永久云/
+旋转引导/水洗鉴定/图鉴/宝石箱 24 锁定，未运行未复制。
+已有：gem 材质类、transparent-media 折射火彩、UV 笔刷、
+损伤场显形。补 detail/gem-polish 纯核单测 10 项：物体
+空间四账场（皮/雾/永久云/粉尘）乘法辉光、双工具门控
+（粗磨雾地板/细磨被皮挡）、过磨 heat 预警→损伤只增
+双账鉴定、未磨质心引导转位、星光/猫眼/变彩/条纹
+光学核、图鉴宝石箱账。登记未做：72 种参数表、合成音、
+原石形体生成。PARTIAL：未实渲、参数起始带未标定、
+原站手感未亲验。只改本地未打包未 push。
+
+## 74. 2026-12-23 Blue Velocity 水上摩托机制吸收（PARTIAL）
+
+用户发 bluevelocity.vercel.app。原站 JS 空壳（Starting up），玩法以
+公开介绍文为准（PromptShipped 2026-12-22 收录，作者 @ajay_2512x，
+模型归属站点说法未核实，prompt 未公开）：水上摩托热带海洋 13 岛、
+三模式 free/trial 两圈/challenge 风暴漂浮物、点按跳长按加速、
+空中旋转/后空翻/桶滚松手整平，未运行未复制。已有：海洋/浮力采样、
+forms/boat、陆地车辆、跳跃/着陆判分、水花粒子。补 detail/watercraft
+纯核单测 10 项：喷射转向（无油门不转向）+滑行抬升吃水+二次阻力
+终速解析、波面斜率腾空弹道、特技整圈对齐才计分半圈摔零分、
+点按/长按/Shift 消歧、水花发射账腾空为零、三模式检查点顺序计圈
++漂浮物种子散布避门。登记未做：岛屿地形碰撞、触摸布局、引擎声、
+多机位表。PARTIAL：未实渲、参数起始带未标定、原站手感未亲验。
+只改本地未打包未 push。
+
+## 75. 2026-12-23 3DGS 提取未得+解析投影纯核补齐（PARTIAL）
+
+用户发 splat-model.deepmint.studio（look=emerald-velvet-3d）
+令提取 3DGS 文件。资产未取得：文本抓取 JS 空壳、搜索引擎
+未索引、本机无 live browser；模型内容/格式/look 语义/
+许可证全未证实，不凭链接字面猜。补包内真缺口（此前只有
+explicit-api 确定性边界一段）：spec/gaussian-splat-mechanisms
+提取协议+格式账，detail/gaussian-splat 纯核单测 10 项
+（嗅探 magic 优先 gzip/zip 只算候选、PLY 头审计、.splat
+32B 往返、资产审计、协方差、EWA 投影、排序并列裁决、
+tile 键、前到后合成顺序负对照）。登记未做：SPZ/SOG/
+KSPLAT 解码、PLY body 解码、GPU 排序编排。PARTIAL：
+未实渲、真 GPU/帧时 UNVERIFIED。只改本地未打包未 push。
+
+## 76. 2026-12-23 Pipeline 冲浪 + splat .spz 资产族浏览器实测吸收（PARTIAL）
+
+两件此前文本抓取为空壳、浏览器实测补齐。Pipeline 冲浪：
+管浪越深倍率与危险率同涨、浪尺度压迫、菜单即活演示。
+补 detail/surf-tube 纯核单测 7 项：管深倍率二次/危险率
+指数超线性+落唇追速比、期望入账内点最优 dwell*=1/hazard、
+出管才兑现整趟账（未兑现单列/存活连乘）、尺度压迫指数
+（浪高人身比+悬挑+陡面）四档+骑手可读地板、菜单即演示
+六项审计（同场景同时钟/世界推进/同规则未声明差判作弊/
+机制露面/接管不跳变，区别于 attract 自玩）。
+splat-model 站：实测资产为 .spz 且 look 切换换资产本身
+（一族模型非着色层），§75「资产未取得」更新：格式与
+look 语义已证实，文件未下载、逐 look 字节/高斯数/许可证
+仍未证实。补 detail/gaussian-splat 三函数单测增至 13 项：
+classifyLookSwitch（资产族/着色层/mixed 判定定提取范围）、
+auditSpzFamily（逐 look 一件/同资产挂两 look 报问题/
+总量预算/缓存键带 look）、spzSwitchPlan（未缓存保旧资产
+到 ready 原子换）。PARTIAL 保留：未实渲、参数起始带未
+标定、原站手感/数值未亲验、SPZ 解码与真 GPU UNVERIFIED。
+只改本地未打包未 push。
+
+## 77. Opus56榜单吸收 PARTIAL
+作者自述数字不作定数。补 era-genre 纯核5测。只改本地。
+
+## 78. Opus56榜单技能相关深挖 PARTIAL
+boss_leo长文全文复读,只学跟技能有关的:环境能力清单/效果驱动仿真派生/
+动效范例锚定/品牌规格审计/体感倾斜输入/风格领地账/MCP管线账/
+提示词溯源分级/子智能体分工契约,detail/opus56-skill纯核单测11项全过。
+定价跑分面数耗时全作者自述不作定数;未实渲。只改本地未push。
+
+## 79. sand3d 吸收 PARTIAL
+
+Sandflow-ai/sand3d(Apache-2.0)只读深挖:与沙模拟无关,是LLM程序化
+建模库架bpy(GPL依赖不引入,Blender adapter仍待裁决)。沙水流体
+已有领先不吸收。真缺口原创落地detail/assembly-frames单测9项:
+命名坐标系/bbox方向名/at保留、可执行关节限位耦合、构造标签u
+存活丢弃明说、lay/snap/fill就座、step预算/介质可观察声明。
+token倍数厂商自测不作定数;未实渲。只改本地未push。
+
+## 80. Charge Open Movie Library 吸收 PARTIAL
+
+MODELING HAPPY 介绍文只读:Blender短片Charge素材库两包合并、
+CC BY改CC0(免署名可改编商用),工厂小物/建筑件/按材质分拣
+废料+预组装/材质/烟爆特效。资产不下载不进包,只学接入账:
+detail/asset-library单测10项全过——许可逐件判定(未知block)、
+清单审计(source/version/hash/deps闭包/仿真缓存frameRange+fps)、
+预组装展开叶子计数三角预算成环抛错、材质配额最大余数精确、
+入场单位轴向归一尺度差>3倍报疑错。未实渲、未真下载核逐件
+许可单位,PARTIAL。只改本地未push。
+
+## 80b. aquarium_tank 吸收 PARTIAL
+
+ft-lab/aquarium_tank(MIT)只读深挖:腔棘鱼全程序化,水/焦散/后处理已有不重做,物种坐标照片转录不搬。真缺口detail/aquarium-kernels单测9项:鳍条场同源/鳞片叠瓦+剖面S积分/对角鳍步态/shelter派生停留积分/玻璃污垢四通道/烘焙tile账。原作缺陷(假刚性头/alpha阴影分界不一致/绝对时间不可seek)不吸收;未实渲。只改本地未push。
+
+## 81. 五链接吸收 2026-12-23（PARTIAL）
+
+逐个只读：①tiny-wild.mindblown.ai 介绍页（本体 JS 空壳未试玩，
+无开源许可）：异种护送+昆虫运动 detail/insect-escort 单测 8 项。
+②MengTo/Skills（MIT）301→310 新增 9 件：地牢/反应表面/蒙皮审计
+detail/mengto-increment 单测 9 项，第三方资产不在 MIT 内不吸收。
+③studioziver day-052 官方玩法说明（无开放许可）：脆弱内嵌物挖掘
+detail/fragile-excavation 单测 7 项。④06wj nocturne：原页 JS 空壳
+仅标题「夜想曲·Nocturne」，公开搜索无介绍，玩法画面全部未证实，
+不吸收不立项，待 live browser 实测再判。⑤tsubunova（MIT，
+v5.0.1）：粒子本体 §18 已吸收不重做，补信号路由/武器拖尾/
+Cast 拦截/聚集 detail/tsubunova-increment 单测 6 项，编辑器层不吸收。
+新单测合计 30 项全过；未实渲，效果 PARTIAL。只改本地未 push。
+
+## 82. 六链接吸收 2026-12-23（PARTIAL）
+
+逐个只读：①webgpu.toys terrarium（一句介绍，本体空壳）：嵌套透射盒
+阵列组装账 detail/nested-transmission 单测 4 项。②pgandslot 宝石研磨
+職人（玩法说明完整，与 hitotsubu 不同游戏）：目标形模板贴合/四工具
+减材/划痕方向 detail/gem-shaping 单测 4 项，手势映射登记未做。
+③kitesurf golden hour（操作说明，本体空壳）：风筝-绳-人-板耦合
+detail/kite-rider 单测 4 项。④studioziver play d=052：空壳无新材料，
+增量未核实，维持 fragile-excavation 现状不立项。⑤antigravity-themes
+（站体空壳，贡献指南）：双模式主题包 detail/theme-pack 单测 4 项。
+⑥csdjk/GameDev-AI 增量：无确证新条目（精选三件为已登记 studies
+曝光升级），补已登记雪轨+封面保真 detail/snow-trail 单测 3 项。
+新单测合计 19 项全过；未实渲，效果 PARTIAL。只改本地未 push。
+
+## 83. 丝与影 + Motion Factory 两链接吸收 2026-12-23（PARTIAL）
+
+①csdjk LcLGenshinImpact viewer 文本抓取加载失败，追到仓
+csdjk/LcL-SilkAndShade（MIT，00f8234）只读文本：Unity URP
+风格化角色+实时织物交互，角色资产不随仓。已有 cloth/organic/
+stylize/weather 不重做，补 detail/fabric-contact 单测 7 项：
+局部接触投影（只改法向/幂等，折角全局反例明说）、撕裂双门、
+破口种子轮廓与触发分离、材料-穿着坐标往返、时步封顶亚步余量、
+按住缓存等价、表面润湿（绑 UV/左右错相/亚像素先淡）；
+按需加载首屏账登记宿主工程。②@de1lymoon Opus 5.6 Motion
+Factory 长文（x_post_fetch 全文）：发布定价跑分耗时全作者自述
+不作定数，补 detail/motion-factory 单测 7 项：代码/生成/动捕
+分工路由、三视图门、入场先报不动、清理序+脸手密度预算+
+剪影停线、评审环渲染不变不许涨分、跳步声明、档位选最便宜
+达标。未实渲、未亲验手感、未接 Blender/Tripo，PARTIAL。
+只改本地未 push。
+
+## 84. One Square Metre 吸收 2026-12-23（PARTIAL）
+
+本体文本只抓到标题+Wash Day，玩法据 VibeGamer 介绍页核
+（2026-12-22 发布，未实机、许可未证实）：三件研究共用悬浮
+一平方米草皮，扫风/拽布、慢描融霜按住开花霜回冻、画圈
+风涡升种子侧 flick 散。草布天气粒子音频已有不重做，补
+detail/tactile-patch 单测 6 项：扫风衰减+涟漪延迟、拽布
+钉边应变、融霜停留量+指数回冻+开花双门、种子涡升力比
++flick 双门、面积锁死画质预算、风声增益跟手。未实渲，
+PARTIAL。只改本地未 push。
+
+## 85. koukaniFX 吸收 2026-12-24（PARTIAL）
+
+852wa/koukaniFX（Apache-2.0，17743d6）只读文本未运行未复制：
+20 型作画风特效+6 転換题材不逐种搬，粒子/冲击帧/stylize/
+film-timing 已有不重做。补 detail/cel-fx 单测 9 项：コマ打ち
+ツメ 1→2→3/絵去重 hold 账/洋葱皮相邻絵/时间 warp 六式/
+冲击帧反解 warp 锚定/运动出方×軌道×結末代数（候选分母只
+报出方×軌道、vary 禁连发回転逆再生）/転換覆盖场有界位移
+全覆保证+gap 拓宽必含全覆絵/セル重ね loop 出入缩放+角色
+配色煙后置/配色槽别名/2 色墨级/配方 sanitize。未实渲未
+试玩，PARTIAL。只改本地未 push。
+
+## 86. world-taste + Neon River 两仓吸收 2026-12-24（PARTIAL）
+
+①StarKnightt/world-taste（MIT，1b2dd55）只读文本：品味技能
+与本包流程同构（declare/参考/检查/批评），作者世界数与画廊
+质量自述不作定数，参考图不入包。补 detail/world-taste 单测
+9 项：三旋钮预算映射、单方向昼夜分相、逐机位参考配额+
+数字观察+不进产物、固定五机位检查 must-fix/look-at 分账
+（软件渲染帧率不判）、slop 六类审计、每系统两轮换方法、
+滑步/骑手/idle/坡贴运动账、交付证明四件。②iamtechartist/
+threejs-neon-river（MIT，4470239）只读文本，Tripo/Blender
+资产不吸收。补 detail/neon-river 单测 9 项：直布局环弯折
+wrap+接缝整数周期、解析雾视线积分+发光穿雾、涌光前锋、
+滑动波片整格+小数余量与发光片双账、镜面竖条不对称、
+鼻路径弧长跟随+跃弧弹道、翼波相位滞后、可见性摆放避
+UI/光池、淡出中点换机位、自适应分辨率地板、垂滴环铃
+单事件。未实渲未试玩，PARTIAL。只改本地未 push。
+
+## 87. SculptForge 吸收 2026-12-24（PARTIAL）
+
+islandmed/SculptForge（GPL-3.0-or-later，d119f71）只读文本
+未运行未复制，GPL 代码/资产不吸收，性能数字作者自测不作
+定数。SDF/QEM/体素/splat 已有不重做，补 detail/sculpt-forge
+单测 11 项：笔刷即配方（宽松钳制报告/严格拒绝）+dab 弧长
+间距+衰减平台、mask/hidden 统一影响钩子+cavity 符号+对称
+去重、属性惰性缺席=默认+拓扑逐属性命运账（voxel 声称
+UV/组 exact 判不可能）+quad partner 互指共享边同组审计、
+雕刻层 blendshape 合成与拍平保外观+LOD 链 blendshape 存
+活、重拓扑选型（voxel 水密/quad 流向/decimate 保属性）+
+分辨率由最小特征反推、预测笔画判 preview lag/pop 不只
+surface lag+松手不堵、生成器入场裁图方图上限/焊缝/morph
+转层/密钥不进命令行。未实渲未试玩，PARTIAL。只改本地
+未 push。
+
+## 88. pixel-art-surface-effects-lab 吸收 2026-12-24（PARTIAL）
+
+kumi0708/pixel-art-surface-effects-lab（MIT，826c1a1，fork 自
+rhinoc/xprite-phase MIT）只读文本未运行未复制，性能数字作者
+自测不作定数。像素 mip/2D 光照/天气已有不重做，补
+detail/pixel-phase 单测 12 项：内在几何反推（4 连通聚类+
+精确 EDT O(W·H)+高度只由距离决定与明暗无关+法线/曲率/
+腔/檐/描边是边界）、亲和到达场 G 带符号权重（雪腔负苔腔
+正翻号前锋反向）+stage 四带/rank 1–254 双量化+进度只揭
+开单调、跨层风遮蔽逆风射线+斜俯视足迹投影 y=Y−Z、描边
+抬升/悬垂丝种子哈希/防直切有界扰动、调色板逐源色替换
+守恒审计抓混色泄漏、PhaseMap 四通道打包往返、反事实审计
+（明暗不变/风向翻转/无风角度无关）。未实渲，PARTIAL。只改
+本地未 push。
+
+## 89. OpenAI Animating Worlds 吸收 2026-12-24（PARTIAL）
+
+openai.com/index/animating-worlds 官方文章只读，影片未加载
+画面未亲验，模拟规模数字（900万网格/0.14mm/1200万光路）
+官方自述不作定数。世界模型/时钟已有不重做，补
+detail/animating-worlds 单测 10 项：元素独立编辑 keep 哈希
+保全、导演力物理定姿 catch 涌现、双时网格 morph 法线重
+归一、光学相机 boom/head/zoom+breathing+aperture比+focus
+倒数、对数尺度桥拉镜、介质双面折射+TIR、纤维刚度/阻力
+挠度、脱离状态翻滚、光照/天气/相机/外观逐轴局部性、
+film→game 世界复用完整性。未实渲，PARTIAL。只改本地未 push。
+
+## 90. VRRT-Mesh-Gaussian-Renderer 吸收 2026-12-24（PARTIAL）
+
+uns1k1s/VRRT-Mesh-Gaussian-Renderer（MIT，只读 README 与
+pass 结构未运行未复制，仓内 NVIDIA 源码不吸收）DX12
+可变速率光追+可重光照高斯。FPS/加速比作者自述且着色
+与对照不同，不作定数。3DGS 本体/BVH/量测已有不重做，
+补 detail/vrrt 单测 10 项：恒定预算 0–16 spp 整数分配
+总和精确+封顶再分配、tile 时间梯度预检+去遮挡显式、
+历史累积计数封顶与重置、方向分桶调度、高斯+三角代理
+配对审计（同变换/覆盖/材质齐）、排序复用条件、辐射
+缓存资格、0spp 无历史判洞、性能对照非纯采样增益标记。
+未实渲无真机，PARTIAL。只改本地未 push。
+
+## 91. PrismForge 介绍文吸收 2026-12-24（PARTIAL）
+
+CGbox 2026-12-24 介绍文只读，Blender 插件 PrismForge
+（玻璃/饮品材质+几何节点焦散，EEVEE/Cycles）；107 材质/
+21 饮品/24 形状/4 影棚为厂商自述，未购买未试用，无代码
+资产吸收。玻璃透射/焦散本体已有不重做，补
+detail/prism-forge 单测 10 项：旋转剖面体积↔液面高二分
+反解+超容报账、倾斜液面溢出角、Beer-Lambert sigma+参考
+厚度预设可比性审计、焦散集束 gain 预算+假真模式声明、
+曲面标签包角/畸变预扭曲判据、依赖烘焙可移植审计。
+未实渲，PARTIAL。只改本地未 push。
+
+## 92. AnyHair 吸收 2026-12-24（PARTIAL）
+
+baitouwuya/any-hair（Apache-2.0，只读 README 与 v1.4.0 release
+notes 未运行未复制，站本体 WebGPU 空壳）多边形发块转真发丝
+groom。27 样本/580–605 引导线/64k 绑定/5µm 导出为作者自述，
+不作定数。毛发 BSDF/曲线本体已有不重做，补 detail/any-hair
+单测 12 项：引导子发最大余数精确分配、头皮生根有符号距离
+预清除、发束剖面根紧中展梢尖、束发喉口 smoothstep 收拢、
+Hair Cards 三角/图集密度/头顶覆盖预算、XPBD 烘焙属性审计
+（钉根前缀/弧长释放/曲率保持）、导出偏差最大值审计、发旋
+流向与埋头根审计。未实渲，PARTIAL。只改本地未 push。
+
+## 93. OP Nova 吸收 2026-12-24（PARTIAL）
+
+ZSeven-W/op-nova（MIT，只读 README/docs/示例 JSON 未运行未
+复制）AI 原生游戏引擎。通关回合/剩余生命为作者自述示例，
+不作定数。生产治理/分工路由/交付账已有不重做，补
+detail/op-nova 单测 13 项：确定性战斗步进（击杀取消反击/
+半血 rage/能量封顶）+状态图 BFS 可解性与最短通关序列、
+草稿/应用双态门+基线哈希乐观并发+未应用打包素材浏览器、
+按类调度优先序≤8+自动补位+失败三级（试下一个/停/跳过）、
+队列预览不生成+并行波次+战斗后合+永不自动应用、导出引用
+闭包去重+预算预留、导入 caps+损失声明、性能对比固定轨迹
+三段分账。未实渲未真机打包，PARTIAL。只改本地未 push。

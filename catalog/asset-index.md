@@ -58,6 +58,38 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/pattern-texture @bound — 锦鲤斑纹/鱼鳞/樱瓣/羽纹：baseColor 花纹层；无直引单测
 - detail/uv-pole @bound — 球面贴图极点挤压/接缝：藏面/立方体 UV/三平面；无直引单测
 - detail/material-effects @bound PARTIAL — 敌人消失无边/轮廓不亮/快速外观预览/水流条纹跳变/岩石 UV 拉伸/油膜无彩：溶解切除+存活侧边/菲涅尔边光/MatCap 程序捕获/流向双相位/三平面采样/薄膜干涉六纯核+declare 审计（spec/gamedev-material-mechanisms，csdjk/GameDev-AI MIT 只学机制原创实现）；测:material-effects 16项/实渲 validation/gamedev-material-20261221/未独立评审;2026-12-22深挖:NaN fail-closed+薄膜改Airy物理反射率(旧sin²归一通道和峰值2.89违能量账)+溶解t=1端点+rim补depthTest
+- detail/gem-polish @exact PARTIAL — 原石研磨:物体空间四账场+粗/细双工具门控+过磨heat预警永久云双账鉴定+引导质心转位+星光/猫眼/变彩/条纹光学核+图鉴宝石箱锁定账(spec/gem-polish-mechanisms,frontiergamesひとつぶ介绍文只读原创);测:gem-polish 10项/未实渲
+- detail/watercraft @approx PARTIAL — 水上摩托:喷射转向(无油门不转向)+滑行抬升吃水+波面腾空弹道+特技账(整圈对齐才计分)+点按跳长按加速消歧+水花发射账+三模式检查点计圈漂浮物散布(spec/blue-velocity-mechanisms,bluevelocity介绍文只读原创);测:watercraft 10项/未实渲
+- detail/gaussian-splat @exact PARTIAL — 3DGS资产提取与渲染核:格式嗅探(magic优先,gzip/zip只算候选)+PLY头审计(激活前值账)+.splat32B解析编码往返+资产审计(bbox/退化/不可见)+协方差RSS^T+EWA投影J W Sigma W^T J^T+0.3低通+深度排序并列下标裁决+tile排序键+前到后合成早停+look切换判定/.spz资产族账/原子切换计划(spec/gaussian-splat-mechanisms,公开规范原创;浏览器实测look换.spz资产);测:gaussian-splat 13项/未实渲
+- detail/era-genre @exact PARTIAL — checkpoint进化/年代×类型/嵌套材质/活城市/过度自检(spec/opus56-list-mechanisms);测:era-genre 5项
+- detail/opus56-skill @bound PARTIAL — 环境能力清单/效果驱动仿真派生/动效范例锚定/品牌规格审计/体感倾斜输入+降级链/风格即玩法领地账/MCP管线账/提示词溯源分级/子智能体分工契约(spec/opus56-list-mechanisms,boss_leo榜单长文只学机制原创);测:opus56-skill 11项/未实渲
+- detail/asset-library @exact PARTIAL — 外部资产库接入:许可逐件判定CC0/BY/NC/ND/SA未知block+清单审计hash版本依赖闭包仿真缓存帧账+预组装展开叶子三角预算+材质配额最大余数+入场归一尺度疑错(spec/asset-library-mechanisms,Charge库CC0介绍文只读原创,不下载资产);测:asset-library 10项/未实渲
+- detail/aquarium-kernels @bound PARTIAL — 鳍条场/膜退缩/厚度+鳞片叠瓦重叠影+剖面S积分+对角鳍步态+shelter派生+玻璃污垢四通道+烘焙tile账(spec/aquarium-mechanisms,ft-lab/aquarium_tank MIT只读原创);测:aquarium-kernels 9项/未实渲
+- detail/assembly-frames @exact PARTIAL — 命名坐标系Frame/bbox方向名/at保留+可执行关节限位耦合扫掠+构造标签u存活丢弃+lay/snap/fill就座+step预算契约/介质可观察声明(spec/sand3d-mechanisms,Sandflow-ai/sand3d Apache-2.0只读学机制原创,不依赖bpy);测:assembly-frames 9项/未实渲
+- detail/insect-escort @exact PARTIAL — 异种护送+昆虫运动:三足步态/鞘翅状态机/扑翼滑翔/移动域高度带槽位追赶卡住补救/到家账本/分层通行(spec/tiny-wild-mechanisms,mindblown介绍页只读原创);测:insect-escort 8项/未实渲
+- detail/mengto-increment @exact PARTIAL — 地牢连通环数+净空腐蚀审计+种子流/反应表面传导同tick结算/蒙皮审计握把(spec/mengto-increment-mechanisms,MengTo/Skills MIT只读原创);测:mengto-increment 9项/未实渲
+- detail/fragile-excavation @exact PARTIAL — 脆弱内嵌物挖掘:冰厚衰减分级损伤/安全力度/断开脱落/露出完成/鉴定价/手势消歧(spec/fragile-excavation-mechanisms,Studio Ziver玩法说明只读原创);测:fragile-excavation 7项/未实渲
+- detail/tsubunova-increment @exact PARTIAL — 技能信号路由/武器拖尾历史环/Cast拦截/聚集螺旋(spec/tsubunova-increment-mechanisms,tsubunova MIT只读原创);测:tsubunova-increment 6项/未实渲
+- detail/nested-transmission @bound PARTIAL — 嵌套透射盒阵列:变体均衡/壳模糊/三遍序overdraw/软硬对比(spec/terrarium-mechanisms);测:nested-transmission 4项/未实渲
+- detail/kite-rider @approx PARTIAL — 风筝耦合:表观风/风窗/升力/绳垂度/蓄力跳/斜坡落地(spec/kitesurf-mechanisms);测:kite-rider 4项/未实渲
+- detail/gem-shaping @bound PARTIAL — 目标形塑形:模板贴合欠过削/引导线/四工具/划痕方向(spec/gem-shaping-mechanisms);测:gem-shaping 4项/未实渲
+- detail/theme-pack @exact PARTIAL — 双模式主题包:对比矩阵/壁纸分区/SVG安全/桌宠表(spec/theme-pack-mechanisms);测:theme-pack 4项/未实渲
+- detail/snow-trail @bound PARTIAL — 雪轨压痕体积守恒+封面保真门(spec/gamedev-increment2-mechanisms);测:snow-trail 3项/未实渲
+- detail/fabric-contact @bound PARTIAL — 穿着织物:局部接触投影/撕裂双门/破口种子轮廓/材料-穿着坐标/时步缓存账/表面润湿(spec/silk-shade-mechanisms);测:fabric-contact 7项/未实渲
+- detail/motion-factory @bound PARTIAL — 代码与生成模型分工路由/三视图门/入场审计/清理序密度预算/评审环防涨分/跳步声明(spec/motion-factory-mechanisms);测:motion-factory 7项/未实渲
+- detail/tactile-patch @approx PARTIAL — 一平方米触感:扫风/拽布/融霜开花/种子涡/面积预算/风声跟手(spec/one-square-metre-mechanisms);测:tactile-patch 6项/未实渲
+- detail/cel-fx @approx PARTIAL — 作画风2D特效:コマ打ちツメ/絵去重hold账/洋葱皮相邻絵/时间warp/冲击帧锚定/运动三轴代数/転換覆盖场有界位移保证/セル重ね段取り角色配色(spec/koukani-fx-mechanisms,852wa/koukaniFX Apache-2.0只读原创);测:cel-fx 9项/未实渲
+- detail/sculpt-forge @approx PARTIAL — 雕刻:笔刷配方/dab弧长/影响钩子/属性命运账/quad审计/雕刻层/LOD/重拓扑选型/预测笔画/生成器入场(spec/sculpt-forge-mechanisms,islandmed/SculptForge GPL只读原创);测:sculpt-forge 11项/未实渲
+- detail/pixel-phase @approx PARTIAL — 像素画表面效果糊/出中间色/雪苔落点不对:内在几何反推+亲和到达场(符号权重)+风遮蔽/足迹投影+描边抬升/悬垂/防直切+调色板守恒+PhaseMap(spec/pixel-phase-mechanisms,kumi0708 MIT只读原创);测:pixel-phase 12项/未实渲
+- detail/animating-worlds @approx PARTIAL — 改一处冲掉保留细节/接触靠keyframe/拉镜尺度跳:元素编辑keep哈希+力编排涌现+双时网格+光学相机+对数拉镜+双面折射+纤维/脱离/局部性/复用审计(spec/animating-worlds-mechanisms,OpenAI官方只读原创);测:animating-worlds 10项/未实渲
+- detail/vrrt @approx PARTIAL — 光追预算分配/去遮挡滞后/高斯不能重光照:恒定预算整数分配+梯度预检+历史累积+方向分组+高斯代理配对+缓存资格+降噪输入审计(spec/vrrt-mechanisms,uns1k1s MIT只读原创);测:vrrt 10项/未实渲
+- detail/any-hair @approx PARTIAL — 发块转groom:引导子发分配/头皮生根清除/发束剖面/束发喉口/卡片预算/XPBD烘焙属性/导出偏差/发旋流向(spec/any-hair-mechanisms,baitouwuya/any-hair Apache-2.0只读原创);测:any-hair 12项/未实渲
+- detail/op-nova @approx PARTIAL — AI原生引擎生产账:战斗可解性图/草稿应用门/按类调度失败分级/队列纪律/导出闭包/导入损失/性能对比(spec/op-nova-mechanisms,ZSeven-W/op-nova MIT只读原创);测:op-nova 13项/未实渲
+- detail/prism-forge @approx PARTIAL — 杯具组装:液体量液面反解/倾斜溢出/预设可比性/焦散预算/标签畸变/依赖烘焙(spec/prism-forge-mechanisms,CGbox介绍文原创);测:prism-forge 10项/未实渲
+- detail/world-taste @approx PARTIAL — 品味流程:三旋钮/单方向审计/逐机位参考/固定机位检查分账/slop六类/两轮规则/运动账/交付证明(spec/world-taste-mechanisms,StarKnightt/world-taste MIT只读原创);测:world-taste 9项/未实渲
+- detail/neon-river @approx PARTIAL — 无尽夜河:环弯折wrap/解析雾积分/涌光前锋/滑动波片/镜面竖条/路径跟随体/可见性摆放/淡出换位/滴事件耦合(spec/neon-river-mechanisms,iamtechartist/threejs-neon-river MIT只读原创);测:neon-river 9项/未实渲
+- detail/surf-tube @approx PARTIAL — Pipeline冲浪:管深倍率二次/危险率指数超线性+落唇追速+期望入账内点最优dwell*=1/hazard+出管才兑现整趟账+尺度压迫指数四档/骑手可读地板+菜单即演示六项审计(spec/pipeline-surf-mechanisms,浏览器实测原创);测:surf-tube 7项/未实渲
+- detail/gamedev-catalog @exact PARTIAL — 战争迷雾/纹理绘制/Panini/调色/SDF碰撞:网格LOS+记忆只增敌方不吃记忆/UV笔刷接缝环绕+texel密度/Panini往返恒等/通道混合保中灰+单调曲线+LUT三线性+LGG+白平衡+锐化核审计/SDF球盒环反弹/网格粒子出生+视差闪卡(spec/gamedev-catalog-mechanisms,csdjk/GameDev-AI MIT只读原创);测:gamedev-catalog 6项/未实渲
 - detail/shot-elements @bound PARTIAL — 光晕鬼影贴同侧/参数曲面翻转/构建无排程/嵌套介质无色散账/液滴形错/VAT无预算/体积降级无账/转场权重塌/SDF文字糊：光晕轴线鬼影+横条/环结管面平行标架/裁剪扫过错峰/Cauchy+Snell链+Beer+降级阶梯/球冠+Bond+弯月面/VAT布局量化插值/体积透射与TAA预算/转场权重守恒/SDF覆盖+MSDF中值+declare审计（spec/shot-element-mechanisms，用户分镜头对照表原创实现）；测:shot-elements/实渲 validation/shot-elements-20261221/未独立评审
 - detail/perceptual-kernels @bound PARTIAL — hero远景打架/循环跳变/虹彩贴渐变/视听不同步：交接权重+预乘合成+weather四通道/单相位时钟+分潮+闭合门/光谱错位+等值带+对数揭示/感知波包+步态逆解+分层快门（spec/perceptual-world-mechanisms，四链接只学机制原创实现）；测:perceptual-kernels/实渲 validation/perceptual-20261221/未独立评审
 - detail/pipeline-contracts @bound PARTIAL — 坐标镜像法线全反/诊断散图缺帧无账/优化快而坏/合片单位漂移：基行列式手性+declare审计/拼接板布局完整性+关键帧覆盖/SSIM+双门+瓶颈树/镜头元数据+音画对齐（spec/pipeline-contracts，六技能框架只补真缺口原创实现）；测:pipeline-contracts/实渲 validation/pipeline-contracts-20261221/未独立评审
@@ -179,6 +211,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/poolroom-kernels @bound PARTIAL — 泳池后室:模数房间图生成(连通/回路/门洞对齐审计)+静水一体化契约(平面反射Fresnel+Beer吸收+焦散分账不超支)+瓷砖世界网格(转角缝对齐+远距摩尔纹衰减)+第一人称涉水漫游(碰撞滑动/水深减速/帧率无关解析积分)(spec/poolroom-mechanisms,题材通则原创,poolrooms-next站未证实);测:poolroom-kernels 12项/未实渲未独立评审
 - detail/ray-measure @bound PARTIAL — 实时光追拿显示图对账高光裁剪骗过/单帧捕获看不见闪烁/降噪未稳就拍照/镜面降噪糊/选光不带pdf曝光漂移/缺硬件静默换画:线性HDR relMSE+bias对账+往返相机路径逐位落点+flicker/swim指数+capture settle审计+镜面替换权重门+按功率选光pdf/topk截断账+能力探针声明审计(spec/rayengine-mechanisms,rayengine Apache-2.0介绍文+README只读原创);测:ray-measure 8项/未实渲未独立评审,真GPU UNVERIFIED
 - detail/particle-fluid @bound PARTIAL — 真粒子流体缺口:SPH双密度松弛核归一+Monaghan对称压力守动量+粘度归一化双缓冲/MAC tent+PIC-FLIP混合+APIC仿射钳制/外推含真零速/红黑GS泊松残差/漂移单侧/白水三态发射势动力学/屏幕空间弦长厚度+双边+Beer/等值面插值/前缀和+哈希相邻碰撞审计/CFL子步超预算声明/视觉物理半径解耦审计(spec/fluid-mechanisms,jeantimex/fluid MIT只读原创,源缺陷修正);测:particle-fluid 13项/未实渲GPU编排未做
+- detail/stained-glass @approx PARTIAL — 彩绘玻璃光传输:光视角双层染色shell×inside(bias/PCF/软度带/染色不增能)/Voronoi铅条片场F2-F1+逐片哈希倾斜色深/按铅条切体三角归片顶点分裂并查集/逐片装配鼻先序+熔铅热冷却/投彩球极投影幻灯衰减LOD/体积步进u^1.5步界+HG相函数/静动光图缓存失效账(spec/stained-glass-mechanisms,iamtechartist/threejs-stained-glass-animals MIT只读原创);测:stained-glass 16项/未实渲GPU编排未做
 - detail/fire-kernels @bound PARTIAL — 解析火焰账:反应薄层段积分+质量归一体积积分(改胖瘦不改总量)+蔓延三通道网格(接触max/辐射环带/飞火哈希确定性,防火带断言)+带历史热材料体(指数精确解/炭化结壳单调/回火计数/大步细步一致)+风历史积分年龄回溯+在途燃料关阀尖端延迟(spec/fire-mechanisms,maxliebscher/FireyJS MIT只读原创,源自调值不抄);测:fire-kernels 16项/未实渲未独立评审
 - detail/film-score @bound PARTIAL — 音画对不齐/切点不落拍/音乐画面各写一份/cue手摆/响度不达标:整数帧节拍网格+乐谱查询层(last/next/env)+音阶网格量化+track绑定账+画面事件账本+BS.1770门控响度/真峰/KS拨弦/linger借时(spec/opus56-mechanisms,awesome-opus-5.6只读原创实现);测:film-score 47项/未实渲未独立评审,听感UNVERIFIED
 - detail/identity-morph @bound PARTIAL — 变形换模穿帮/爆炸图编排/元素重排丢身份/stale buffer/单帧闪错:元素池一维key身份匹配+alt翻面+刚性件审计+爆炸装配stagger+pass门一致+守恒单调审计+flash/luma-pop帧审计+精确EDT等距铺装(spec/opus56-mechanisms,只读原创实现);测:identity-morph 39项/未实渲未独立评审,GPU UNVERIFIED

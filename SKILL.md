@@ -133,6 +133,7 @@ metadata:
 | 海洋/涌浪/白浪/海平线 | spec/water-rendering.md §19（FFT 谱三级联/双列海况/λmin 泡沫历史/Jerlov 扩散透光，PARTIAL 已实渲标定2026-12-17/未独立盲评） | systems/ocean-system（CPU IFFT 参考实现，GPU compute 为移植路径） |
 | 近岸冲流/爬滩/湿沙痕/沙侵蚀滑塌/挖沙塑形 | spec/swash-system.md（浅水面水深干湿/松弛带双涌浪/Culmann 壁高/MPM 输沙，PARTIAL 单测+实渲2026-12-18/未独立盲评） | systems/swash-system（CPU 参考实现，GPU ping-pong/compute 为移植路径） |
 | 玻璃/棱镜/宝石/冰/透射（禁 opacity 冒充） | spec/transparent-media.md | systems/transparent-system、systems/material-identity（冰/雪/月身份三图同源；嵌套真透射 rerun11 盲评输不叠终版，慎用；旧 glass 预设已退役 archive/） |
+| 彩绘玻璃/铅条玻璃体/玫瑰窗光束/染色阴影/玻璃动物投彩 | spec/stained-glass-mechanisms.md（光视角双层染色+铅条片场+切体装配+投彩幻灯+同源体积光束，PARTIAL） | detail/stained-glass |
 | 岩石/地形/崖面/talus 裙/水系避让/团块删株 | spec/geology-assets.md + 三份 detail（见参考文件） | forms/rock、forms/stone-piece（单石过程形态/同源破裂 PARTIAL，§15）、forms/distant-ridge、forms/conical-mass、detail/section-terrain |
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree（阔叶乔木） |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑光束不对位 | spec/canopy-system.md（空隙一等实体四类+四指标+遮挡一场三用，PARTIAL） | systems/canopy（Forest>Stand>Crown>Branch>Cluster>Leaf，gapDose=0 叶墙 bypass） |
@@ -213,7 +214,7 @@ metadata:
 | spec/install-and-trigger.md | 安装与触发：各 host 技能目录/触发词/验证触发方法 |
 | spec/engine-adapter.md | 引擎适配接口：资产→引擎原语映射/材质参数传递/性能校准/新引擎验收（MAGE 待资料填实） |
 | spec/prior-externalization.md | 先验外化增量全录 |
-| spec/detail-polish.md | 细节打磨 R1–R34：密度/构图/色彩/形体/接触/机位类型/媒介先行等逐轮维度 |
+| spec/detail-polish.md | 细节打磨 R1–R38：密度/构图/色彩/形体/接触/机位类型/媒介先行等逐轮维度 |
 
 ### 渲染与光色
 | 文件 | 用途 |
@@ -231,6 +232,37 @@ metadata:
 | spec/perceptual-world-mechanisms.md | 四链接方法论提炼:hero/远景交接+weather四通道(cloud-atlas MIT)/单相位时钟+谐波分潮+循环闭合(tideclock无许可只学思想)/光谱错位采样+等值带+尺度揭示(tornasol无许可)/感知波场+距离步态逆解+分层快门(spider-view无许可),原创实现PARTIAL |
 | spec/shot-element-mechanisms.md | 分镜头渲染元素对照盘点(十镜头逐项覆盖与缺口)+缺口九核:镜头光晕/参数曲面/裁剪构建/嵌套介质Cauchy色散/液滴弯月面/VAT烘焙预算/体积降级/镜头转场/SDF文字,实时降级阶梯落账(用户对照表,原创实现PARTIAL) |
 | spec/pipeline-contracts.md | 六技能框架对照吸收:坐标系契约(手性/单位/版本锁定)/拼接板账/画质+帧时双门(SSIM+瓶颈树)/镜头元数据契约,主体已覆盖只补真缺口(原创实现PARTIAL) |
+| spec/gem-polish-mechanisms.md | frontiergames《ひとつぶ》宝石研磨提炼(原站JS空壳+介绍文):研磨场四账皮/雾/永久云/粉尘+双工具门控(粗磨雾地板/细磨被皮挡)+过磨heat预警损伤双账鉴定+未磨区引导转位+光学家族核(星光/猫眼/变彩/条纹)+图鉴宝石箱账(原创实现,PARTIAL) |
+| spec/gaussian-splat-mechanisms.md | 3DGS提取协议(live browser网络抓资产/look切换判定/签名URL不落盘)+格式账(PLY激活前值/.splat32B无SH/SPZ NGSP/SOG清单/KSPLAT弱证据)+EWA投影/排序确定性/前到后合成+.spz资产族账(浏览器实测look换资产非着色层,逐look审计/缓存键/原子切换,PARTIAL) |
+| spec/opus56-list-mechanisms.md | Opus56榜单技能相关深挖:checkpoint进化/年代×类型/活城市/过度自检+环境能力清单/效果驱动仿真派生/动效范例锚定/品牌规格/体感输入/风格领地账/MCP管线账/提示词溯源/子智能体分工(PARTIAL) |
+| spec/asset-library-mechanisms.md | Charge Open Movie Library(CC0,介绍文只读未下载资产)提炼:许可逐件判定(包级声明不代替逐件/未知block)+清单审计(source/version/hash/deps闭包/仿真缓存帧账)+预组装展开三角预算+材质配额+入场单位轴向归一尺度疑错(PARTIAL) |
+| spec/aquarium-mechanisms.md | ft-lab/aquarium_tank(MIT)腔棘鱼水族箱提炼:鳍条场同源/鳞片叠瓦+剖面弧长鳞坐标/对角鳍步态/路径shelter派生行为/玻璃污垢四通道/烘焙tile账,物种数据不搬(PARTIAL) |
+| spec/tiny-wild-mechanisms.md | mindblown TINY WILD(介绍页只读,无开源许可)异种护送提炼:三足步态位移驱动/鞘翅逐级状态机/扑翼滑翔占空/移动域高度带槽位追赶卡住补救/到家全员账本/分层通行过渡点(原创实现,PARTIAL) |
+| spec/mengto-increment-mechanisms.md | MengTo/Skills(MIT)301→310新增9件增量:程序化地牢连通环数+身体净空腐蚀审计+独立种子流/反应表面支撑层传导+同tick结算/蒙皮装配审计palette权重克隆握把(原创实现,PARTIAL) |
+| spec/fragile-excavation-mechanisms.md | Studio Ziver day-052冰与玻璃工房(官方玩法说明只读,无开放许可)提炼:锤击冰厚衰减分级损伤/安全力度互逆/断开碎块才脱落/露出完成判定/鉴定价完好度/手势消歧取消区(原创实现,PARTIAL) |
+| spec/tsubunova-increment-mechanisms.md | HarukiExplorer/tsubunova(MIT)增量:技能信号路由蓄力终端只认一次/武器拖尾历史环静止不出传送清/Cast拦截移动球/聚集螺旋,粒子本体§18已吸收不重做(原创实现,PARTIAL) |
+| spec/terrarium-mechanisms.md | webgpu.toys Terrarium(一句介绍只读,本体空壳)嵌套透射盒阵列组装账:变体均衡分配/壳模糊角/内容-壳-框三遍+overdraw/软硬对比分开判(原创实现,PARTIAL) |
+| spec/kitesurf-mechanisms.md | kitesurf golden hour(操作说明只读,本体空壳)风筝耦合:表观风/风窗因子转向操纵风筝非板头/升力平方律/绳垂度/蓄力跳/波面斜坡落地判定(原创实现,PARTIAL) |
+| spec/gem-shaping-mechanisms.md | pgandslot宝石研磨職人(玩法说明只读,与hitotsubu不同游戏)目标形塑形增量:模板贴合欠削过削双账过削双倍权重/引导线三类/四工具足迹匹配/划痕方向阶段信号横切有效(原创实现,PARTIAL) |
+| spec/silk-shade-mechanisms.md | csdjk/LcL-SilkAndShade(MIT,只读)穿着织物提炼:局部接触投影+全局反例/撕裂双门/破口种子轮廓/材料-穿着坐标同步/时步封顶与按住缓存等价/表面润湿三水分清/按需加载首屏账(原创实现,PARTIAL) |
+| spec/motion-factory-mechanisms.md | de1lymoon Opus5.6 Motion Factory长文提炼:代码/生成/动捕分工路由/三视图门/入场先报不动/清理序+密度预算+剪影停线/评审环渲染不变不许涨分/跳步声明,作者数字未核实(原创实现,PARTIAL) |
+| spec/one-square-metre-mechanisms.md | One Square Metre(本体空壳,介绍页只读)一平方米触感小景:扫风衰减涟漪延迟/拽布钉边应变/慢描融霜回冻开花双门/种子涡升空flick双门/面积锁死画质预算/风声跟手(原创实现,PARTIAL) |
+| spec/koukani-fx-mechanisms.md | koukaniFX(Apache-2.0只读)作画风2D特效提炼:帧纯函数+三层表示(solid/fluid/sharp)/コマ打ちツメ与絵hold账/时间warp六式+冲击帧反解锚定/运动出方×軌道×結末代数与候选分母纪律/転換覆盖场有界位移全覆保证/セル重ね段取り角色配色/2色墨级先描后上色(原创实现,PARTIAL) |
+| spec/world-taste-mechanisms.md | StarKnightt/world-taste(MIT只读)品味流程提炼:三旋钮realism/density/life/单方向昼夜分相/逐机位参考配额+数字观察/固定五机位检查must-fix与look-at分账/slop六类审计/每系统两轮换方法/运动滑步骑手账/交付证明四件(原创实现,PARTIAL) |
+| spec/neon-river-mechanisms.md | iamtechartist/threejs-neon-river(MIT只读)无尽夜河提炼:直布局环弯折wrap接缝周期/解析雾视线积分发光穿雾/涌光前锋/滑动波片+发光片双账/镜面竖条不对称/鼻路径跟随体/可见性摆放/淡出换机位/单事件多投影(原创实现,PARTIAL) |
+| spec/sculpt-forge-mechanisms.md | islandmed/SculptForge(GPL-3.0只读不复制)雕刻提炼:笔刷即配方数据宽松钳制严格拒绝/dab弧长间距/统一mask-hidden影响钩子/属性惰性与拓扑命运账/quad partner审计/雕刻层blendshape拍平/LOD链/重拓扑选型/预测笔画preview-pop判据/生成器入场(原创实现,PARTIAL) |
+| spec/pixel-phase-mechanisms.md | kumi0708/pixel-art-surface-effects-lab(MIT,fork自rhinoc/xprite-phase,只读)像素表面相场提炼:内在几何反推(聚类+精确EDT+高度与明暗无关/曲率腔檐/描边是边界)/亲和场G带符号权重雪苔翻号/stage+rank双量化进度只揭开/跨层风遮蔽+斜俯视足迹投影/描边抬升悬垂丝防直切/调色板替换守恒/PhaseMap打包/反事实审计(原创实现,PARTIAL) |
+| spec/animating-worlds-mechanisms.md | OpenAI Animating Worlds(官方文章只读,规模数字自述不作定数)可编辑世界提炼:元素独立编辑+keep哈希保全/导演力物理定姿接触涌现/双时网格morph/光学相机函数组/对数尺度桥拉镜/介质双面折射/套件组装/纤维分型/脱离翻滚/逐轴精修局部性/世界复用投影(原创实现,PARTIAL) |
+| spec/vrrt-mechanisms.md | uns1k1s/VRRT-Mesh-Gaussian-Renderer(MIT只读,NVIDIA源码不吸收,FPS作者自述)可变速率光追提炼:预算恒定速率可变0-16spp/时间梯度预检+去遮挡显式/历史累积计数/方向相干调度/可重光照高斯+三角代理配对/排序复用/辐射缓存资格/降噪spp图审计/性能对照诚实账(原创实现,PARTIAL) |
+| spec/any-hair-mechanisms.md | baitouwuya/any-hair(Apache-2.0只读,数字作者自述)发块转groom提炼:引导线子发精确分配/头皮生根预清除/发束剖面/束发喉口收拢/HairCards预算与头顶封口/XPBD烘焙属性/导出偏差最大值审计/发旋分缝流向(原创实现,PARTIAL) |
+| spec/op-nova-mechanisms.md | ZSeven-W/op-nova(MIT只读,数字作者自述)AI原生引擎提炼:确定性战斗可解性图BFS求通关序列/草稿应用双态门+基线哈希乐观并发/按类调度优先序+失败三级/队列预览与执行分开/导出引用闭包+平台预算预留/导入caps与损失声明/性能对比固定轨迹三段分账(原创实现,PARTIAL) |
+| spec/prism-forge-mechanisms.md | CGbox介绍文PrismForge(Blender插件,厂商数字自述未试用)玻璃杯具提炼:液体体积↔液面高剖面反解/倾斜液面溢出角/材质预设sigma+参考厚度可比性/焦散集束预算假真声明/曲面标签包角畸变/依赖烘焙审计(原创实现,PARTIAL) |
+| spec/theme-pack-mechanisms.md | antigravity-themes(站体空壳,贡献指南只读)双模式主题包交付账:18 syntax token+对比度矩阵注释3.0档/明暗非反色/壁纸分区保阅读中心/SVG安全门/桌宠精灵表(原创实现,PARTIAL) |
+| spec/gamedev-increment2-mechanisms.md | csdjk/GameDev-AI增量二:无确证新条目(精选三件为已登记studies曝光),补已登记雪地变形轨迹压痕体积守恒+封面首帧保真门,模型替换上限登记宿主工程(原创实现,PARTIAL) |
+| spec/sand3d-mechanisms.md | Sandflow-ai/sand3d(Apache-2.0,与沙模拟无关的LLM建模库,bpy GPL依赖不引入)提炼:命名坐标系代数/可执行关节/构造标签存活/静态就座/step预算契约,沙水流体已有领先不吸收(PARTIAL) |
+| spec/pipeline-surf-mechanisms.md | Pipeline冲浪浏览器实测提炼:管浪风险收益(管深倍率二次危险率指数/期望入账内点最优/出管才兑现)+尺度压迫(浪高人身比定档/骑手可读地板)+菜单即演示(同场景同时钟同规则/接管不跳变,区别于attract自玩)(原创实现,PARTIAL) |
+| spec/blue-velocity-mechanisms.md | bluevelocity水上摩托提炼(原站JS空壳+介绍文):喷射转向/滑行抬升/波面腾空/空中特技账/点按长按消歧/水花账/三模式检查点计圈(原创实现,PARTIAL) |
+| spec/gamedev-catalog-mechanisms.md | csdjk/GameDev-AI(MIT)全站40条逐类对照:战争迷雾LOS+记忆/UV笔刷接缝/Panini投影/调色套件(混合曲线LUT/LGG/白平衡/锐化账)/SDF粒子碰撞/网格粒子出生+视差闪卡(原创实现,PARTIAL) |
 | spec/gamedev-material-mechanisms.md | csdjk/GameDev-AI(MIT)材质目录提炼:溶解/菲涅尔边光/MatCap/流向图双相位/三平面/薄膜六机制不变量与 declare 审计(原创实现,PARTIAL) |
 | spec/linear-casting-mechanisms.md | achrefelouafi/LinearAbiltyCastingThreeJS(MIT,资产不在MIT内)对照吸收:瞄准状态机统一cast契约/米制SDF指示器读数诚实/travelling front解析时钟/无量纲记录+live参数/snap双时钟/参数ribbon角色复用/beam三层权重/灯池预算契约(只读原创实现,PARTIAL) |
 | spec/opus56-mechanisms.md | dataelement/awesome-opus-5.6(名单CC0,作品归作者多无许可)22例逐个拆解:乐谱即世界模型(整数帧节拍网格/乐谱查询层/track绑定账/事件账本/母带响度)+身份守恒变换(元素池key匹配/刚性件/爆炸装配/pass门一致/守恒单调/帧审计/EDT铺装),原创实现PARTIAL |
@@ -242,6 +274,7 @@ metadata:
 | spec/rayengine-mechanisms.md | juggrnaute/rayengine(Apache-2.0,介绍文+README只读)路径追踪量测提炼:线性HDR真值对账/冻时间定路径采序列看闪烁/时域settle账/镜面主表面替换/按功率选光pdf分账/能力探针fail-visible(原创实现,PARTIAL) |
 | spec/fluid-mechanisms.md | jeantimex/fluid(MIT)粒子流体提炼:SPH双密度松弛+近压/MAC tent传输+PIC-FLIP混合+APIC仿射钳制/外推含真零/红黑GS泊松残差账/漂移单侧补偿/白水三态/屏幕空间弦长厚度/哈希碰撞审计/CFL子步/半径解耦(只读原创实现,源缺陷修正,PARTIAL) |
 | spec/fire-mechanisms.md | maxliebscher/FireyJS(MIT)解析体积火焰提炼:反应薄层段积分+质量归一体积/蔓延三通道(接触max/辐射环带/飞火哈希)+防火带断言/热材料体历史单调与回火/风历史回溯+在途燃料延迟(只读原创实现,源自调值不抄,PARTIAL) |
+| spec/stained-glass-mechanisms.md | iamtechartist/threejs-stained-glass-animals(MIT)彩绘玻璃提炼:光视角双层染色(shell孔径墙×inside遮挡,bias防acne/软度随距展宽)/Voronoi铅条片场逐片哈希随机/按铅条切体三角归片顶点分裂/逐片装配鼻先序熔铅热/投彩球极幻灯/体积步进同源光束/静动光图缓存(只读原创实现,PARTIAL) |
 | spec/particles-and-post.md | 粒子分层/生命周期/软粒子 + 后处理链序与分档预算 |
 | spec/weather-system.md | 天气单一状态源:控制/派生/历史通道、太阳几何昼夜季节、降水接触、有限路径雾、锋面采样、闪电通道、湿面/积雪响应与分档预算（PARTIAL） |
 | spec/codevember-mechanisms.md | akella Codevember 30日逐个提炼:精确循环构造/烘焙容差/场驱动/视点限定成形/光传输分解/色带投票(PolyForm Noncommercial只学机制) |
