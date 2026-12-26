@@ -2,6 +2,7 @@
 // 蝶形 IFFT vs CPU ifft2 / JS 镜像全场 vs createOceanCascade /
 // 乘子解析关系 / 位反转 / GLSL 机制存在性
 import assert from 'node:assert';
+import { verdict } from '../tools/gpu-verify.mjs';
 import { SEA_PRESETS, cascadePlan, ifft2, createOceanCascade,
   choppinessWeight } from '../adapters/threejs/systems/ocean-system.js';
 import { OCEAN_GPU_FIELDS, createOceanSpectrumH0,
@@ -246,5 +247,17 @@ for (const [name, src, tokens] of [
   ['surface', OCEAN_GPU_SURFACE_FRAG, ['laceFine', 'uFoamGain', 'milk']],
 ]) for (const token of tokens)
   ok(src.includes(token), `GLSL ${name} has ${token}`);
+
+// 只测判定逻辑，真实浏览器另跑 gpu-verify。
+const report = { webgl2: true, renderer: 'ANGLE (Intel, Intel(R) Graphics)',
+  programs: ['EVOLVE', 'BUTTERFLY', 'COMBINE', 'SURFACE', 'FOAM'],
+  pixels: { count: 512 * 512, mismatches: 0 },
+  timing: { samplesMs: Array(12).fill(1) } };
+ok(verdict(report) === 'PASS', 'complete GPU evidence');
+for (const renderer of ['SwiftShader', 'llvmpipe', 'Microsoft Basic Render Driver', '', 'WebKit WebGL'])
+  ok(verdict({ ...report, renderer }) === 'BLOCKED', 'no hardware proof: ' + renderer);
+ok(verdict({ ...report, timing: {} }) === 'PARTIAL', 'timer unavailable');
+ok(verdict({ ...report, pixels: { mismatches: 1 } }) === 'FAIL', 'pixel mismatch');
+ok(verdict({ ...report, failure: 'compile' }) === 'FAIL', 'shader failure');
 
 console.log(`ocean-gpu: ${n} assertions PASS`);

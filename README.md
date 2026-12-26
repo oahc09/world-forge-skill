@@ -11,7 +11,7 @@
 - **What**: an engine-agnostic skill for AI agents that compiles a sparse intent into a runnable 3D world, film or interactive system.
 - **How**: spec and intermediate representation first, then procedural generation, converged through observable feedback — greybox shape gates, mechanical gates (`drift-check`, `verify`), pixel/frame checks, independent review and visual reverse-engineering diagnosis — instead of one-shot generation.
 - **Portability**: specs are engine-agnostic (C++/Java/C#/Unity/Unreal); `adapters/threejs/` is the reference implementation, with THREE injected by the host. Zero npm dependencies.
-- **Status (as is)**: several mechanisms are PARTIAL pending independent review; real-GPU frame times are UNVERIFIED (developed under software rendering); on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
+- **Status (as is)**: several mechanisms are PARTIAL pending independent review; full-scene GPU frame times remain UNVERIFIED; on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
 
 在仓库根目录运行包内自检。
 
@@ -21,9 +21,11 @@ node tools/verify.mjs self-test       # 包内机械门负对照
 node --test "tests/*.test.mjs"        # 全量单测
 ```
 
+独立硬件验证运行 `node tools/gpu-verify.mjs`，需要 Chrome 或 Edge。输出 JSON 记录实际渲染器、海洋 Shader 编译、泡沫帧像素对账与 GPU 计时。软件渲染和未知设备均不能通过。详见 [GPU 验证](spec/verification-pipeline.md#独立-webgl2-硬件验证)。
+
 运行 [岩石标本示例](examples/stone-study/README.md) 可查看规格和 IR、导出灰模与材质 PNG，并用随包工具验帧。示例使用 Three.js 0.160.1。具备包外案例库时，可用 `node tools/verify.mjs --level smoke --case-lib <path>` 复跑案例，详见 [验证通路](spec/verification-pipeline.md)。
 
-状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，真实 GPU 帧时间 UNVERIFIED（开发环境为软件渲染），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；版本号待首发 tag 确定；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
+状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，完整场景 GPU 帧时间 UNVERIFIED（独立泡沫 pass 计时只覆盖该项），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；版本号待首发 tag 确定；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
 
 零依赖口径分两层：**运行零依赖**——包内无 npm 依赖，tools/tests 只用 Node 内置模块，adapters 的 THREE 由宿主注入（宿主引擎本身不在包内）；**证据不随包**——外部知识库、案例原件、校准截图集与多数 validation 场景在包外，文中引用不等于随包分发，包内 0 图（tech-detail 预览图 2 张已移包外 evidence-archive/worldforge-package/，无 provenance 不作验收证据；drift-check 机械查包内图片=0）。
 
@@ -45,7 +47,7 @@ node --test "tests/*.test.mjs"        # 全量单测
 - 安装与触发：各 host 技能目录、触发词与验证触发方法见 `spec/install-and-trigger.md`（本机 Muse 自定义技能已注册与外部未装分开说，不冒充自动触发）
 - `catalog/` 目录层 4 件：asset-index 资产索引 / material-catalog 44 类材质参数目录 / asset-evidence 资产来源与证据档案 / test-coverage 单测覆盖与 PARTIAL 标注
 - `adapters/threejs/` Three.js 参考实现（可移植，映射表见其 README，不固化为特定引擎）：systems 系统件 / materials 材质路由+预设 / forms 形体 17 件 / helpers 函数件 / detail 细节件（THREE 注入式）
-- `tools/` 必备门 10 件：prompt-fidelity-gate prompt 保真门（保真清单/表示默认/密度负空间/HUD 纪律/composition 占幅靶+大平面+背景语境，spec/validation-protocol.md §15）/ material-floor-gate 材质地板门 / score-calibration-gate 自评校准硬门（三声明门已接入 verify L1 聚合，组装率/检索账 assembly-ledger 对账）/ subject-separation-gate 主体分离门 /verify 验证通路单一入口（--level smoke/standard/full）/ first-draft-gate 一稿门禁（target/form/lint/perf/candidates）/ frame-gate 首帧门 / pixel-assert 像素断言 / density-gate 密度门 / drift-check 文档漂移检查（引用/计数声明对账，零依赖 Node）
+- `tools/` 必备门 11 件：gpu-verify 独立 WebGL2 硬件验证 / prompt-fidelity-gate prompt 保真门（保真清单/表示默认/密度负空间/HUD 纪律/composition 占幅靶+大平面+背景语境，spec/validation-protocol.md §15）/ material-floor-gate 材质地板门 / score-calibration-gate 自评校准硬门（三声明门已接入 verify L1 聚合，组装率/检索账 assembly-ledger 对账）/ subject-separation-gate 主体分离门 /verify 验证通路单一入口（--level smoke/standard/full）/ first-draft-gate 一稿门禁（target/form/lint/perf/candidates）/ frame-gate 首帧门 / pixel-assert 像素断言 / density-gate 密度门 / drift-check 文档漂移检查（引用/计数声明对账，零依赖 Node）
 - `tests/` 纯函数核单测 194 份（零依赖，Node 内置 test runner；直引覆盖与无直引件登记见 `catalog/test-coverage.md`，vegetation/building-material 单测未随包见 catalog 标注）
 - `archive/` 退役/降格登记与旧件（可回滚，随包）；证据图在包外研究目录（`astra-theory-kb/evidence-archive/`），打包不随包；包内无 validation/ 目录、无任何图片文件
 - `examples/stone-study/` 岩石标本示例（规格/IR→灰模与材质 PNG→随包工具验帧）；`AGENTS.md`/`CLAUDE.md` 仓库协作指南（入口表/维护约定/验证命令）

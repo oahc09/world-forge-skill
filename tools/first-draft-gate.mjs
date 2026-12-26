@@ -6,7 +6,16 @@
  *    --advisory downgrades to exit 0.
  *  form <png> --hero-color rrggbb (--hero-width a-b | --hero-share a-b)
  *    | --no-hero <reason> [--ambient n --strength n --bounce-fill]
- *    [--foreground-ok <reason>]
+ *    [--foreground-ok <reason>] [--hero-box x0,y0,x1,y1]
+ *    --hero-box (form only): declared-box mode for warm-dye same-hue
+ *    scenes where the color proxy swallows the whole frame (2026-12-20
+ *    c2 lesson). Box = declare subjectBox, normalized 0-1. Geometry is
+ *    reconciled against the declared bands: box width vs --hero-width,
+ *    box area vs --hero-share lower bound (upper bound is delegated,
+ *    real pixels are never larger than the box), margin >=0.02 unless
+ *    --bleed. Color-proxy checks are skipped (delegated line), and the
+ *    real separation quality stays with tools/subject-separation-gate
+ *    (declared 框真判); this gate never certifies quality from a box.
  *    silhouette/hero proxy + shadowWall ambient-band judgement +
  *    foreground low-detail plane gate (bottom contiguous low-edge
  *    bands >=0.35 of frame = FAIL, Autonomous8 T7/T4);
@@ -872,15 +881,23 @@ try {
     // target MISS exits 1; --advisory downgrades target to exit 0.
     const { opts, pos } = parseArgs(args, {
       value: ['hero-color', 'hero-tol', 'hero-width', 'hero-share',
-        'ambient', 'strength'],
+        'hero-box', 'ambient', 'strength'],
       flag: ['json', 'bleed', 'hero-series', 'advisory'],
       optional: ['no-hero', 'bounce-fill', 'foreground-ok'],
       optionalValueOk: (name, next) =>
         name !== 'bounce-fill' || /^(true|false|yes|no)$/i.test(next),
     });
     const file = pos[0];
-    if (!file) throw new Error('usage: target|form <shot.png> [--hero-color rrggbb | --no-hero <reason>] [--hero-width a-b --hero-share a-b] [--ambient n --strength n --bounce-fill] [--advisory]');
+    if (!file) throw new Error('usage: target|form <shot.png> [--hero-color rrggbb | --hero-box x0,y0,x1,y1 | --no-hero <reason>] [--hero-width a-b --hero-share a-b] [--ambient n --strength n --bounce-fill] [--advisory]');
     const heroHex = opts['hero-color']?.replace(/^#/, '');
+    let heroBox = null;
+    if (opts['hero-box'] !== undefined) {
+      const p = String(opts['hero-box']).split(',').map(Number);
+      if (p.length !== 4 || !p.every(Number.isFinite)
+        || p.some(v => v < 0 || v > 1) || p[0] >= p[2] || p[1] >= p[3])
+        throw new Error(`--hero-box must be x0,y0,x1,y1 normalized 0-1 with x0<x1 and y0<y1, got ${opts['hero-box']}`);
+      heroBox = p;
+    }
     const range = s => s ? s.split('-').map(Number) : null;
     const m = imageMetrics(decodePng(readFileSync(file)), {
       heroColor: heroHex ? [heroHex.slice(0, 2), heroHex.slice(2, 4), heroHex.slice(4, 6)] : null,
@@ -931,6 +948,26 @@ try {
                : (u.largestCompShare >= 0.45 && u.gridCells <= 6 && u.bboxFill >= 0.20),
         `largest=${u.largestCompShare} comps=${u.compCount} gridCells=${u.gridCells} fill=${u.bboxFill}`]);
     }
+    if (heroBox) {
+      // declared-box 对账（黄昏暖染同相场景的代理兜底，2026-12-20）：
+      // 只核声明框几何与 declare 带的一致性，色相代理让位；像素级分离
+      // 质量不在本门判定，见 subject-separation 门的 declared 框硬判。
+      const bw = heroBox[2] - heroBox[0], bh = heroBox[3] - heroBox[1];
+      const hw2 = range(opts['hero-width']), hs2 = range(opts['hero-share']);
+      if (!heroHex) formChecks.push(['hero occupancy band declared (--hero-width or --hero-share)',
+        !!(hw2 || hs2), hw2 ? `box width ${hw2[0]}-${hw2[1]}`
+          : hs2 ? `box area ${hs2[0]}-${hs2[1]}` : 'missing']);
+      if (hw2) formChecks.push([`hero box width (declared) ${hw2[0]}-${hw2[1]}`,
+        bw >= hw2[0] && bw <= hw2[1], +bw.toFixed(4)]);
+      if (hs2) formChecks.push([
+        `hero box area >= share band low ${hs2[0]} (declared upper bound delegated)`,
+        bw * bh >= hs2[0], +(bw * bh).toFixed(4)]);
+      if (!opts.bleed) formChecks.push(['hero box margin >=0.02 (not clipped)',
+        Math.min(heroBox[0], heroBox[1], 1 - heroBox[2], 1 - heroBox[3]) >= 0.02,
+        +Math.min(heroBox[0], heroBox[1], 1 - heroBox[2], 1 - heroBox[3]).toFixed(4)]);
+      formChecks.push(['hero color uniqueness (declared-box mode: delegated to subject-separation-gate)',
+        true, 'delegated']);
+    }
     // ambient / strength against measured shadowWall tier
     const ambient = numOpt(opts, 'ambient'), strength = numOpt(opts, 'strength');
     const bounceFill = opts['bounce-fill'] === true
@@ -962,7 +999,8 @@ try {
     }
     const noHeroReason = typeof opts['no-hero'] === 'string'
       && opts['no-hero'].trim() ? opts['no-hero'].trim() : null;
-    const heroState = heroHex ? 'declared' : noHeroReason ? 'no-hero' : 'missing';
+    const heroState = heroHex ? 'declared' : heroBox ? 'declared-box'
+      : noHeroReason ? 'no-hero' : 'missing';
     const partial = cmd === 'form' && heroState === 'missing';
     const use = cmd === 'form'
       ? formChecks.map(([name, ok, value]) => ({ name, ok, value }))
@@ -971,7 +1009,7 @@ try {
     const verdict = partial ? 'PARTIAL' : miss ? 'CHECK' : 'PASS';
     emit({ file, metrics: m, checks: use, verdict,
         advisory: !!opts.advisory,
-        gate: { hero: heroState, noHeroReason, ambient: ambientInfo,
+        gate: { hero: heroState, heroBox, noHeroReason, ambient: ambientInfo,
           foregroundOkReason } },
       [`${cmd} ${file} ${verdict}${opts.advisory ? ' (advisory)' : ''}`,
        ...(partial ? ['  PARTIAL: no --hero-color and no --no-hero <reason>: hero not declared, form gate did not run'] : []),
@@ -1102,7 +1140,7 @@ try {
       ...v.ranking.map(r => `  ${r.id} score=${r.score} floor=${r.floorDim}:${r.floor} reviewers=${r.reviewers.length} disagreement=${r.disagreement?.weighted ?? 'N/A'}`)]);
     process.exit(v.verdict === 'SELECTED' && v.established ? 0 : 1);
   } else {
-    console.error('usage: first-draft-gate.mjs target|form <png> [--hero-color rrggbb|--no-hero <reason>] [--ambient n --strength n --bounce-fill] [--advisory] | lint <files|--self-test> | diff <a.png> <b.png> [--expect-change [minChangedFrac]] | perf <stats.json> | candidates <scores.json> [--json]');
+    console.error('usage: first-draft-gate.mjs target|form <png> [--hero-color rrggbb|--hero-box x0,y0,x1,y1|--no-hero <reason>] [--ambient n --strength n --bounce-fill] [--advisory] | lint <files|--self-test> | diff <a.png> <b.png> [--expect-change [minChangedFrac]] | perf <stats.json> | candidates <scores.json> [--json]');
     process.exit(2);
   }
 } catch (e) { console.error('error:', e.message); process.exit(2); }

@@ -99,6 +99,7 @@ spec/absorb-parallel-upstream-mechanisms.md、spec/animating-worlds-mechanisms.m
 | tools/drift-check.mjs | 文档-代码漂移检查 |
 | tools/first-draft-gate.mjs | 一稿门禁 target/form/lint/perf/candidates |
 | tools/frame-gate.mjs | 像素帧门 |
+| tools/gpu-verify.mjs | 独立 WebGL2 硬件验证，Shader 编译、像素回读与 GPU 计时，软件渲染不得计硬件通过 |
 | tools/material-floor-gate.mjs | 材质地板门 |
 | tools/pixel-assert.mjs | 像素断言 |
 | tools/prompt-fidelity-gate.mjs | prompt 保真门 |
@@ -110,5 +111,5 @@ spec/absorb-parallel-upstream-mechanisms.md、spec/animating-worlds-mechanisms.m
 
 ## 9. 引擎分层
 
-规格层 spec/、目录层 catalog/（44 类材质）、适配层 adapters/threejs/（THREE 注入）、工具层 tools/ 10 件必备门、测试层 tests/。移植按 spec/engine-adapter.md。细节见 spec/routing-index.md「引擎分层」。
+规格层 spec/、目录层 catalog/（44 类材质）、适配层 adapters/threejs/（THREE 注入）、工具层 tools/ 11 件必备门、测试层 tests/。移植按 spec/engine-adapter.md。细节见 spec/routing-index.md「引擎分层」。
 

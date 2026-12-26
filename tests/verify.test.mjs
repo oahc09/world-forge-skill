@@ -42,7 +42,7 @@ function checkerPng(w = 320, h = 200) {
 }
 
 // 主体块图 (separation declared 好样本) + 纯色伪装图
-function sepPng(camo = false) {
+function sepPng(camo = false, formLayers = false) {
   const w = 320, h = 240;
   const raw = Buffer.alloc(h * (1 + w * 3));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -50,6 +50,8 @@ function sepPng(camo = false) {
     const ring = ((x >> 3) + (y >> 3)) % 2 ? 1 : 0.72;
     const c = inBox
       ? [Math.round(215 * ring), Math.round(70 * ring), Math.round(45 * ring)]
+      : formLayers && y < 40 ? [165, 190, 215]
+      : formLayers && y >= 200 ? [30, 45, 60]
       : [80, 115, 145];
     const o = y * (1 + w * 3) + 1 + x * 3;
     raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2];
@@ -439,6 +441,19 @@ try {
     '--out', join(dir, 'out-sep-good'));
   ok('--shot+--subject separation PASS',
     /separation-gate:shot \| PASS/.test(r.out), r.out.slice(-1200));
+  const boxedDeclare = write('declare-form-box.json', JSON.stringify({
+    heroColor: 'c8281c', budgetTier: 'desktop', heroWidth: [0.35, 0.45],
+    subjectBox: sepBox.split(',').map(Number), foregroundOk: '合成图底部为单色背景',
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45], hiSat: [0.005, 0.08] },
+  }));
+  const formBoxShot = write('form-box.png', sepPng(false, true));
+  r = run(...skipL013, '--shot', formBoxShot, '--declare', boxedDeclare, '--form-hero-box',
+    '--out', join(dir, 'out-form-box'), '--json');
+  ok('verify 形体与分离门共用声明框',
+    r.json?.items.some(i => i.name === 'form-gate:shot' && i.status === 'PASS'
+      && i.detail.includes('declared-box (declare)'))
+    && r.json?.items.some(i => i.name === 'separation-gate:shot' && i.status === 'PASS'),
+    r.json?.items.filter(i => i.name === 'form-gate:shot').map(i => i.detail).join() ?? r.out.slice(-1200));
   r = run(...skipL013, '--shot', sepCamo, '--subject', sepBox,
     '--out', join(dir, 'out-sep-camo'));
   ok('--shot 伪装 separation FAIL',
@@ -654,6 +669,11 @@ try {
     r.code === 1 && r.json?.verdict === 'FAIL'
       && r.json.fails.some(f => f.includes('未兑现')),
     r.out.slice(-400));
+  const commented = write('commented.js',
+    '// TODO systems/lighting\n/* import "../adapters/threejs/systems/lighting.js"; */');
+  r = run('assembly', fullDeclare, commented, '--json');
+  ok('注释里的组装路径不算导入', r.json?.verdict === 'FAIL'
+    && r.json.importedAdapters.length === 0, r.out.slice(-400));
   r = run('assembly', fullDeclare, entryAsm, '--json');
   ok('assembly 子命令齐全 PASS 组装率 0.5',
     r.code === 0 && r.json?.verdict === 'PASS'

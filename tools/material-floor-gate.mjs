@@ -198,13 +198,15 @@ export function materialFloorGate(declare = {}) {
   let declaredShare = 0, calibratedShare = 0;
   for (const p of pieces) {
     const row = { id: p.id ?? '(unnamed)', role: p.role ?? 'support', issues: [] };
+    if (!['hero', 'support', 'background', 'ui'].includes(row.role))
+      fails.push(row.id + ': role 非法');
     const share = p.screenShare ?? 0;
     declaredShare += share;
     // 豁免只对 background/ui 件有效 (sky 非 PBR 等), hero/support
     // 不可豁免; 无豁免的大占幅背景件照样强制标定
     const exempted = Boolean(p.exempt)
-      && (p.role === 'background' || p.role === 'ui');
-    const mandatory = !exempted && (p.role === 'hero' || p.role === 'support'
+      && (row.role === 'background' || row.role === 'ui');
+    const mandatory = !exempted && (row.role === 'hero' || row.role === 'support'
       || share >= MATERIAL_FLOOR.shareThreshold);
     row.mandatory = mandatory;
     if (!mandatory) {
@@ -301,6 +303,8 @@ export function materialFloorGate(declare = {}) {
   if (declare.blindMaterialScore === undefined || declare.blindMaterialScore === null) {
     partial = true;
     notes.push('无盲评材质分: 声明门 PASS 不等于材质地板过门, 结论封顶 PARTIAL');
+  } else if (!Number.isFinite(declare.blindMaterialScore) || declare.blindMaterialScore < 1 || declare.blindMaterialScore > 5) {
+    fails.push("blindMaterialScore 须为 [1,5] 有限数");
   } else if (declare.claimPolished
     && declare.blindMaterialScore < MATERIAL_FLOOR.polishedMaterialMin) {
     fails.push(`claimPolished 但盲评材质维 ${declare.blindMaterialScore} < ${MATERIAL_FLOOR.polishedMaterialMin}: 地板维不许被均值补偿`);

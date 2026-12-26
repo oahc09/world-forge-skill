@@ -59,7 +59,22 @@ const near=(n,a,b,e=1e-6)=>ok(n,Math.abs(a-b)<=e);
  const pulse=C.pulseAnalysis([0,0,0.3,0.8,0.4,0.02,0],{baseline:0});
  ok('pulse onset/peak/recovery',pulse.onset===2&&pulse.peakStep===3&&pulse.recovered);
  ok('观察契约完整',C.validateObservationContract({claim:'x',evidenceType:'photo',evidenceLimit:'single light',matched:['camera'],targetRegion:'r',controlRegion:'c',heldOut:'view B',rejectCriterion:'drift',costCondition:'equal-cost'}).ok);
- ok('观察契约缺字段',!C.validateObservationContract({claim:'x'}).ok);}
+ ok('观察契约缺字段',!C.validateObservationContract({claim:'x'}).ok);
+ // 量测入参守卫(旧版长度不等越界读使 drift=NaN,比较恒假静默判 MEASURED)
+ {const short=new Uint8Array(10);let threw=false;
+  try{C.regionMetrics(a,b,short,W);}catch{threw=true;}
+  ok('量测长度不等抛错',threw);
+  threw=false;try{C.regionMetrics(a,b,rep,W,{x:3,y:3,w:4,h:4});}catch{threw=true;}
+  for (const region of [{ x: W, y: 0, w: 1, h: 1 }, { x: 0.25, y: 0, w: 1, h: 1 }]) {
+    let rejected = false;
+    try { C.regionMetrics(a, b, rep, W, region); } catch { rejected = true; }
+    ok('非法区域在读像素前被拒绝', rejected);
+  }
+  ok('量测区域越界抛错',threw);
+  near('整图区域显式=默认',C.regionMetrics(a,b,rep,W,{x:0,y:0,w:W,h:W}).changeRGB,mt.changeRGB,1e-12);
+  ok('非有限指标判INCONCLUSIVE',C.comparisonVerdict({target:{changeRGB:5,driftRGB:NaN}}).verdict==='INCONCLUSIVE'
+   &&C.comparisonVerdict({target:mt,control:{changeRGB:Infinity}}).verdict==='INCONCLUSIVE'
+   &&C.comparisonVerdict({target:null}).verdict==='INCONCLUSIVE');}}
 // flight
 {near('协调转弯率',F.coordinatedTurnRate(Math.atan(0.5),50),9.80665*0.5/50,1e-9);
  near('载荷因子60度',F.loadFactor(Math.PI/3),2,1e-9);

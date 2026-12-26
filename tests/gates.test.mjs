@@ -221,6 +221,46 @@ try {
   ok('form hero 无占幅带 MISS exit1',
     r.code === 1 && r.json.checks.some(c => !c.ok
       && c.name.startsWith('hero occupancy band')), r.out.slice(0, 300));
+  // ---------- form --hero-box: 黄昏同相场景 declared-box 兜底 (2026-12-20) ----------
+  r = run('form', formPng, '--hero-box', '0.28,0.21,0.72,0.79',
+    '--hero-width', '0.3-0.6', '--json');
+  ok('form --hero-box 带宽内 PASS + hero=declared-box + 代理让位',
+    r.code === 0 && r.json.gate.hero === 'declared-box'
+      && r.json.checks.some(c => c.ok && c.name.startsWith('hero box width (declared)'))
+      && r.json.checks.some(c => c.name.includes('delegated to subject-separation-gate')),
+    r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.28,0.21,0.72,0.79',
+    '--hero-width', '0.05-0.2', '--json');
+  ok('form --hero-box 框宽出带 MISS exit1 (负对照)',
+    r.code === 1 && r.json.checks.some(c => !c.ok
+      && c.name.startsWith('hero box width')), r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.28,0.21,0.72,0.79', '--json');
+  ok('form --hero-box 无占幅带 MISS exit1 (负对照)',
+    r.code === 1 && r.json.checks.some(c => !c.ok
+      && c.name.startsWith('hero occupancy band')), r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.45,0.45,0.55,0.55',
+    '--hero-share', '0.3-0.5', '--json');
+  ok('form --hero-box 框面积低于 share 下限 MISS (负对照)',
+    r.code === 1 && r.json.checks.some(c => !c.ok
+      && c.name.startsWith('hero box area')), r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.0,0.2,0.6,0.9',
+    '--hero-width', '0.3-0.7', '--json');
+  ok('form --hero-box margin 贴边 MISS (负对照)',
+    r.code === 1 && r.json.checks.some(c => !c.ok
+      && c.name.startsWith('hero box margin')), r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.0,0.2,0.6,0.9',
+    '--hero-width', '0.3-0.7', '--bleed', '--json');
+  ok('form --hero-box --bleed 跳 margin PASS', r.code === 0,
+    r.out.slice(0, 300));
+  r = run('form', formPng, '--hero-box', '0.9,0.1,0.1,0.9',
+    '--hero-width', '0.3-0.7', '--json');
+  ok('form --hero-box 非法框 exit2', r.code === 2, r.out.slice(0, 200));
+  r = run('form', formPng, '--hero-color', 'cd231e', '--hero-width', '0.1-0.3',
+    '--hero-box', '0.05,0.05,0.25,0.55', '--json');
+  ok('form 色+框同给: 双套检查都跑 (负向兼容)',
+    r.code === 0 && r.json.gate.hero === 'declared'
+      && r.json.checks.some(c => c.name.startsWith('hero box width')),
+    r.out.slice(0, 300));
   // 前景无细节巨面门: 上半棋盘细节、下半横向均匀渐变面 (T7 同形)
   const fgPng = write('foreground.png', png(W, W, (x, y) => {
     if (y >= W * 0.5) { const v = 150 + Math.round((y / W - 0.5) * 60);

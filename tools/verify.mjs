@@ -478,17 +478,36 @@ function mergeMeasuredEdge(declared, measuredEdge) {
 // adaptersUsed/(adaptersUsed+handwritten) 只报告不判阈值
 // (无标定靶, 先入账积累分布再定标, 不编造及格线)。
 export function extractImports(text) {
-  const specs = new Set();
-  const re = /(?:import\s+(?:[^'"]*?\s+from\s+)?|import\s*\(\s*|src\s*=\s*)['"]([^'"]+)['"]/g;
-  let m;
-  while ((m = re.exec(String(text || '')))) specs.add(m[1]);
-  // importmap 值也是实际组装路径
-  const re2 = /['"]([^'"]*adapters\/[^'"]+\.(?:js|mjs))['"]/g;
-  while ((m = re2.exec(String(text || '')))) specs.add(m[1]);
-  return [...specs];
+  const specs = new Set(), aliases = new Map();
+  const source = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  const scripts = [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+  // 先跳过注释和普通字符串，只采集静态导入和字面量动态导入。
+  const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\bimport\s*(?:\(\s*|[\w$*,{}\s]*?\bfrom\s*)?['"]([^'"\r\n]+)['"]/g;
+  for (const [, attrs, body] of scripts.length ? scripts : [['', '', source]]) {
+    if (/\btype\s*=\s*['"]?importmap\b/i.test(attrs)) {
+      try {
+        for (const [key, value] of Object.entries(JSON.parse(body).imports ?? {}))
+          if (typeof value === 'string') aliases.set(key, value);
+      } catch { /* 无效映射不作导入证据 */ }
+      continue;
+    }
+    const src = attrs.match(/(?:^|\s)src\s*=\s*['"]([^'"]+)['"]/i);
+    if (src) { specs.add(src[1]); continue; }
+    for (const m of body.matchAll(tokens)) if (m[1]) specs.add(m[1]);
+  }
+  return [...specs].map(s => {
+    if (aliases.has(s)) return aliases.get(s);
+    const prefix = [...aliases.keys()].filter(k => k.endsWith('/') && s.startsWith(k))
+      .sort((a, b) => b.length - a.length)[0];
+    return prefix ? aliases.get(prefix) + s.slice(prefix.length) : s;
+  });
 }
-const adapterBase = s => String(s).split('/').pop()
-  .replace(/\.(js|mjs)$/, '');
+const adapterId = s => String(s).split(/[?#]/)[0]
+  .replace(/^.*\badapters\/(?:threejs\/)?/, '').replace(/\.m?js$/, '');
+const matchesAdapter = (path, name) => {
+  const id = adapterId(name), actual = adapterId(path);
+  return id === actual || (!id.includes('/') && actual.endsWith('/' + id));
+};
 export function checkAssembly(input = {}, entryText = null,
     specExists = null) {
   const fails = [], warns = [], partials = [], notes = [];
@@ -514,16 +533,17 @@ export function checkAssembly(input = {}, entryText = null,
   } else {
     importedAdapters = extractImports(entryText)
       .filter(s => s.includes('adapters/'));
-    const importedBases = new Set(importedAdapters.map(adapterBase));
     if (used) {
+      const matched = new Set();
       for (const u of used) {
-        if (!importedBases.has(adapterBase(u))
-            && !String(entryText).includes(String(u)))
-          fails.push(`adaptersUsed 声明 ${u} 但 entry import 无此件: 声明组装未兑现 (声明查声明的洞在此堵)`);
+        const path = importedAdapters.find(p => matchesAdapter(p, u));
+        if (!path)
+          fails.push(`adaptersUsed 声明 ${u} 但 entry import 无此件: 声明组装未兑现`);
+        else if (matched.has(adapterId(path)))
+          fails.push(`adaptersUsed 重复计入 ${u}`);
+        else matched.add(adapterId(path));
       }
-      const declaredBases = new Set(used.map(adapterBase));
-      const undeclared = importedAdapters
-        .filter(s => !declaredBases.has(adapterBase(s)));
+      const undeclared = importedAdapters.filter(s => !matched.has(adapterId(s)));
       if (undeclared.length)
         warns.push(`entry 实际 import adapter 未入账: ${undeclared.join(', ')} (组装账不全)`);
     }
@@ -1861,6 +1881,7 @@ if (!skip.has('L1')) {
   // pixel 实测 edgeShare 喂 density, 无 --density 时 density 只测
   // edgeShare 一项记 PARTIAL, 不假装密度全过.
   const shotPath = opt('--shot');
+  const formHeroBox = has('--form-hero-box');
   const entryPath = opt('--entry');
   let shotEdge = null;
   if (shotPath) {
@@ -1884,9 +1905,21 @@ if (!skip.has('L1')) {
             `dark=${pxJson[0].metrics.darkShare} fails=${(pxJson[0].fails || []).join('; ') || '无'}`
           : tail(px.out),
         { ms: px.ms, evidence: resolve(shotPath) });
-      if (declareParsed && (declareParsed.heroColor || declareParsed.noHero)) {
+      // 两道门共用主体框，避免形体代理与像素分离测到不同区域。
+      const subjArg = opt('--subject');
+      const subjWaive = opt('--subject-waive') ?? declareParsed?.subjectWaive ?? null;
+      const rawBox = subjArg !== null ? parseSubjectArg(subjArg) : declareParsed?.subjectBox;
+      const sepBox = isSubjectBox(rawBox) ? rawBox : null;
+      const sepBad = !sepBox && (subjArg !== null || rawBox != null);
+      const sepSource = subjArg !== null ? '--subject' : 'declare';
+      if (formHeroBox && (!sepBox || !declareParsed)) {
+        push('L1', 'form-gate:shot', sepBad ? 'FAIL' : 'UNVERIFIED',
+          '--form-hero-box 需要有效主体框和含占幅带的 --declare');
+      } else if (formHeroBox || declareParsed?.heroColor || declareParsed?.noHero) {
         const formArgs = [join(TOOLS, 'first-draft-gate.mjs'), 'form', shotPath];
-        if (declareParsed.heroColor)
+        if (formHeroBox)
+          formArgs.push('--hero-box', sepBox.join(','));
+        else if (declareParsed.heroColor)
           formArgs.push('--hero-color', declareParsed.heroColor);
         else formArgs.push('--no-hero', String(declareParsed.noHero));
         if (declareParsed.heroWidth)
@@ -1897,7 +1930,8 @@ if (!skip.has('L1')) {
           formArgs.push('--foreground-ok', String(declareParsed.foregroundOk));
         const fm = runNode(formArgs, 60000);
         push('L1', 'form-gate:shot', fm.code === 0 ? 'PASS' : 'FAIL',
-          tail(fm.out, 6), { ms: fm.ms });
+          (formHeroBox ? `declared-box (${sepSource}): ` : '') + tail(fm.out, 6),
+          { ms: fm.ms });
       } else if (declareParsed) {
         push('L1', 'form-gate:shot', 'UNVERIFIED',
           'declare 无 heroColor/noHero: form 形体门未跑 (PARTIAL)');
@@ -1911,18 +1945,6 @@ if (!skip.has('L1')) {
       // 主体分离门: declared 框来源 --subject > declare subjectBox;
       // 无框 UNVERIFIED/PARTIAL 不假 PASS (不跑 auto 定论), 有框真判,
       // 坏框 FAIL, --subject-waive/declare subjectWaive 豁免记 WARN.
-      const subjArg = opt('--subject');
-      const subjWaive = opt('--subject-waive')
-        ?? declareParsed?.subjectWaive ?? null;
-      let sepBox = null, sepSource = null, sepBad = false;
-      if (subjArg !== null) {
-        sepBox = parseSubjectArg(subjArg); sepSource = '--subject';
-        sepBad = !sepBox;
-      } else if (declareParsed?.subjectBox) {
-        if (isSubjectBox(declareParsed.subjectBox)) {
-          sepBox = declareParsed.subjectBox; sepSource = 'declare';
-        } else sepBad = true;
-      }
       if (sepBad) {
         push('L1', 'separation-gate:shot', 'FAIL',
           'declared 主体框非法: 须 [x0,y0,x1,y1] 归一化 0-1 且 x1>x0,y1>y0 (坏框不降级无框绕过)');
@@ -1943,6 +1965,9 @@ if (!skip.has('L1')) {
               metrics: s.metrics } });
       }
     }
+  }
+  if (!shotPath && formHeroBox) {
+    push('L1', 'form-gate:explicit', 'BLOCKED', '--form-hero-box 须与 --shot 成对');
   }
   // --subject/--subject-waive 显式传入但无 --shot: 不静默丢弃
   if (!shotPath && (opt('--subject') !== null || opt('--subject-waive') !== null)) {

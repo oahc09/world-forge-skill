@@ -68,6 +68,9 @@ const neg = (name, mutate, needle) => {
   ok(name, rr.verdict === 'FAIL' && rr.fails.some(f => f.includes(needle)),
     JSON.stringify(rr.fails));
 };
+neg('小占幅未填角色仍按 support 标定', dd => {
+  dd.pieces.push({ id: 'stone', screenShare: 0.01 });
+}, 'stone: 缺 materialClass');
 neg('平涂 hero FAIL', dd => { dd.pieces[0].source = 'flat'; }, '平涂');
 neg('缺 materialClass FAIL', dd => { delete dd.pieces[0].materialClass; }, 'materialClass');
 neg('类不在 catalog FAIL', dd => { dd.pieces[0].materialClass = 'unobtanium'; }, '不在 44 类');

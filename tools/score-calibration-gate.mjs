@@ -46,7 +46,7 @@ const clampScale = v => Math.min(CALIBRATION.scale[1],
 
 /** 单分校准: 点值扣 0.4, 区间扣通胀带全宽, 钳制到量表并标注。 */
 export function calibrateScore(selfScore) {
-  if (!(selfScore >= CALIBRATION.scale[0] && selfScore <= CALIBRATION.scale[1])) {
+  if (!Number.isFinite(selfScore) || !(selfScore >= CALIBRATION.scale[0] && selfScore <= CALIBRATION.scale[1])) {
     throw new RangeError(`selfScore ${selfScore} 出五维量表 [1,5]`);
   }
   const rawPoint = selfScore - CALIBRATION.deduction;
@@ -97,13 +97,30 @@ export function scoreCalibrationGate(input = {}) {
   catch (e) { fails.push(e.message); }
 
   // --- 盲评有效性声明 ---
-  const blindDims = input.blindDims ?? null;
+  const validDims = dims => dims && typeof dims === 'object' && !Array.isArray(dims)
+    && Object.keys(dims).length > 0 && Object.values(dims).every(v =>
+      Number.isFinite(v) && v >= CALIBRATION.scale[0] && v <= CALIBRATION.scale[1]);
+  const blindDims = validDims(input.blindDims) ? input.blindDims : null;
+  if (input.blindDims != null && !blindDims)
+    fails.push('blindDims 须为非空维度表，分数须为 [1,5] 有限数');
+  const reviewed = input.reReview?.done === true;
+  if (reviewed && !blindDims) fails.push('复评须有原始 blindDims 和独立盲评声明');
+  if (reviewed && !validDims(input.reReview.blindDims))
+    fails.push('reReview.blindDims 缺失或非法: 复评无分或超出 [1,5]');
+  if (reviewed && blindDims && validDims(input.reReview.blindDims)
+    && Object.keys(blindDims).some(k => !Object.hasOwn(input.reReview.blindDims, k)))
+    fails.push('复评缺少原盲评维度');
+  for (const k of ['mean', 'floor']) {
+    const v = input.delivery?.[k];
+    if (v !== undefined && (!Number.isFinite(v) || v < 1 || v > 5))
+      fails.push('delivery.' + k + ' 必须是 [1,5] 有限数');
+  }
   if (blindDims) {
     const meta = input.blindMeta ?? {};
     if (meta.independent !== true) {
       fails.push('blindDims 未声明 independent=true: 非独立评审不算盲评口径');
     }
-    if ((meta.judges ?? 0) < 2) {
+    if (!Number.isInteger(meta.judges) || meta.judges < 2) {
       warns.push(`盲评 judges=${meta.judges ?? 0} <2: 单评审结论降方向证据 (validation §5)`);
     }
     if (meta.anonymous !== true) warns.push('盲评未声明 anonymous=true');
@@ -111,10 +128,10 @@ export function scoreCalibrationGate(input = {}) {
 
   // --- 自评-盲评差与复评触发 ---
   let diff = null;
-  const effectiveBlind = (input.reReview?.done && input.reReview?.blindDims)
+  const effectiveBlind = (reviewed && blindDims && validDims(input.reReview.blindDims))
     ? input.reReview.blindDims : blindDims;
   if (blindDims && Object.keys(selfDims).length) {
-    const common = Object.keys(selfDims).filter(k => k in blindDims);
+    const common = Object.keys(selfDims).filter(k => Object.hasOwn(blindDims, k));
     if (!common.length) fails.push('selfDims 与 blindDims 无共同维度, 差不可算');
     else {
       const perDim = {};
@@ -128,13 +145,10 @@ export function scoreCalibrationGate(input = {}) {
         maxAbsDiff: perDim[maxAbsDim] };
       const trigger = Math.abs(meanDiff) > CALIBRATION.reReviewThreshold
         || Math.abs(floorDiff) > CALIBRATION.reReviewThreshold;
-      if (trigger && !input.reReview?.done) {
+      if (trigger && !reviewed) {
         fails.push(`RE_REVIEW_REQUIRED: 自评-盲评均值差 ${meanDiff} / 地板维(${floorDim})差 ${floorDiff}, 任一 |差|>${CALIBRATION.reReviewThreshold} 触发复评 (第二 fresh judge), 复评前交付分冻结`);
-      } else if (trigger && input.reReview?.done) {
+      } else if (trigger && reviewed) {
         notes.push(`原差 均值 ${meanDiff}/地板 ${floorDiff} 已复评, 交付口径改用复评盲分, 原差保留入账`);
-        if (!input.reReview.blindDims) {
-          fails.push('reReview.done 但缺 reReview.blindDims: 复评无分不算复评');
-        }
       }
       if (meanDiff > CALIBRATION.inflationBand[1]) {
         warns.push(`均值高估 ${meanDiff} 超通胀带上沿 0.7: 校准常数可能低估, 本轮后回写`);

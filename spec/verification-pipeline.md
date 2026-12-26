@@ -78,6 +78,10 @@ pixel）、`--entry <index.html>`（与 --shot 成对图码绑定）、
 `--jobs n`、`--cache|--no-cache`、
 `--skip Lx --skip-reason <text>`、`--dry-run`（L2 只查入口）、
 `--out <dir>`、`--json`。
+主体与背景同色、色相代理失效时，对 `--shot` 显式加
+`--form-hero-box`。形体门与主体分离门共用 `--subject` 或 declare 的
+`subjectBox`，形体门按 `heroWidth` 或 `heroShare` 对账。声明框缺失
+或非法时保留未通过状态，截图仍需通过主体分离门。
 
 旧入口保留兼容：各门工具与案例库 `rerun.mjs` 独立可跑，
 verify 只聚合不替代；历史定数不被复跑覆盖。
@@ -96,6 +100,32 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
 退出码：0 = PASS/PASS_WITH_WARN，1 = FAIL/PARTIAL，
 2 = BLOCKED/用法/IO。机械 PASS 不代替看图，自评不代替独立评审，
 真实 GPU 未实测一律 UNVERIFIED（SwiftShader 截图时间不是帧时间）。
+
+### 独立 WebGL2 硬件验证
+
+从包根运行，Node 24+，不需要 npm 包。自动查找 Chrome、Edge 或 Chromium，
+可用 `WORLDFORGE_BROWSER` 指定可执行文件路径。每次使用临时浏览器配置，
+通过本机调试端口在空白页执行，结束后清理。默认单测和 verify 均不启动它。
+
+```sh
+node tools/gpu-verify.mjs
+node tools/gpu-verify.mjs --software-control
+```
+
+标准输出为 JSON。核对 renderer 和 backend，软件负对照应见 SwiftShader
+且为 BLOCKED。若负对照仍使用硬件或未创建上下文，不算完成软件反例。
+硬件识别依赖浏览器公开的渲染器名称，先排除已知软件和虚拟后端，
+再匹配已知硬件系列。无法识别时保守阻断。此判定不提供硬件身份证明。
+
+- PASS（0）要求 WebGL2 硬件后端、ocean-gpu 五组程序编译链接成功，
+  FOAM 实绘 512×512，RGBA8 全量回读每通道误差 ≤1，并取得 12 次有效 GPU 计时。
+  上帧泡沫清零，导数贴图 G 为斜坡，预期红通道为 clamp(round((255−G)×1.03),0,255)。
+- FAIL（1）表示编译、链接、绘制、上下文或像素错误。PARTIAL（1）表示硬件绘制通过，
+  计时扩展缺失或有效样本不足。BLOCKED（2）表示软件、未知后端、负对照模式或环境不可用。
+- 预热 5 次，使用 EXT_disjoint_timer_query_webgl2 的 TIME_ELAPSED_EXT，
+  异步读取，丢弃 disjoint、超时和非正值，最多尝试 24 次。报告毫秒原样本、
+  中位数和最近秩 P95。每个样本仅含一次 FOAM 绘制，不含编译、回读、合成或呈现。
+  不外推整场景 FPS，也不替代 L2 案例、人工看帧或独立评审。
 
 ## 4. 堵绕过（全部进通路）
 
@@ -211,10 +241,10 @@ status ∈ PASS/FAIL/WARN/BLOCKED/UNVERIFIED/SKIPPED/CACHED。
     顶层 pieces / `calibration`）；给了 `--declare` 或
     standard/full 却无输入记 UNVERIFIED/PARTIAL 进分母，
     smoke 无 declare 记 SKIPPED 不降级；门 verdict
-    PARTIAL 记 UNVERIFIED 不计 PASS。`assembly-ledger`
+    PARTIAL 记 UNVERIFIED 不计 PASS。材质件省略 role 按 support 强制标定。盲评分须为非空维度表，逐项为 [1,5] 有限数，复评须保留原始独立盲评及其维度。`assembly-ledger`
     item 机械对账 declare `assembly{adaptersUsed[],
     handwritten[]}` + `specsRead[]` 与 `--entry` 实际
-    import：声明用了 entry 没 import FAIL、
+    import（注释、普通字符串和未使用的 importmap 映射不算，重复计入同一件 FAIL）：声明用了 entry 没 import FAIL、
     `assetRoute=hybrid` 零组装 FAIL、`specsRead` 指向
     包内不存在文件 FAIL、实际 import 未入账 WARN；
     组装率 = adaptersUsed/(adaptersUsed+handwritten)

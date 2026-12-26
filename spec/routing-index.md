@@ -175,7 +175,7 @@
 - **反馈审计**：每机制 check/bypass 双对照；PASS 前逐项执行 spec/audit-checklist.md 八项报数值，未做只能 PARTIAL，构造恒等式不算测量、代理量偷换即 FAIL；查全状态连续性、附着碰撞、规格漂移、内容回扣 prompt；交付前亲眼看首帧与诊断帧、五维自评，机械门只判错不判优，两表并列不合并。
 - **修正协议**：按诊断选改动层，机位能解决先换机位，多机位仍读不出回结构；一轮一个机制变量，改前留回滚点，keep/change 限定改动面，逐轮日志假设→改动→验证→去留；画面修正走 VRE 回环（竞争假设单变量淘汰）；两级候选常态化，选优后只修 FAIL；停机三选一。
 - **先验外化**：检索组装带标签资产、依赖闭包打包、漂移机器检查、像素断言+负对照、held-out 防过拟合、预算做成物理定律（spec/prior-externalization.md）。
-- **引擎分层**：spec/ 与 catalog/（44 类材质）引擎无关，先读这层；适配层只有 adapters/threejs/（THREE 注入），移植按 spec/engine-adapter.md 重写生成件、保留纯函数核，MAGE 未适配；tools/ 10 件必备门零依赖 Node；tests/ 纯函数核单测。
+- **引擎分层**：spec/ 与 catalog/（44 类材质）引擎无关，先读这层；适配层只有 adapters/threejs/（THREE 注入），移植按 spec/engine-adapter.md 重写生成件、保留纯函数核，MAGE 未适配；tools/ 11 件必备门使用 Node 内置模块，独立 GPU 验证还需 Chromium 浏览器；tests/ 纯函数核单测。
 
 ## 全流程链总览
 

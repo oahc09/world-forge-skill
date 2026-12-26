@@ -76,6 +76,12 @@ const neg = (name, mutate, needle) => {
   ok(name, rr.verdict === 'FAIL' && rr.fails.some(f => f.includes(needle)),
     JSON.stringify(rr.fails));
 };
+neg('仅复评分不可交付', dd => {
+  dd.reReview = { done: true, blindDims: dd.blindDims };
+  delete dd.blindDims; delete dd.blindMeta;
+}, '原始');
+neg('空盲分 FAIL', dd => { dd.blindDims = {}; }, 'blindDims');
+neg('非数字盲分 FAIL', dd => { dd.blindDims.hook = 'bad'; }, 'blindDims');
 neg('自评原分作交付 FAIL', dd => { dd.delivery = { basis: 'self', mean: 3.24 }; }, '自评原分');
 neg('缺 delivery.basis FAIL', dd => { dd.delivery = { mean: 3.16 }; }, 'delivery.basis');
 neg('盲评口径无盲分 FAIL', dd => { delete dd.blindDims; }, '无分可依');
