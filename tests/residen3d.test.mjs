@@ -1,0 +1,12 @@
+import{test}from'node:test';import assert from'node:assert/strict';
+import{commandPacketAudit,workgroupCullAudit,hiZAudit,rasterTier,stateSplitAudit,uploadRingAudit,gpuTimerAudit,dualTargetAudit,FIREWORK_TYPES,fireworkCoverageAudit,spriteExportAudit}from'../adapters/threejs/detail/residen3d.js';
+test('命令包有界零回读',()=>{assert.equal(commandPacketAudit({bytes:384}).pass,true);assert.equal(commandPacketAudit({bytes:384,stateReadbackBytes:8}).pass,false)});
+test('聚合剔除',()=>{assert.equal(workgroupCullAudit({groups:10,globalAtomics:10,indirectZeroReadback:true}).pass,true);assert.equal(workgroupCullAudit({groups:10,globalAtomics:11,indirectZeroReadback:true}).pass,false)});
+test('HiZ两阶段',()=>{assert.equal(hiZAudit({seedFromPrevVisible:true,sameFrameNewVisible:true}).pass,true);assert.equal(hiZAudit({seedFromPrevVisible:true,sameFrameNewVisible:false}).pass,false)});
+test('光栅三档',()=>{assert.equal(rasterTier(16),'single');assert.equal(rasterTier(100),'coop');assert.equal(rasterTier(9999),'hardware')});
+test('状态拆分守恒',()=>{assert.equal(stateSplitAudit({totalBytes:24,parts:[8,8,8],bufferLimit:16}).pass,true);assert.equal(stateSplitAudit({totalBytes:24,parts:[8,8],bufferLimit:16}).pass,false)});
+test('ring回退',()=>{assert.equal(uploadRingAudit({ringBusy:true,fallback:'writeBuffer'}).pass,true);assert.equal(uploadRingAudit({ringBusy:true}).pass,false)});
+test('计时失效丢弃',()=>{assert.equal(gpuTimerAudit([{start:1,end:2}]).pass,true);assert.equal(gpuTimerAudit([null]).valid,0)});
+test('双目标同源',()=>{assert.equal(dualTargetAudit({sourceHash:'a',cpuHash:'a',gpuHash:'a'}).pass,true);assert.equal(dualTargetAudit({sourceHash:'a',cpuHash:'a',gpuHash:'b'}).pass,false)});
+test('烟花16分型',()=>{assert.equal(FIREWORK_TYPES.length,16);assert.equal(fireworkCoverageAudit(FIREWORK_TYPES).pass,true);assert.equal(fireworkCoverageAudit(['sphere']).pass,false)});
+test('sprite导出契约',()=>{assert.equal(spriteExportAudit({pivot:[.5,1],fps:12,filter:'nearest',transparent:true,seedDeterministic:true,golden:'x'}).pass,true);assert.equal(spriteExportAudit({fps:12}).pass,false)});

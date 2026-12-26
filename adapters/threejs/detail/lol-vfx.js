@@ -92,3 +92,56 @@ export function shapeNoiseAudit({detailDensity=0,silhouetteClarity=1,
   const verdict=detailDensity>0.7&&silhouetteClarity<0.6?
     'fail-detail-noise':streakAligned===false?'fail-no-directional-streak':'ok';
   return{streakAligned,verdict}}
+// 8. Full-guide re-read 2026-12-25: value pushed to the magic centre,
+// glow/illumination conveys motion+direction+duration, manual dark
+// backdrop is a rationed focus trick (overuse fights teamfight peers).
+export function illuminationAudit({centerValue=0,edgeValue=0,glow=0,
+  darkBackdrops=0,backdropBudget=1}={}){
+  fin(centerValue,'center');fin(edgeValue,'edge');fin(glow,'glow');
+  fin(darkBackdrops,'backdrops');
+  const verdict=centerValue<=edgeValue?'fail-no-value-centre':
+    glow<=0?'fail-no-illumination':
+    darkBackdrops>backdropBudget?'fail-dark-backdrop-overuse':'ok';
+  return{centerLead:centerValue-edgeValue,verdict}}
+// 9. Theme palettes codified (names only, no palette values copied);
+// ally/enemy indicators keep fixed hue families; champion VFX span
+// wider than its model in value and saturation.
+export const VFX_THEMES=['void','poison','heal','frost','gunpowder',
+  'arcane','shadow-isle','nature','celestial','wind','hextech','water'];
+export function themePaletteAudit({theme,indicator,vfxSpan=0,modelSpan=0}={}){
+  fin(vfxSpan,'vfxSpan');fin(modelSpan,'modelSpan');
+  const known=VFX_THEMES.includes(theme);
+  const indOk=indicator===undefined||indicator==='ally-blue'||
+    indicator==='enemy-red';
+  const verdict=!known?'fail-unknown-theme':!indOk?'fail-indicator-hue':
+    vfxSpan<=modelSpan?'fail-vfx-span-not-wider-than-model':'ok';
+  return{known,verdict}}
+// 10. Hand-painted concise detail, soft+sharp mix; photographic or
+// superfluous detail reads as noise.
+export function handPaintedAudit({photoTexture=false,softShare=0,
+  sharpShare=0,detailDensity=0}={}){
+  fin(softShare,'soft');fin(sharpShare,'sharp');fin(detailDensity,'detail');
+  const verdict=photoTexture?'fail-photo-texture':
+    softShare<=0||sharpShare<=0?'fail-no-soft-sharp-mix':
+    detailDensity>0.7?'fail-superfluous-detail':'ok';
+  return{verdict}}
+// 11. Visual timer: charge indicator communicates range AND remaining
+// time, progress monotonic; fading energy must move at least one of
+// value/hue/saturation/opacity/size.
+export function visualTimerAudit({progress=[],showsRange=false,
+  showsTime=false,fadeChannels={}}={}){
+  const mono=progress.every((v,i)=>i===0||v>=progress[i-1]-1e-9);
+  const moved=Object.values(fadeChannels).filter(v=>fin(v,'fade')>0).length;
+  const verdict=!showsRange||!showsTime?'fail-timer-incomplete':
+    !mono?'fail-timer-not-monotonic':
+    moved===0?'fail-fade-no-channel-moves':'ok';
+  return{mono,moved,verdict}}
+// 12. Accurate movement (gravity/wind influence sign) and linger:
+// high peak opacity plus long linger dominates the same space.
+export function movementLingerAudit({influence=0,expectedSign=1,
+  peakOpacity=0,linger=0,lingerBudget=0.5}={}){
+  fin(influence,'influence');fin(peakOpacity,'peakOpacity');fin(linger,'linger');
+  const signOk=influence===0||Math.sign(influence)===Math.sign(expectedSign);
+  const verdict=!signOk?'fail-influence-wrong-direction':
+    peakOpacity>=0.8&&linger>lingerBudget?'fail-linger-dominates':'ok';
+  return{signOk,verdict}}

@@ -41,9 +41,9 @@ evidence-archive/worldforge-package/，包内 0 图。
 ### 材质与表面
 
 - materials/material-router @approx — 材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/木屏风长椅/配角太饱和抢hero：44类匹配（matchMaterial+makeMaterial+tileMeters 标定+visibilityAudit）；染色发暗 opts.targetColor（旧 color 是乘子）/desaturate/saturationAudit；金属反射配 filament-system/lighting makeEnvIBL
-- materials/nature @approx — 自然10类（天空/草/冰/雪/水/叶/沙/泥/石/木）程序化场，同源派生三图+AO；无直引单测
-- materials/built @approx — 建筑12类（墙/砖/瓦/混凝土/沥青/大理石/金属/锈/玻璃/塑料/橡胶/陶瓷）同上，含 tile variant 与 metal F0 色表；无直引单测
-- materials/organic @approx — 有机10类（织物/皮肤/毛发/兽毛/皮革/纸/羽毛/骨/贝壳/蜡玉）同上，含 tent 面板缝 variant 与饱和保护；无直引单测
+- materials/nature @approx — 自然10类（天空/草/冰/雪/水/叶/沙/泥/石/木）程序化场，同源派生三图+AO
+- materials/built @approx — 建筑12类（墙/砖/瓦/混凝土/沥青/大理石/金属/锈/玻璃/塑料/橡胶/陶瓷）同上，含 tile variant 与 metal F0 色表
+- materials/organic @approx — 有机10类（织物/皮肤/毛发/兽毛/皮革/纸/羽毛/骨/贝壳/蜡玉）同上，含 tent 面板缝 variant 与饱和保护
 - materials/extended @approx — 宝石/碳纤维/车漆/眼睛/牙齿/指甲/果皮/油膜/肥皂泡/丝绸/天鹅绒/牛仔扩展 12 类+SSS五预设+分层风化 layeredWeathering+背光透射 translucencyTerm（2026-12-22 PBR全覆盖，Filament参数口径）；测:material-extended
 - detail/filament-brdf @bound — BRDF能量账/白炉超能/扩展瓣分账(sheen/clearcoat方向反照率LUT双程衰减)：Filament模型族纯核（GGX/Smith相关/Kelemen清漆/Charlie绒面/aniso GGX/wrap SSS/薄膜Airy/Cauchy色散/Beer/Burley剖面/毛发双带）+evaluateFilamentBRDF+furnaceIntegral方向反照率积分（spec/material-extensions §9）；测:filament-brdf
 - detail/openpbr @bound PARTIAL — 材质跨引擎对不上/粉体掠射平/金属边缘过亮/有色清漆不染色/清漆下变暗/薄壁纸叶透光：OpenPBR 补瓣纯核（EON 粗糙漫反射/F82 金属边缘/coat 吸收+变暗+粗糙化+TIR 修正/specular_weight IOR 调制/SSS·透射体积系数/Abbe 色散/薄壁/层权重树/Filament 双向转换带 lossy 清单，spec/openpbr-mechanisms，ASWF 规范只读原创实现）；测:openpbr 22项/未实渲未独立评审
@@ -55,8 +55,8 @@ evidence-archive/worldforge-package/，包内 0 图。
 - systems/building-material-system @approx — 建筑材质：挂板/灰泥/砖/瓦/木构/石基/窗棂 glassWindow/金属/墙根积尘/树冠，tile 标定；形体 forms/building
 - systems/tech-detail-system @approx — PCB/主板/走线/芯片/机箱/面板刻字/线缆/散热鳍片/科技细节：布线/引脚/刻字/线缆/鳍片五链审计，densityPlan
 - systems/tissue-system @approx — 皮肤塑料/耳不透光/无血色/毛发钢丝刷/羽毛不变色/鳞片瓷砖：SSS+背光透射/黑色素×血红蛋白/毛流场/羽序+iridescence/叠瓦鳞片（spec/biological-assets §13）
-- detail/pattern-texture @bound — 锦鲤斑纹/鱼鳞/樱瓣/羽纹：baseColor 花纹层；无直引单测
-- detail/uv-pole @bound — 球面贴图极点挤压/接缝：藏面/立方体 UV/三平面；无直引单测
+- detail/pattern-texture @bound — 锦鲤斑纹/鱼鳞/樱瓣/羽纹：baseColor 花纹层；测:pattern-texture（直引锁定 fbm 归一已知缺陷现状，黑占 67–91% 未修，见 spec/detail-polish R2）
+- detail/uv-pole @bound — 球面贴图极点挤压/接缝：藏面/立方体 UV/三平面
 - detail/material-effects @bound PARTIAL — 敌人消失无边/轮廓不亮/快速外观预览/水流条纹跳变/岩石 UV 拉伸/油膜无彩：溶解切除+存活侧边/菲涅尔边光/MatCap 程序捕获/流向双相位/三平面采样/薄膜干涉六纯核+declare 审计（spec/gamedev-material-mechanisms，csdjk/GameDev-AI MIT 只学机制原创实现）；测:material-effects 16项/实渲 validation/gamedev-material-20261221/未独立评审;2026-12-22深挖:NaN fail-closed+薄膜改Airy物理反射率(旧sin²归一通道和峰值2.89违能量账)+溶解t=1端点+rim补depthTest
 - detail/gem-polish @exact PARTIAL — 原石研磨:物体空间四账场+粗/细双工具门控+过磨heat预警永久云双账鉴定+引导质心转位+星光/猫眼/变彩/条纹光学核+图鉴宝石箱锁定账(spec/gem-polish-mechanisms,frontiergamesひとつぶ介绍文只读原创);测:gem-polish 10项/未实渲
 - detail/watercraft @approx PARTIAL — 水上摩托:喷射转向(无油门不转向)+滑行抬升吃水+波面腾空弹道+特技账(整圈对齐才计分)+点按跳长按加速消歧+水花发射账+三模式检查点计圈漂浮物散布(spec/blue-velocity-mechanisms,bluevelocity介绍文只读原创);测:watercraft 10项/未实渲
@@ -97,6 +97,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/foods @approx PARTIAL — 程序化食物状态账:plan/build分离/年代错置门/cook绝对量厚滞后湿法不褐变/age绝对量易腐率/状态向量最未熟部件/pantry共享一菜一draw/挂货环高/空闲纪律(spec/foods-mechanisms,maxliebscher/FoodsJS MIT只读原创);测:foods 9项/未实渲
 - detail/lakeside-fireworks @approx PARTIAL — 湖畔像素烟花:像素量化/调色板守恒/弹体生命周期/波场倒影/爆光耦合/小镇分层/终幕预算(spec/lakeside-fireworks-mechanisms,原站空壳题材通则原创);测:lakeside-fireworks 7项/未实渲
 - detail/atlas5-polish @approx PARTIAL — 图谱五例三轮打磨审计:贴坡符号/亮面积剂量/post管线/表面约定/贴花排序/飞溅三群/噪声值域/streak轴/徽章化/色相跨度/体积三层/扇缘渐隐(spec/atlas5-polish-mechanisms);测:atlas5-polish 12项/案例实渲亲眼,无独立评审
+- detail/nano-code2video @approx PARTIAL — 深挖与评审闭环:深挖分母审计/票据验真同图平票/评审校准禁用/没看三态/发现账本+变差扣噪声/QC计划解释/保护值解锁+保留守卫/等待状态机/省票穷举+密度门选举/估算缩放+用量分账/brief契约/关时逐字节+具名豁免+窄放行(spec/nano-code2video-mechanisms,NVlabs/nanolize Apache-2.0只读深挖原创);测:nano-code2video 12项/未实渲
 - detail/nanolize @approx PARTIAL — 重写防火墙与影片验收:四角色防火墙/敲除验证冻结检查/未跑记缺口/通过绑定确切文件/修复有界功能先于压缩/product=video visual-exact-tolerance三档/trace need-set/隐藏值空间/双版本同步拖杆mesh-final/瘦身复用序永不砍(spec/nanolize-mechanisms,NVlabs/nanolize Apache-2.0只读原创);测:nanolize 12项/未实渲
 - detail/loop30-polish @approx PARTIAL — 30轮循环打磨:目标锁序/剂量阶梯/keep回滚/逐例地板护栏/统计接近分(spec/loop30-polish-mechanisms);测:loop30-polish 9项/atlas10实跑30轮,无独立评审
 - detail/loop10-density @approx PARTIAL — 密度/形体10轮:目标锁序/边缘饱和判定路由form/回滚记账(spec/loop10-density-mechanisms);测:loop10-density 6项/atlas10实跑10轮,无独立评审
@@ -108,25 +109,43 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/shot-elements @bound PARTIAL — 光晕鬼影贴同侧/参数曲面翻转/构建无排程/嵌套介质无色散账/液滴形错/VAT无预算/体积降级无账/转场权重塌/SDF文字糊：光晕轴线鬼影+横条/环结管面平行标架/裁剪扫过错峰/Cauchy+Snell链+Beer+降级阶梯/球冠+Bond+弯月面/VAT布局量化插值/体积透射与TAA预算/转场权重守恒/SDF覆盖+MSDF中值+declare审计（spec/shot-element-mechanisms，用户分镜头对照表原创实现）；测:shot-elements/实渲 validation/shot-elements-20261221/未独立评审
 - detail/perceptual-kernels @bound PARTIAL — hero远景打架/循环跳变/虹彩贴渐变/视听不同步：交接权重+预乘合成+weather四通道/单相位时钟+分潮+闭合门/光谱错位+等值带+对数揭示/感知波包+步态逆解+分层快门（spec/perceptual-world-mechanisms，四链接只学机制原创实现）；测:perceptual-kernels/实渲 validation/perceptual-20261221/未独立评审
 - detail/pipeline-contracts @bound PARTIAL — 坐标镜像法线全反/诊断散图缺帧无账/优化快而坏/合片单位漂移：基行列式手性+declare审计/拼接板布局完整性+关键帧覆盖/SSIM+双门+瓶颈树/镜头元数据+音画对齐（spec/pipeline-contracts，六技能框架只补真缺口原创实现）；测:pipeline-contracts/实渲 validation/pipeline-contracts-20261221/未独立评审
-- detail/smooth-normals @bound — 刻面感/硬边发软：角度加权+折痕角；无直引单测
-- detail/surface-relief @bound — 法线无感/塑料面/texel不一：起伏分档+频率三带+密度统一；无直引单测
+- detail/smooth-normals @bound — 刻面感/硬边发软：角度加权+折痕角
+- detail/surface-relief @bound — 法线无感/塑料面/texel不一：起伏分档+频率三带+密度统一
 - detail/detail-audit @bound PARTIAL — 机制齐画面平/平涂大面/接触发飘/色彩硬切：像素审计纯核（边缘密度/微纹理中位/平涂块占比/过渡:硬边比/接触压暗比，主体裁框防负空间误判，spec/detail-polish R31）；测:detail-audit 5项/10例基线 validation/detail-polish-20261222/未独立评审
-- detail/water-body @bound — 水面平涂蓝/泡沫牛奶：菲涅尔+Beer 深度+色散波谱（与 water-system 光学核分工）；无直引单测
+- detail/water-body @bound — 水面平涂蓝/泡沫牛奶：菲涅尔+Beer 深度+色散波谱（与 water-system 光学核分工）
 - detail/water-style @bound PARTIAL — 风格化水无量化/湿边压暗/雨环无定量：色带量化+行进泡沫线+湿面三态+雨环密度+Cox-Munk闪光+water declare门（spec/water-rendering §20）；测:scale-water-color/未独立评审;2026-12-22深挖:色带value越界修+湿面数值连续化+Cox-Munk双分量+declare全字段表
 - detail/water-heightfield @bound PARTIAL — 解析波无耦合状态/焦散不同步：波动方程高度场(h/v状态+CFL+边界声明)+冲量/排开体积耦合+微分面积焦散C2.5+Snell/TIR解析折射（spec/water-rendering §21，evanw/webgl-water 机制提炼原创实现）；测:water-heightfield 19项/未独立评审;2026-12-22深挖:边界三态全实现+零均值冲量防净动量漂移+离散能量账+边缘法线斜率修+参数fail-closed
-- detail/caustics @approx — 水底平涂/无焦散：voronoi 亮网+深度衰减；无直引单测
+- detail/water-lab @approx PARTIAL — 分层拆解与双求解器账:开关DAG记忆/巡游一步一层/模拟视图分离/双求解器同源镜像/溅水体积/折射偏移/焦散近似声明/泡沫含气/喷雾片到滴/尺度分离/机位对照(spec/water-lab-mechanisms,dxu/water-shader-lab MIT只读原创);测:water-lab 10项/未实渲
+- detail/cloth-lab @approx PARTIAL — 垂坠参考工作室账:XPBD子步不变/系带释放/裁切拓扑撤销/透肤denier-Fresnel/morph-SDF同步/多pass对齐/本地导入隐私/棚光隔离(spec/cloth-lab-mechanisms,aronhy/clothlab-3d专有只读README原创);测:cloth-lab 8项/未实渲
+- detail/silhouette-anchor @bound PARTIAL — 主体团块/等距齿/散布充数:六类主体各5比例锚点(estimated只记比例)+剪影门(占幅/三级起伏/等距齿/负空间)+语义预算(10语义件散布<=20%)(spec/silhouette-anchor-mechanisms,原创);测:silhouette-anchor 7项/未实渲,held-out剪影盲评未真跑
+- detail/stunning-pipeline @approx PARTIAL — 程序化材质平/构图无锚:参考构图+CC0真实PBR/HDRI+盲选判定纯核(blindVerdict/pipelineAudit)(spec/stunning-pipeline-mechanisms,blind3用户盲选3/3);测:stunning-pipeline 5项/样本小单评审非真GPU
+- detail/world-director @bound PARTIAL — Ada/Opus机制在包里生成时查不到:六导演意图路由(编辑保全/导演力/乐谱卡点/身份守恒/世界复用/惊艳默认)→必读规格/必组装纯核/declare必填+计划审计fail-closed,复用film-score/stunning-pipeline本体判定(spec/world-director-mechanisms);测:world-director 12项/未实渲
+- detail/astra-studio @bound PARTIAL — 规则膨胀/档位乱选/上下文爆/长跑烧钱/静帧骗人:规则审计KEEP/TEST/CUT安全单列+effort阶段路由+上下文悬崖交接+缓存前缀冻结+看片QA五查第二遍停机+persistent准入转向+brief七问(spec/astra-studio-mechanisms,@imryven长文提炼原创);测:astra-studio 9项/未真跑
+- detail/skill-eval @bound PARTIAL — 技能自评:规格重复孤儿审计/装载预算对宿主上限/配对增益账/合成题集门/目录分母快照(spec/skill-eval-mechanisms,NVIDIA SkillEvaluator方法原创,Tier2/3未跑);测:skill-eval/未实渲/未独立评审
+- detail/frost-shatter @bound PARTIAL — 冰封人物破冰:覆盖序脸最后/壳厚剪影/胸口裂源传播/裂纹分级/碎片守恒/揭示同步/残霜半衰/四态重置(spec/frost-shatter-mechanisms,原站空壳源码未逐行深读按公开描述原创);测:frost-shatter 8项/未实渲
+- detail/cozywater @approx PARTIAL — 舒适水:解析碎浪列/携带泡沫图/蕾丝秩场/calm派生/涟漪色散重组/风区强制/CPU-GPU孪生/多水体所有权/岸线一图三用/尾流预算轨迹/偶极patch(spec/cozywater-mechanisms,LeanEntropy/cozywater MIT只读原创;strata/quartz两站BLOCKED登记);测:cozywater 11项/未实渲
+- detail/matsynth @approx PARTIAL — 形成过程材质:年龄开裂/沉积层序/节理T交点/语义副产品/栈一致性oracle/谱距分位校准拟合分阶段/整块切面burn-wet/足迹平均近远恒定/雪光学/sun-time间隔/描摹双网/事件脏矩形体积守恒/面板相切填充整数收口/接缝藏暗结分辨率(spec/matsynth-mechanisms,xirtus/Matsynth MPL-2.0只读原创);测:matsynth 16项/未实渲
+- detail/stylized-water @approx PARTIAL — 风格化水:look稀疏差分/焦散语义重映射/像素足迹守卫/浮盖清盖/九点波/16tile patch上传/冲击配对/水片应变破裂/深度描边/滑动打断/镜像回退(spec/stylized-water-mechanisms,dxu/wobble-fx MIT只读原创);测:stylized-water 13项/未实渲
+- detail/browser-code-evidence @bound PARTIAL — 浏览器加载代码证据:五档越档/分母先行/运行态标记/未授权镜像禁用/分母冲突并列/能力门/变体分母/目标URL(spec/browser-code-evidence-mechanisms);测:browser-code-evidence 8项/未实渲
+- detail/residen3d @bound PARTIAL — GPU常驻命令包/workgroup聚合剔除/两阶段HiZ/compute光栅三档/状态拆分/ring回退/计时失效/单源双目标/烟花16分型/sprite导出(spec/residen3d-mechanisms);测:residen3d 10项/未实渲
+- detail/vols-gs @approx PARTIAL — 体积SSS有限体积扩散求解/非局部判据/绕数占用归一/面电导/首散射/单散射/菲涅耳透射/传输基/OLAT/分阶段/伴随账(spec/vols-gs-mechanisms);测:vols-gs 11项/未实渲
+- detail/clearwater-fish @bound PARTIAL — 鱼类图鉴:分母/三态/分件/出没/分账/重复/可读(spec/clearwater-fish-mechanisms,空壳只核36种7巨型);测:clearwater-fish 7项/未实渲
+- detail/night-pool @bound PARTIAL — 夜泳池:暗预算/单源耦合/静水/唇高/反射焦散/加载/夜色(spec/night-pool-mechanisms,空壳只核标题);测:night-pool 7项/未实渲
+- detail/filament-lab @bound PARTIAL — 织物实验室:张力同源/破口阈值/复原/消歧/回弹/隔离/环境/反馈(spec/filament-lab-mechanisms,空壳+公开介绍);测:filament-lab 7项/未实渲
+- detail/material-calibration @approx PARTIAL — 材质全开满没重点/高光到处抢戏:六招牌材质(雪/车漆/毛发/皮肤/金属/玻璃)hero/support剂量区间(estimated未对真实照片标定)+招牌规则(每例一极致其余降档)+高光预算(最亮1%质心落主体框)(spec/material-calibration-mechanisms,惊艳计划第3步原创);测:material-calibration 7项/未实渲未独立评审
+- detail/caustics @approx — 水底平涂/无焦散：voronoi 亮网+深度衰减
 - detail/sat-lum @bound — 饱和回收过暗/hiSat差量级/饱和住暗带：饱和×亮度联动（gain 反解+min crush 同轮，satLumVerdict 三判，spec/color-and-light §12）；数值 COUPLED 但盲评 glass 输/pelican 平，不叠终版
-- helpers/reflector @exact — 真平面倒影主推原语，自叠 tint/扰动；一般水面 water-system；无直引单测
-- helpers/envmap-darkband @bound — 降格棚拍窗条档；环境反射主推 lighting makeEnvIBL；无直引单测
-- materials/presets/water @bound — 降格开箱近似（远景/原型）；主推 water-system/reflector；无直引单测
-- materials/presets/water-curtain @approx — 瀑布/水帘；无直引单测
+- helpers/reflector @exact — 真平面倒影主推原语，自叠 tint/扰动；一般水面 water-system
+- helpers/envmap-darkband @bound — 降格棚拍窗条档；环境反射主推 lighting makeEnvIBL
+- materials/presets/water @bound — 降格开箱近似（远景/原型）；主推 water-system/reflector
+- materials/presets/water-curtain @approx — 瀑布/水帘
 
 ### 光照、阴影、后期、天空
 
 - systems/lighting @bound — 布光/光色/主体剪影化/阴影糊飘/金属纯黑/曝光随手：三点+accent+fitShadow+makeEnvIBL（环境光主推，sunDir 同源+PMREM）+EV+预算；接触影 contact-patch，本件版 deprecated 转发
-- systems/skybox @bound — 天空/黄昏/夜空/背景单调/天空空/无云无星主推：渐变+日月盘+fbm 云+星空银河+预设；无直引单测
-- helpers/gradient-sky @bound — 降格极简档：纯渐变+太阳盘，低预算/背景大半被遮；主推 skybox；无直引单测
-- helpers/emissive-ladder @bound — 灯/窗/发光核心；无直引单测
+- systems/skybox @bound — 天空/黄昏/夜空/背景单调/天空空/无云无星主推：渐变+日月盘+fbm 云+星空银河+预设
+- helpers/gradient-sky @bound — 降格极简档：纯渐变+太阳盘，低预算/背景大半被遮；主推 skybox
+- helpers/emissive-ladder @bound — 灯/窗/发光核心
 - systems/ambient-system @approx — 环境光洗白/草地荧光平色/阴影侧同亮：半球梯度+逐材质 env 标定+邻近遮蔽烘焙+预算分账+AO 进深衰减
 - systems/gi-system @approx — 阴影侧均匀灰/彩墙不染色/无全局光照：SH 探针网格+AABB 漏光治理+逐顶点采样+一次反弹+自动曝光，HDR 捕获
 - systems/post-system @bound — 反射为空/接触发飘/锯齿/溢光/画面太锐太干：cubemap IBL+接触 AO+SSAO+DOF+bloom+暗角颗粒+FXAA+可选黑洞透镜扭曲/冲击帧反相色差（opt-in 默认关，§1.11/§54）；测:particle-post 79
@@ -157,23 +176,23 @@ evidence-archive/worldforge-package/，包内 0 图。
 
 ### 植被、地面、环境
 
-- systems/vegetation-system @approx — 竹林/叶/树冠/植被：花/灌木/阔叶/针叶/垂柳/睡莲/芦苇+密度散布，bambooGeo 竹节；叶材质 material-router；无直引单测（历史计数未随包）
+- systems/vegetation-system @approx — 竹林/叶/树冠/植被：花/灌木/阔叶/针叶/垂柳/睡莲/芦苇+密度散布，bambooGeo 竹节；叶材质 material-router
 - systems/canopy @approx PARTIAL — 叶幕成墙/森林林隙/天空窗口/逆光透叶/林下光斑光束：六级层级+空隙四类+canopyMetrics+tau 场三用（光斑/干光/光束）+LOD 子集（spec/canopy-system）；测:canopy/实渲对照/未独立盲评；单株 forms/tree，层塔 forms/pine，低模 vegetation-system
 - systems/grass-system @approx — 草/草原/草簇/草地尖刺：Bezier 叶+相机锚定实例网格+风/SSS/根 AO；近景簇 forms/grass-clump
 - systems/environment-field @approx PARTIAL — 环境场单一事实源：高度/坡度/距水/tau/湿度/散布势+channels/墙脚·路径·背风势工厂（spec/ground-contact-system）；测:ground-contact/实渲自盲（包外 validation/ground6-20261218）/非真独立评审，GPU UNVERIFIED
 - systems/ground-contact @approx PARTIAL — 地面单色平/树岩插地/水岸硬切/落叶苔藓碎石散布：多尺度地表+heightFn 位移+板根接触+水位湿带/pathBand+环境散布（kinds 可注入），dose=0 bypass（同上）；测:ground-contact/实渲自盲（同上）/非真独立评审，GPU UNVERIFIED；方向接触影仍 contact-patch，剖面地形 detail/section-terrain
-- detail/instance-gradient @bound — 散布均匀/复制感：焦点密远疏；无直引单测
-- detail/vegetation-audit @bound — 植被复制锥/同绿/果冻风：簇密度+色差+投影 LOD+风去相关；无直引单测
-- detail/section-terrain @bound — diorama地形/浮岛块：草顶+地层剖面；无直引单测
+- detail/instance-gradient @bound — 散布均匀/复制感：焦点密远疏
+- detail/vegetation-audit @bound — 植被复制锥/同绿/果冻风：簇密度+色差+投影 LOD+风去相关
+- detail/section-terrain @bound — diorama地形/浮岛块：草顶+地层剖面
 - systems/dune-dust @approx PARTIAL — 沙丘/沙漠脊线/沙尘暴/尘墙：非对称剖面迎风缓背风陡+蜿蜒脊线+尘墙粒子/slab（spec/coverage-gaps §3）；测:coverage-gaps/已实渲标定 2026-12-17/盲评不摘（天空竖直硬缝待修，spec/evidence-ledger §9）
 
 ### 形体
 
-- forms/pine @approx — 松/云杉/针叶林（3 变体）；无直引单测
-- forms/palm @approx — 棕榈/椰子树；无直引单测
+- forms/pine @approx — 松/云杉/针叶林（3 变体）
+- forms/palm @approx — 棕榈/椰子树
 - forms/tree @approx — 阔叶树/橡树/柳树/伞冠/秋色树/参数化乔木：recipe 四冠形+四级枝序+体素 AO+秋色+结构 LOD（spec/vegetation-and-forms §37）；2026-12-18 盲评后不标 PARTIAL（单场景，跨题待复核）
-- forms/person @approx — 人物/行人/商队（4 姿态）；无直引单测
-- forms/camel @approx — 骆驼/驼队（stand/kneel）；无直引单测
+- forms/person @approx — 人物/行人/商队（4 姿态）
+- forms/camel @approx — 骆驼/驼队（stand/kneel）
 - forms/tent @approx — 帐篷/营地/野营：A 形脊杆双坡微垂/三角端门洞/风绳地钉/地布/缝线
 - forms/boat @approx — 船/渔船/救生艇/小艇：站位放样船体（艏窄平艉+舷弧上翘+V 剖面+舷缘压条），禁椭球加锥头
 - forms/distant-ridge @approx — 远景雪峰/山脊/雪山背景/锥体山/等高线纹：多峰非对称+鞍部+支脉，ridged fbm，雪线三因子非锥帽，分带色+大气透视，剪影审计含负对照
@@ -197,12 +216,12 @@ evidence-archive/worldforge-package/，包内 0 图。
 - systems/membrane-topology @approx PARTIAL — 膜融合/细胞融合/拓扑手术/颈部扩张：切帽缝合/边翻转 Delaunay/Helfrich 能/体积松弛/meshStats 验收（同上 #9）；测:membrane-topology/实渲（同上）/未独立盲评；静态薄膜 organic-surface
 - systems/portal-gates @approx PARTIAL — 传送门/昼夜门/奇偶时段门/状态变换门：奇偶门 parityAt+状态变换门刚性标架+CPU 光追三模式（同上 #15/#29）；测:portal-gates/实渲（同上）/未独立盲评，平面孔径、门框阴影未耦合
 - systems/flower-organ @approx PARTIAL — 花器官：瓣面门控/共享喉部/free 释放/层归一化+落座+接触压平+黄金角（spec/camellia-mechanisms）；测:camellia-kernels/held-out 木槿实渲（包外 validation/camellia-20261219）/未独立评审，真 GPU UNVERIFIED
-- detail/jellyfish @approx — 水母伞体pinwheel/伞内空/触须直棍：参数曲面伞+器官 shader+Fresnel+ribbon 触须，单题范例不强化；通用机制已提炼 organic/branch/thickness；无直引单测
-- detail/feather-layer @approx — 鸟翼团块/羽面平：羽片瓦叠布局；无直引单测
-- detail/timber-kit @bound — 建筑扁平/木构缺席：柱梁斜撑椽挂板；无直引单测
-- detail/proportion @bound — 玩偶感/团块形体/比例错：头身比+部件比+轮廓收分；无直引单测
+- detail/jellyfish @approx — 水母伞体pinwheel/伞内空/触须直棍：参数曲面伞+器官 shader+Fresnel+ribbon 触须，单题范例不强化；通用机制已提炼 organic/branch/thickness
+- detail/feather-layer @approx — 鸟翼团块/羽面平：羽片瓦叠布局
+- detail/timber-kit @bound — 建筑扁平/木构缺席：柱梁斜撑椽挂板
+- detail/proportion @bound — 玩偶感/团块形体/比例错：头身比+部件比+轮廓收分
 - detail/scale-audit @bound PARTIAL — 场景读作模型/绝对尺度缺失：尺度锚+熟悉尺寸表+层级阶梯+地平线比+透视压缩比+夸张成族+Froude运动尺度（spec/visual-design §8）；测:scale-water-color/未独立评审，起始带 tuned;2026-12-22深挖:地平线比改精确正切式(旧小角近似误差31%)+锚假OK全堵+阶梯GAP+scalePlan总闸
-- detail/person-pose @bound — 人物站桩锥袍/视线丢：关节限位+对立式+重心+视线；无直引单测
+- detail/person-pose @bound — 人物站桩锥袍/视线丢：关节限位+对立式+重心+视线
 - detail/animal-gait @bound — 动物滑步/蹦跳：相位表+滑步判+躯干起伏；四足相位表在此，步态执行 leg-locomotion
 - detail/leg-locomotion @approx PARTIAL — 步态执行：位移驱动相位/足端轨迹/相位表/二连杆 IK/滑步比（spec/astra-gallery-mechanisms §2）；测:leg-locomotion/步态姿态子集已实渲一题、行走时序未验/未独立评审
 - detail/thin-sheet @approx PARTIAL — 薄片散射/shadow-through/介质状态机/薄壳出口/owner 栅格+接缝 BFS；测:camellia-kernels/held-out 实渲（包外 validation/camellia-20261219）/未独立评审，真 GPU UNVERIFIED
@@ -243,7 +262,7 @@ evidence-archive/worldforge-package/，包内 0 图。
 - systems/audio-scape @approx PARTIAL — 环境音/脚步/引擎音/合成混响/双耳/音景预设/记谱：噪声/biquad 环境床/钟声/嗓音/引擎音/材质脚步/街谷混响/双耳/遮挡/混音表/记谱（同上 §4）；测:audio-scape/未实渲（仅信号统计）/未独立评审，听感 UNVERIFIED；近岸冲流专用 swash-audio
 - systems/quality-governor @approx PARTIAL — 掉帧/自适应分辨率/低配机/空闲停渲：像素预算/非对称调速+驻留/低配判定/省流不预载/空闲跳帧（同上 §5）；测:quality-governor/未实渲/未独立评审，阈值起始带无真机数据；静态预算档 detail/perf-budget
 - systems/camera-feel @approx PARTIAL — 跟随镜头/相机穿地/被山挡/UI挡主体/竖屏视野：三通道跟随/路样条前瞻/防穿地/地形前馈/宽高比 FOV/负空间/OBB 净空（同上 §6）；测:camera-feel/取景子集（chaseStep+aspectFov）已实渲、运动手感未验/未独立评审；机位表 helpers/camera-table，漂移手持 motion-system
-- helpers/camera-table @bound — 镜头/跑酷机位表；无直引单测
+- helpers/camera-table @bound — 镜头/跑酷机位表
 - systems/motion-system @approx — 循环相位/弹簧/风场/视差/镜头路径/涟漪/帧序列指标
 - systems/exact-loop @approx — 螺旋/自相似/年龄生命周期/烘焙容差/onset 场/焦散解析（spec/codevember-mechanisms）
 - systems/lod-system @approx — 屏占比/距离 LOD+迟滞+分档 apply；只救实例型场景，合并型切不动 draw
@@ -257,22 +276,22 @@ evidence-archive/worldforge-package/，包内 0 图。
 
 - systems/diagnostic-views @approx — 灰模形体最终帧消失/透明吞内层/自发光洗白/辉光柔化/不知在哪层丢的：十模式诊断（轮廓/灰模/法线/深度/基础色/直接光/镜面/透射/无辉光/最终）+定位+保留判定（spec/diagnostic-views）；真 GPU/bloom 本体 UNVERIFIED
 - systems/surface-quality @approx — 灰模硬折线/曲面质量/采样不足/自相交/法线跳变：auditSurfaceQuality 六项（曲率/三角质量/法线接缝/自相交粗筛/屏边长/剪影转角），阈值 tuned，热力顶点色；无相机屏边/剪影 UNVERIFIED 不冒充 PASS
-- detail/density-budget @bound — 细节稀疏/平涂/密度分配：投影面积分档+全场硬顶；无直引单测
-- detail/composition-anchor @bound — 构图漂移/地平线劈半/主体贴边：三分锚点+占比+边距；无直引单测
+- detail/density-budget @bound — 细节稀疏/平涂/密度分配：投影面积分档+全场硬顶
+- detail/composition-anchor @bound — 构图漂移/地平线劈半/主体贴边：三分锚点+占比+边距
 - detail/composition-balance @approx — 非对称失衡/一侧塌空/镜像失效：视觉重量力矩+配重迁移计划
 - detail/color-order @bound — 色彩互抢/全场高饱和：60-30-10+饱和预算+冷暖
 - detail/oklch @exact PARTIAL — HSL门不均匀/color script缺失/色盲零覆盖：OKLCH转换+色相直方图+Machado CVD模拟+保留色+强调色漂移（spec/color-and-light §14）；测:scale-water-color 27项/未独立评审，真人CVD UNVERIFIED;2026-12-22深挖:CVD距离改Oklab欧氏+保留色环绕带+逆变换/色域映射补齐
 - detail/value-gradient @bound — 贴纸感/无纵深：三层步进>=0.12+空气透视
 - detail/motion-beat @bound — 动画飘/接触不落地/循环跳：帧表+五缓动+接缝审计；空输入真空判定残项见 catalog/test-coverage.md §2
-- detail/style-unity @bound — 风格混搭/卡通形写实材：风格向量+混搭判；无直引单测
-- detail/perf-budget @bound — 首帧不出/drawcall爆：三档预算+降级阶梯，帧时估算 @approx；无直引单测（传递导入无直测）
+- detail/style-unity @bound — 风格混搭/卡通形写实材：风格向量+混搭判
+- detail/perf-budget @bound — 首帧不出/drawcall爆：三档预算+降级阶梯，帧时估算 @approx
 - detail/audit-gate @bound — 审计缩分母/门摆设：分母冻结+负对照+地板维
-- detail/routing-precision @bound — 路由靠感觉/形式词错：打分+置信+歧义；无直引单测
+- detail/routing-precision @bound — 路由靠感觉/形式词错：打分+置信+歧义
 - detail/candidate-screen @bound — 单候选赌运气：量表+地板门+Pareto，配 spec/search-protocol（四组搜索轴/结构硬缺陷须 H/选优门防漂移）
-- detail/reference-sampling @bound — 参考图凭印象配色：像素采样→declare 靶；无直引单测
-- detail/contact-realism @bound — 物件发飘/穿插/墙根飘：间隙+接触影+支撑+积尘带；无直引单测
-- detail/building-parts @bound — 建筑贴纸/碉堡/复制街：构件十件+窗墙比+变体轴；无直引单测
-- detail/ui-restraint @bound — UI喧宾夺主/文字糊：面积 15%+层级+WCAG 对比；无直引单测
+- detail/reference-sampling @bound — 参考图凭印象配色：像素采样→declare 靶
+- detail/contact-realism @bound — 物件发飘/穿插/墙根飘：间隙+接触影+支撑+积尘带
+- detail/building-parts @bound — 建筑贴纸/碉堡/复制街：构件十件+窗墙比+变体轴
+- detail/ui-restraint @bound — UI喧宾夺主/文字糊：面积 15%+层级+WCAG 对比
 - detail/final-audit @bound — 交付拼凑PASS/只报涨：分母冻结+地板维+回归
 - detail/delivery-kernels @approx PARTIAL — 世界包外壳/加载失败/降级/房间码/深链：分块清单/加载状态机/失败阶梯/房间码/URL 往返/量化回放+哈希/降级链（spec/astra-gallery-mechanisms §8）；测:delivery-kernels/未实渲/未独立评审；契约 spec/camera-and-interaction §7
 - detail/software-raster @approx PARTIAL — 无WebGL/软件渲染/CPU参考图：透视校正光栅+z-buffer+裁剪+纹理+广告牌+雾，降级末档兼 Node oracle，正面顺时针与 three.js 相反须翻绕序（同上 §8）；测:software-raster/已作渲染器实渲标定（软件渲染 held-out）/未独立评审，未与 GPU 交叉验证
@@ -281,6 +300,17 @@ evidence-archive/worldforge-package/，包内 0 图。
 - detail/production-governor @approx PARTIAL — 生产期资源治理：并发分波/资产去重/中间文件回收（source/final/引用永不删）/渲染阶梯/缺帧/增长审计（spec/production-governance）；测:production-governor/held-out 模拟（包外 validation/khazix-20261220，非实渲非真机生产）/未独立评审，真机生产 UNVERIFIED
 - detail/ray-bvh @approx PARTIAL — 无栈 BVH skip-index/叶<=3/中点分割+CPU oracle 与暴力全等；测:camellia-kernels/held-out 实渲（包外 validation/camellia-20261219）/未独立评审，真 GPU UNVERIFIED
 - detail/slope-moments @approx PARTIAL — 斜率矩过滤：矩存储/mip 保方差/rEff/bump 解析 check，k 未标定；测:vitrine-kernels/held-out 示意（包外 validation/vitrine-20261219）/未独立评审，真 GPU UNVERIFIED
+
+- detail/shape-parallel-subject @bound PARTIAL — 借不到主体/团块认不出：选路梯(借>图转3D探针>SDF配方>拼装)+person/mecha/vehicle/still四配方+剪影IoU/负空间+薄特征preflight（spec/shape-parallel-subject-mechanisms）；测:shape-parallel-subject/未真渲盲评，图转3D未真跑，真GPU UNVERIFIED
+- detail/material-parallel-core @approx PARTIAL — 皮革鳄鱼皮/肉发粉/头发稻草/清漆无橘皮：过程贴图合成(皮革/肉质/发卡双瓣/清漆金属片)+微观三平面whiteout+足迹淡出（spec/material-parallel-mechanisms）；测:material-parallel/软件实渲22轮check-bypass，未独立评审，真GPU UNVERIFIED
+- detail/texture-difference @approx PARTIAL — 质感五轴签名审计(法线谱倾角/粗糙耦合落点/高光瓣形/逐通道wrap/足迹矩守恒)（spec/texture-difference-mechanisms）；测:texture-difference/五轴探针实渲，未独立评审，真GPU UNVERIFIED
+- detail/filament-openpbr @bound PARTIAL — 粗糙金属发灰/掠射丢能：Kulla-Conty多重散射回收+E查表DFG+diffuse界面分账(1-E_spec)+coat吸收变暗粗糙化+EON/F82/secondRoughness/漫透射统一求值+配方纪律门（spec/filament-openpbr-mastery-mechanisms）；测:filament-openpbr白炉全域~1/hero8材质旧新实渲，未独立评审，真GPU UNVERIFIED
+- detail/filament-mastery3 @exact PARTIAL — 带代际句柄/异步恰好一次/容差树判图/后期链序/变体预算/属性推导（spec/filament-mastery3-mechanisms）；测:tests/filament-mastery3，真GPU UNVERIFIED
+- detail/light-parallel-optics @approx PARTIAL — 真反射泄漏/体积雾粗步误差/SSS界线不扩散：斜切近平面+解析段积分froxel/HG相位+可分离SSS核（spec/light-parallel-optics-mechanisms）；测:light-parallel-optics/SwiftShader挑例实渲，未独立评审，真GPU UNVERIFIED
+- detail/cases-parallel-light-dose @approx PARTIAL — skill臂比bare还暗/暗部塌：光色剂量门(mean不倒挂/暗部预算/requiredBoost先补光)（spec/cases-parallel-light-dose）；测:cases-parallel-light-dose/8例新鲜双齐实测数据，同模型自评，真GPU UNVERIFIED
+- detail/absorb-parallel-upstream @approx PARTIAL — 上游增量凭感觉/空壳臆补：增量判定门+步态滑步契约+参考帧预算+切面称重同场+支点不变+证据升级门（spec/absorb-parallel-upstream-mechanisms）；测:absorb-parallel-upstream/未实渲，未独立评审
+- detail/base-parallel-wiring @bound PARTIAL — 花纹斑纹占比失控/路由误触发认亲戚/资产裸名/机制写了走不到：分位数阈值修复版+词界路由routePlan+接线审计wiringAudit+变异抽样；测:base-parallel-wiring/变异16/16，pattern-texture本体移植待用户点头未移植，上模型未实渲
+- detail/eval-parallel-gates @bound PARTIAL — 评测自欺/刷分/自评冒充盲评：Tier可行性封顶+评审独立性+翻转探针+防刷分十三类+泄漏lint（spec/eval-parallel-mechanisms）；测:eval-parallel-gates/对抗探针30/30，Tier2/3真跑BLOCKED(无密钥/Docker)
 
 ### 内核
 

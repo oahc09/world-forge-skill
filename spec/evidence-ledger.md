@@ -1,4 +1,4 @@
-# 效果证据台账（随包自洽版，截至 2026-12-25 §111）
+# 效果证据台账（随包自洽版，截至 2026-12-26 §157）
 
 本文件登记「这套流程到底测出过什么」，使拿到包的人不依赖包外
 知识库也能核对。数字转录自包内既有记录（theory-and-evidence 定数台账、first-draft-detail held-out 原文、first-draft-protocol §7 及 §7 起逐轮记录），不新测、不补造；证据图、案例原件、逐题 scores 在包外，不随包分发（包内 0 图），故自洽性 = 每条数字可指认来源与口径，而非随包附图复核。评分除注明外为独立评审五维（hook/构图/光色/材质/运动）1–5 分均值；作者自评通胀 0.2–0.7 不作定数；同模型自盲只是弱证据。真实 GPU 帧时间全程 UNVERIFIED（SwiftShader）。
@@ -76,9 +76,9 @@ skill 臂口径警告（全表适用）：versus 的有技能臂是「带技能�
 
 ## 6. 追加规则
 
-新定数按 theory-and-evidence 规则追加：分母只增不减、注明题集/评审方式/是否一稿/来源；旧结论被推翻明说修正，不静默改数字。完整记录写进 `evidence/` 明细文件，本文件索引只加一行（节号+日期+结论/状态/被推翻标注）；章节号顺延（下一节 §111），不复用、不改旧号，撞号加字母后缀（§43a/§43b，drift-check 查重号）。Detail Files 永远在文末，新节加在它前面。
+新定数按 theory-and-evidence 规则追加：分母只增不减、注明题集/评审方式/是否一稿/来源；旧结论被推翻明说修正，不静默改数字。完整记录写进 `evidence/` 明细文件，本文件索引只加一行（节号+日期+结论/状态/被推翻标注）；章节号顺延（下一节 §158），不复用、不改旧号，撞号加字母后缀（§43a/§43b，drift-check 查重号）。Detail Files 永远在文末，新节加在它前面。
 
-## 逐轮索引（§7–§111，2026-12-17 起）
+## 逐轮索引（§7–§137，2026-12-17 起）
 
 ### §7–§18（明细 evidence/evidence-ledger-2026-12-17-18.md）
 
@@ -174,7 +174,7 @@ skill 臂口径警告（全表适用）：versus 的有技能臂是「带技能�
 - **§83** 12-23 丝与影+Motion Factory PARTIAL：fabric-contact 与 motion-factory 入核；未实渲、未亲验手感、未接 Blender/Tripo。
 - **§84** 12-23 One Square Metre PARTIAL：玩法据介绍页核、未实机、许可未证实；tactile-patch 入核，未实渲。
 
-### §85–§111（明细 evidence/evidence-ledger-2026-12-24-25.md）
+### §85–§115（§85–§111 明细 evidence/evidence-ledger-2026-12-24-25.md）
 
 - **§85** 12-24 koukaniFX PARTIAL：20 型作画风特效不逐种搬，cel-fx 入核；未实渲未试玩。
 - **§86** 12-24 world-taste+Neon River PARTIAL：品味技能与本包流程同构，参考图不入包、作者自述不作定数；两核入包，未实渲未试玩。
@@ -203,6 +203,81 @@ skill 臂口径警告（全表适用）：versus 的有技能臂是「带技能�
 - **§109** 12-25 nanolize PARTIAL：token 降幅/检查数/影片成本官方自述不作定数，rally 页画面未亲验；nanolize 入核，未实渲。
 - **§110** 12-25 Loop10 密度迭代 PARTIAL：统计接近分 49.15（存盘重测，与 §108 内存 49.89 分账）→49.59，keep 6/10；边缘密度已饱和，剩余差距是语义资产形体摆放，图像空间密度补不了；无独立评审。
 - **§111** 12-25 atlas10 加资产 PARTIAL：10 例回生成层真加几何件改形体，trigger 预检 10/10 PASS、亲眼验无破图；语义件比散布密度件更读作接近原作，散布件不占构图份额增益弱；照片级材质/毛发/车漆/真 GPU 未达，无独立评审。
+- **§112** 12-25 water-shader-lab PARTIAL：MIT 只读 README、资产不入包，网格/tick 数作者自述不作定数；water-lab 入核，未实渲无真 GPU。
+- **§113** 12-25 clothlab-3d PARTIAL：专有软件只读 README、未运行未复制，服装/姿态数作者自述不作定数；cloth-lab 入核，未实渲无真 GPU。
+
+- **§114** 12-25 惊艳计划第2步形体锚点 PARTIAL（并行追加本节，若撞号按字母后缀避让）：六类主体各5比例锚点只记比例数、estimated不抄资产，剪影门纯核（占幅/三级起伏/等距齿/负空间）+语义预算（10语义件散布<=20%）入 detail/silhouette-anchor，单测7项过；held-out剪影盲评未真跑、阈值未标定、未实渲，报告包外 validation/stunning-20261225/step2-silhouette/report.md。
+- **§115** 12-25 惊艳计划第3步材质标定 PARTIAL（并行追加本节，最大§查得114故续115，若撞号按字母后缀避让）：六招牌材质雪/车漆/毛发/皮肤/金属/玻璃 hero/support 剂量区间全标 estimated、未对真实照片标定，招牌规则（每例一个极致其余降档）+高光预算纯核（最亮1%质心落主体框且过半在框内）入 detail/material-calibration，单测7项过；标定板为 PIL 示意非实渲，未独立评审、真 GPU UNVERIFIED，报告包外 validation/stunning-20261225/step3-material/report.md。
+
+- **§116** 12-25 惊艳计划执行 PARTIAL：第1步大胆版首轮5/10、相对量修正后9/10自盲弱证据（图像空间非生成层）；第2/3步见§114/§115；第4步见§117；经验R46/R47。
+
+- **§117** 12-25 惊艳计划第4步合流 PARTIAL：新鲜10例严格双齐9/10（灯塔非逐字），trigger10/10 PASS三打法全开，盲评翻转10/10自盲弱证据；均值五维3.75/材质3.45/接近45.4，目标4.2/3.8/60未达，仅GPS一例全过；惊艳未证实，无独立评审真GPU未验，经验R47。
+
+- **§118** 12-25 nano-code2video 深挖 PARTIAL：1159 文件分层只读（docs49全读/checks+common29逐行12527行/drivers等58定向/skill8全文/其余1008机制扫、kit大代码与tests正文未逐行、二进制未读，不冒充逐文件全读），数字作者自述；增量入 detail/nano-code2video（票据验真/评审校准/没看三态/发现闭环/QC计划解释/保护值/等待非失败/省票证明/成本缩放/冷读brief/系统纪律），用户明令以后GitHub项目全部深挖不停表面已记为规则并机械化 deepDiveAudit；未实渲未真跑harness。
+
+- **§119** 12-25 证伪三假设 PARTIAL：A 规格越多越好装载层证伪（20 例每例读 5–8/140 份、装载中位 175755B core 占 61%、89/140 不在路由表、61/140 无互引，画面层盲评未跑）；B 经验写回部分证伪（R 明确外部引用 4/47、R39–R47 包内零引用索引曾停 R38，靠作者记忆+log 点名 11/20 生效）；C 纯核测过=有效证伪（12 纯核变异×3 存活 7/12、sat-lum 看得见却盲输）；经验 R48，明细包外 validation/falsify-20261225/，无独立评审真 GPU。
+
+- **§120** 12-25 惊艳流水线 PARTIAL：blind3 同几何3题用户盲选1A/2B/3A揭晓全资产版3/3胜（>=2/3门槛），固化默认流水线 spec/stunning-pipeline-mechanisms+detail/stunning-pipeline，经验R49；样本3题单评审SwiftShader非真GPU，不证明惊艳达标。
+- **§121** 12-25 世界导演协议 PARTIAL：Ada（§89）/Opus 5.6（§62/§63/§77/§78/§95）/film-timing（§65）/惊艳流水线（§120）机制层已全覆盖，本轮只补生成时接线——六意图路由+declare 必填+计划审计入 detail/world-director（单测 12 项），路由表 §8 新增六行纠正 R49「路由行」实查不成立；未实渲未盲评，作者自述不作定数，经验 R50。
+
+- **§122** 12-25 惊艳机器第一批五题 PARTIAL（并行任务已占 §121/R50，本批顺延 §122/R51）：新鲜五题四线全上（参考构图锚+借 CC0 真模型 4/5 题主体+真实 PBR/HDRI+大胆相对量，机甲题借不到明说上限），新打法 vs 稳妥版去标签盲选图待用户选（过关 >=4/5，未选不宣称）；trigger PASS 真组装、灰模五帧、frame 门十帧 PASS、亲眼两轮修正选材/剂量翻车（水面平铺/模块立面散件/真松 949MB 不可用/空书架/爆光）；SwiftShader 非真 GPU，明细包外 validation/stunning-batch1-20261225/，经验 R51。
+
+- **§123** 12-25 惊艳机器第一批揭晓+第二批 PARTIAL：用户盲选1A2B3A4B5A全为新打法版5/5过线（稳妥版弱，只证方向）；第二批五新鲜题对照抬高（同机位构图光、只差形体材质来源），借件四查+辉光/石板剂量亲眼两轮修正，recipe首批沉淀，待用户盲选（>=4/5）；trigger PASS真组装15帧，SwiftShader非真GPU，明细包外 validation/stunning-batch2-20261225/，经验 R52。
+
+- **§124** 12-25 惊艳机器第二批揭晓+验收批 PARTIAL：第二批用户盲选1B2B3B4A5A新打法4/5过线（输覆布车，借件不自动赢）；验收批全新10题同机位构图光只差形体材质来源待盲选（>=8/10），盲选前修题材撞车/占幅对齐/蒙皮clone变换被吞坑，trigger PASS真组装30帧，SwiftShader非真GPU，明细包外 validation/stunning-accept-20261225/，经验 R53。
+
+- **§125** 12-25 惊艳机器验收批揭晓收口 PARTIAL：用户盲选1B2B3A4B5B6A7A8A9B10B机械核对十题全新打法版10/10过线（>=8/10），累计blind3 3/3/第一批5/5/第二批4/5/验收10/10（对照各异不合并）；新打法定版画面类默认，借件五查+占幅对齐前置门；五维材质无独立评审未证实、单评审SwiftShader非真GPU，惊艳绝对达标未证实，明细包外 validation/stunning-accept-20261225/，经验 R54。
+
+- **§126** 12-25 Astra 工作室手册 PARTIAL：@imryven 长文全文读通（1 帖，回复枚举 2/7），16 prompt/代码/价格不复制，模型跑分价格耗时作者自述不作定数；目标验证分镜预览等已有不重复，真缺口六组入 detail/astra-studio（规则审计先删后加安全单列/effort 档位路由/上下文悬崖交接/缓存前缀冻结/看片 QA 第二遍停机/persistent 准入转向/brief 七问，单测 9 项）；未真跑 Astra/persistent/音视频，经验 R55。
+
+- **§127** 12-25 借不到主体+绝对对照 PARTIAL：借不到五题（机甲/狼群/巷猫/章鱼/武士，522件实查主体0件）新打法vs稳妥盲选待用户选，明细validation/unborrowable-20261225/，经验R57；绝对对照atlas10五例原作末列新版五维自评扣0.4均值2.87/5材质2.64/5，目标4.2/3.8未达，构图进步形体材质仍程序上限，明细validation/absolute-20261225/，经验R56。验收批10/10为借得到主体分布，借不到时惊艳不成立，两口径分开报。SwiftShader非真GPU无独立评审。
+
+- **§128** 12-25 LoL VFX 原稿全文复核 PARTIAL：用户给 Drive PDF（未连接，以同名公开镜像 37 页六章全文逐页读），对照 §103 七件补五件入 detail/lol-vfx（明度中心辉光暗底限量/主题色板敌我指示模型跨度/手绘软硬照片禁/视觉计时器消退通道/准确运动残留，单测新增 5 项）；原文色值图不复制，未实渲，经验 R58。
+
+- **§129** 12-25 frost-shatter PARTIAL：原站 JS 空壳只得标题，公开仓 README 核到冰封人物、裂纹从胸口裂开；克隆触发执行风险检查后未操作其内容，源码未逐行深读不冒充深挖，画面参数未亲验。按描述+通则原创封壳生命周期八件入 detail/frost-shatter（单测 8 项），经验 R59，未实渲。
+
+
+- **§130** 12-25 三站吸收 PARTIAL：fish.domintai（空壳只核 Clearwater Bay/36 species/7 giants）、night-pool（空壳只核标题/Loading）、filament（空壳+公开介绍核捏拖张力破口复原）；画面源码许可未亲验不冒充深挖。原创入 detail/clearwater-fish（图鉴发现账七件）、detail/night-pool（夜泳池光账七件）、detail/filament-lab（张力破口账八件），单测 21 项，经验 R60，未实渲。
+
+- **§131** 12-25 四链接 PARTIAL：Residen3d 860文件分层只读(核心全文/benchmarks结构读/打包与二进制未逐行,数字作者自述)真新GPU常驻等八件+烟花帖JeffFX分型导出两件入 detail/residen3d 单测10项；Bisat只得标题键位、Transient只得标题简介,证据薄只登记不吸收,待浏览器补查。经验R61，未实渲无真GPU。
+
+- **§132** 12-25 三站浏览器实测重吸收 PARTIAL：filament 验证通过进主场景、night-pool 加载成功进场景（存在性亲验，逐项机制/参数仍未实测，规格证据边界据实升级不冒充深挖）；fish 卡加载未进主场景，规格降待验证通则并补卡加载审计入 detail/clearwater-fish（单测新增1项）。经验R62，未实渲。
+
+- **§133** 12-25 一周复查整合落地 PARTIAL：五组复查（GitHub 两组 26 仓/在线 26 链接/文章 12 项/全包审计）判定已吸收为主、真漏在接线与沉淀。本轮只改本地未 push：①全部 *-mechanisms 补 §8 题材路由行（boss_leo 九项/motion-factory/rayengine/lol-vfx/awesome-astra 两图谱/lakeside-fireworks/loop10/loop30 等点名件在内），通则臆补规格路由行加「待验证通则」标记；②过期分母修正 hitotsubu 72→85 种（快照 2026-12-25 原站文本）、FoodsJS 335 菜/54 桌与 Eteru 5016 预设等标快照日期+计数口径+作者自述层级、terrarium 125 立方体构成与 one-square 快捷键补记；③NVIDIA SkillEvaluator 方法沉淀 spec/skill-eval-mechanisms+detail/skill-eval（overlapAudit 对 149 份规格实跑：阈值 0.15 报重复对 15、最高余弦 0.244 为本体/detail 同族对、§8 外孤儿 24 份全为流程/detail 规格、mechanisms 孤儿 0；contextBudgetAudit/liftAccount/evalDatasetAudit/catalogSnapshotAudit+单测），Tier2/Tier3 真跑仍需密钥/Docker 未做；④drift-check 增查台账节号连续与标题/下一节对账、R 范围对账、§8 路由覆盖计数、test-coverage 分母对账；⑤变异存活 4 件补贴门边界单测，常量×3 临时副本复测 4/4 被测出；⑥pattern-texture fbm 缺陷不改实现（等用户说修），直引单测锁定现状（koi 黑占 67–91%/白底近乎消失）+规格 R2 标缺陷与修法。经验 R63。未实渲、未独立盲评、真 GPU UNVERIFIED，浏览器补查清单见包外 week-review report，PARTIAL 不摘。
+
+- **§134** 12-26 VolS-GS PARTIAL：483 文件分层只读（自研核心约 30 文件 2.5k 行全文含 volumetric_sss/transport.cu/train，glm 430 件第三方只结构读未逐行，lpips 只读类结构，teaser 二进制未读；GPL-3.0+Inria 非商用双许可只学原理原创实现，论文数字作者自述不作定数）。真新：高斯支撑作有限体积输运域非局部出光（对本包 wrap 局部核）、绕数占用 64^3 域构建、调和面电导+边界 A、多重网格 PCG+伴随梯度、首散射/单散射/菲涅耳、128 光位 SVD 传输基+残差修正、OLAT 重复帧修正（训练留末条/测试全删）、分阶段开项+介质平滑/高光泄漏损失。入 detail/vols-gs（小网格直 CG 真求解+非局部 check/bypass，单测 11 项），经验 R64。未运行源仓未下数据无真 GPU，未实渲。
+
+- **§136** 12-26 11站加载代码挖掘 PARTIAL（修正§135口径:实时浏览器重试后5完整/2部分/4未进主体,非8组未进）：证据五档入 spec/browser-code-evidence-mechanisms+detail/browser-code-evidence（越档/分母先行/运行态标记/未授权镜像禁用/分母冲突并列,单测5项）。代码层:frost源码仓csdjk/GameDev-AI公开MIT但逐文件深读被执行风险检查阻断未完成;filament闭源、未授权移植镜像明确不用;night-pool自述Three.js+Tone.js;terrarium WebGPU/WGSL 125立方体本浏览器无WebGPU未渲染;hitotsubu种数72/85冲突并列不静默改数;bisat/nocturne/fish未进主体BLOCKED。逐条Network/HAR清单工具不暴露未取得,不冒充逐行深挖。经验R66,未实渲。
+
+- **§137** 12-26 wobble-fx stylized-water PARTIAL：全仓192文件/stylized-water 57文件，自研17文件约3031行全文只读，vendor三方约9万行结构读，扫描资产二进制未读不入包，MIT只学原理。真新：九look=119项设置表稀疏差分生成uniform/面板/滑动、焦散lift/jitter/walls语义重映射、fwidth像素足迹守卫、浮盖broken清盖+split穿盖、九点波+视觉限幅分离+flow/wave双时钟、16tile对齐patch并集上传、冲击三段动量配对、水片应变margin破裂滴继承、深度二阶差描边、滑动打断归用户、镜像陡坡全景回退。入detail/stylized-water单测13项，经验R67，未运行未实渲无真GPU。
+
+- **§138** 12-26 cozywater+两站 PARTIAL/BLOCKED：cozywater 254文件分层只读(src53文件9657行全文/test结构关键/examples结构/docs指南全文/api派生与media未读,MIT只学原理,性能作者自述)真新解析碎浪列/携带泡沫图/蕾丝秩场/calm派生猫爪/涟漪色散重组/风区强制/CPU-GPU量化孪生parity/多水体所有权/岸线一图三用/尾流预算轨迹/偶极patch/接触两路灯瓣入detail/cozywater单测11项;strata-waterfall只得标题+作者二手、quartz只得作者一句话+llms404,两站代码BLOCKED只登记不吸收不臆补,待父级实时浏览器抓chunk。经验R68，未实渲无真GPU。
+
+- **§139** 12-26 lagoon BLOCKED登记：webgpu.toys/lagoon（Luis Bizarro，2026-12-25新作）文本只得一句介绍（六座阳光水花园/石灰岩与摇叶框景/手过处涟漪扰倒影），llms.txt实测404、无公开源码仓，加载代码未拿到不臆补机制。水面涟漪/倒影/框景本包已有覆盖（stylized-water/cozywater/night-pool），候选真新在六园组合与手势涟漪耦合，待父级实时浏览器抓bundle+运行态再判。经验R69，未实渲。
+
+- **§141** 12-26 Matsynth PARTIAL：280文件五组逐文件只读(src约70件+tests17/examples16/bin3/presets抽样3/fits抽样1,docs图片与presets其余未逐行,MPL-2.0只学原理,作者数字自述)。真新:形成过程四原型(增粗开裂年龄分层/沉积层序每平米密度/节理族T交点距离场多用/铺设后风化)+语义副产品(ID/SDF/顶层/裂龄)+栈一致性oracle(坡度相关振幅/cavity换皮/烘光/接缝p95)+拟合闭环(谱距/分位校准只走1/4白平衡/能测先测细旋钮冻结/关闭特征不擅开/须留出)+整块切面(burn揭示下层/wet吸水分类/wear因果落点)+足迹平均近远恒定+织造针织绒面雪光学土壤剖面+sun-time四时刻间隔/描摹双软网坡度折糙/事件状态脏矩形体积守恒(改高失效链未接通登记)+面板相切填充尺寸定等级/铅条编号差派生接缝藏暗/结分辨率/浮雕图层语义/递归排版可逆密码。入detail/matsynth单测16项,经验R71,未运行未实渲无真GPU。
+
+- **§142** 12-26 recent48十例打磨验证 PARTIAL:十例各3轮单变量(材质过程化/语义密度形体/光色相对量,5组并行,逐轮亲眼,变差回滚),打磨版vs原skill版亲眼10/10胜(同模型自评弱证据无独立盲评),原作末列拼图grid-skill-polished-original-10row.png;剩余差距照片级毛发/皮革/肉质/车漆与形体先验,约原作四至六成半。真坑:SDF零UV/贴图未接线静默失效三例、机位错一轮胜材质三轮、语义错位摆件撤除。经验R72,SwiftShader非真GPU,只改本地未push。
+
+- **§144** 12-26 moss BLOCKED登记：webgpu.toys/moss（Luis Bizarro，2026-12-26新作，站内108件最新）文本只得一句介绍（滚动苔藓花园/风铃草雏菊毛茛罂粟薰衣草百合六花），llms.txt实测404、无公开源码仓，加载代码未拿到不臆补机制。苔藓地被/花卉散布/滚动地形本包已有覆盖（vegetation/terrarium/canopy），候选真新在滚动地形与六花种群落组合及开花时序，待父级实时浏览器抓bundle+运行态再判（与strata/quartz/lagoon一批）。经验R74，未实渲。
+
+- **§145** 12-26 四站浏览器实测对账 PARTIAL/BLOCKED：云浏览器无 WebGPU，quartz/lagoon/moss 停壳层（能力门明示/变体具名 lagoon六园quartz八色moss六花/桌面下载替代/visited 4/108 亲验），画面与加载代码未拿到机制仍 BLOCKED；strata 误访 webgpu.toys/strata-waterfall 404 非目标证据、目标站未实测。真增量能力门降级/变体分母具名/目标URL对账入 detail/browser-code-evidence（单测新增3项共8项），经验 R75，未实渲只改本地。
+
+- **§146** 12-26 形体线 PARTIAL：借不到主体选路梯(借五查>图转3D探针>SDF配方>拼装)真值表12/12，新增person/mecha/vehicle/still四SDF配方(覆盖1/6→5/6，building走拼装)，剪影IoU自=1/bypass团块0.24–0.53，4/4单分量；图转3D未真跑(无GPU/凭证)，比例未独立评审。入detail/shape-parallel-subject单测50项，经验R76，Node提取非真GPU，只改本地未push。
+
+- **§147** 12-26 材质线 PARTIAL：皮革/肉质/发卡毛发/清漆车漆过程贴图合成+微观三平面whiteout+足迹淡出，22轮单变量check/bypass软件实渲(发卡双瓣峰比1.17→3.71、车漆金属片glint×10、held-out种子同量级未重调)，接缝比≈1。入detail/material-parallel-core单测12项，经验R77；SSS为wrap近似、头发单卡非Marschner，真GPU/宿主接线UNVERIFIED。
+
+- **§148** 12-26 光物理线 PARTIAL：真反射斜切近平面泄漏1.10%→0、体积雾解析段积分浓雾粗步误差为欧拉1/2.6、SSS扩散宽R>G>B且能量+0.16%守恒，14轮SwiftShader挑例量测。入detail/light-parallel-optics单测8项，经验R78；froxel为raymarch等价、时域重投影未做，真GPU UNVERIFIED。
+
+- **§149** 12-26 案例线 PARTIAL：新鲜双齐8例(A逐字4/B多轮3/C序列1，剔除2例非逐字prompt不冒充)真组装，skill打磨版盲评胜bare 8/8翻转一致8/8(同模型自评弱证据)，约原作二至五成；共性病光色倒挂(R0 skill亮度6/8低于bare、原作暗占比全≤0.082)做成光色剂量门，R1补光倒挂6/8→1/8。入detail/cases-parallel-light-dose单测9项，经验R79，SwiftShader非真GPU。
+
+- **§150** 12-26 吸收线 PARTIAL：六上游仓判定齐——op-nova(ahead5)与Residen3d有增量各吸收2件+登记，wobble-fx/cozywater/Matsynth identical已证无增量，VolS-GS无新提交；BLOCKED站维持，逐件llms.txt为待抓假设不升级。入detail/absorb-parallel-upstream单测12项(增量门/滑步契约/参考帧预算/切面称重同场/支点不变/升级门)，经验R80，未实渲。
+
+- **§151** 12-26 底座线 PARTIAL：锦鲤/樱花分位数阈值修复版10seed回设计带(白65–68%/红21–23%/黑约7%)、路由词界修复(build/guide不再误认ui)+资产全路径routePlan、接线审计全包249件41件缺入口直达、变异抽查16/16。入detail/base-parallel-wiring单测11项，经验R81；pattern-texture本体移植待用户点头、本轮不移植只登记修复版，上鱼体未实渲。
+
+- **§152** 12-26 评测线 PARTIAL/BLOCKED：Tier可行性封顶/评审独立性/盲评翻转探针/防刷分13类/泄漏lint五门，对抗探针30/30(干净4放行+刷分26拦截)；Tier2/3真跑本机BLOCKED(无密钥/Docker)不冒充，阈值estimated未标定。入detail/eval-parallel-gates单测6项，经验R82。七路合并登记共享文件(SKILL/路由/资产索引/测试覆盖/README)同日完成，只改本地未push未打包。
+
+- **§153** 12-26 七路合并+迭代收敛 PARTIAL:共享登记齐(SKILL规格索引160/路由§8机制89/89/资产索引252/252/测试覆盖252/252/README计数191测),drift strict PASS;接线审计252/252全WIRED(合并前35件缺入口,分组症状行补齐不塞名单),资产索引38处过期无直引标注清除。迭代15轮单变量:路由词界+资产全路径移植进routing-precision本体(build不再误认ui)、person负空间锚带按行围合口径0.02–0.08→0.05–0.18、光色门锁p3终版4/8FAIL回归+每轮必过、shape/material/light/eval变异存活7/8补默认钉死后8/8全杀。pattern-texture本体移植待用户点头未移植(修复版detail/base-parallel-wiring登记待批)。经验R83,只改本地未push未打包,真GPU/独立评审仍UNVERIFIED。
 
 ## Detail Files
 
@@ -211,3 +286,14 @@ skill 臂口径警告（全表适用）：versus 的有技能臂是「带技能�
 - `evidence/evidence-ledger-2026-12-21-22.md` — §41–§52、§54 完整原文：假触发与 trigger/specLoad、Standard 10 例触发账、Windows CLI、粒子 expand1/expand2、机制吸收、透镜与冲击帧 post；查全流程证据与待真机复测项时用 `muse.read` 打开。§53 明细在包外 validation/pbr-full-20261222/report.md。
 - `evidence/evidence-ledger-2026-12-22-23.md` — §55–§84（含 §80b）完整原文：vfx-gameplay 真 bug 清单、impact1–3/detail-polish 盲评、OpenPBR/LinearCasting/Opus 5.6 两轴、图谱打磨与泄盲、verify smoke 根因、3DGS/.spz 提取账、五/六链接吸收；查机制清单与未证实项时用 `muse.read` 打开。
 - `evidence/evidence-ledger-2026-12-24-25.md` — §85–§111 完整原文：作画风/品味/雕刻/像素相位、Animating Worlds/VRRT/PrismForge/AnyHair/OP Nova、Astra 6.3 与 Opus 5.6 图谱分母、atlas 打磨、slashfx 矩阵、review 补测、Loop30/Loop10/加资产；查最新吸收分母与循环打磨口径时用 `muse.read` 打开。
+- **§135** 12-26 浏览器11项补查 PARTIAL/BLOCKED：night-pool/filament/fish 据浏览器证据对账修正规格并新增 sceneInteractionAudit/panelAudit/progressiveLoadingAudit 单测3项；其余 bisat/transient/nocturne/frost/firework/tiny-wild等8组浏览器启动失败+确认超时未进主场景，文本抓取仍空壳，只登记不臆补，待父级重试实时浏览器。经验R65，未实渲。
+
+- **§140** 12-26 review+recent48验证：drift strict PASS(规格153/测试183/索引244/244)、全量单测1170/1170、verify self-test 42/42。近48h窗口(12-24 09:27–12-26 09:27北京)图谱111条、有prompt链接27条,选10例严格双齐(prompt仓逐字+原作图,sourceDate 12-24/25)Standard trigger 10/10 PASS真组装,bare/skill/原作末列拼图亲眼验,skill十例胜bare(同模型自评弱证据,无独立盲评),与原作差距仍在照片级材质与形体密度,PARTIAL。经验R70,swiftshader非真GPU。
+
+
+- **§143** 12-26 recent48差异细节剖析 PARTIAL:十例polished vs原作八类逐例剖析,构图/密度追平,三墙形体先验(10/10)/材质微观(8/10)/光物理近似(7/10),约原作四至六成半自评弱证据。经验R73,剖析difference-dissection.md,SwiftShader非真GPU,只改本地未push。
+
+- **§154** 12-26 质感五轴抽象迭代 PARTIAL:法线谱倾角34.2→14.2°/粗糙耦合高光落点0.279 vs随机0.055/高光GGX尾巴0.371 vs Blinn0.067清漆差3倍可读/逐通道wrap暖带R/B→2.85厚度薄厚比2.46毛发亮覆盖28.9%/足迹闪烁-87.6%摩尔-62%近保留0.971。入detail/texture-difference单测5项,经验R84,规格161/测试192/索引253/253。软件实渲无独立盲评,只改本地未push。
+- **§155** 12-26 Filament×OpenPBR 吃透 PARTIAL:五路深挖(Filament材质/管线/OpenPBR规范/44类标定/hero配方,只读文档未运行源码);真缺口多重散射回收+diffuse界面分账+coat下f0重算+secondRoughness+漫透射入detail/filament-openpbr单测10项,白金属/白电介质白炉全域0.97-1.04(旧核rough1仅0.307),hero8材质旧新实渲粗金/钢/铜mean+18~28%;OpenPBR参数41修正、1.2草案登记、44类口径债(env逐类/F0三口径/coat同糙)登记待修。经验R85,规格162/测试193/索引254/254。软件实渲无独立盲评,只改本地未push。
+- **§156** 12-26 Filament×OpenPBR 吃透第二轮 PARTIAL:五路源码级深挖(Filament材质/管线本地仓源码、OpenPBR v1.1.2全文2781行、44类标定、hero选瓣),纠正上一轮文档级判断(GTAO/SSCT完整公民、PCSS实为EVSSM、bent三通路、froxel是光簇非体积雾、retro源码有公式)。真bug修复:Charlie alpha=r^2+V_Neubelt去钳+SHEEN_E重测(掠射E>1归一守恒登记偏离)、wrap括号、漫透射1/pi默认白、coatIor默认1.5三账统一、aniso两核fail-closed+下限0.007921、roughnessToMip改Filament lod、layer单侧账(coat/sheen白炉漏6-19%修复)、metallic真mix(半金属坑0.777修复)、未知参数fail-closed、IBL缺envAverage抛错、转换lossy补全+metadata登记、env诊断/bentNormalIBL/选瓣审计。相关单测62/62,hero8旧新实渲重跑。未读:Filament backend/filamat/samples/test、PostProcessManager未逐行、MaterialX参考实现;真GPU/独立评审UNVERIFIED。经验R86,只改本地未push。
+- **§157** 12-26 Filament吃透第三轮 PARTIAL:五路读未读部分(backend442文件核心精读四后端抽读/工具链filamat等主干/samples74逐个/test55+libs722判图金图/后期链序FrameGraph全文),未读third_party/平台层/MaterialX参考实现,不称全仓逐行吃透。真新六件入detail/filament-mastery3单测6项(带代际句柄/异步恰好一次/容差树判图/后期链序/变体预算/属性推导),规格163/测试194/索引255/255。经验R87,真GPU/独立评审UNVERIFIED,只改本地未push。

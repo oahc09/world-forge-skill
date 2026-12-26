@@ -5,8 +5,7 @@
 三件 Three.js 研究共用一块悬浮一平方米草皮——Wash Day 扫风过草+
 拽晾衣绳上的亚麻床单/红围巾；Thaw Line 慢描融霜出露痕、按住
 催橙花、霜会合拢；Seed Vault 画圈起风涡升翅果种子、侧 flick
-散开。鼠标/触摸/WASD+Shift，1–3 切景，风力与 Light/Fine/Ultra
-画质档，M 静音 H 藏 HUD P 出高清 PNG。未实机、作者与许可未
+散开。鼠标/触摸/WASD+Shift，快捷键补记（快照 2026-12-25 介绍页复核，计数口径=介绍页文本、作者自述）：1–3 切景，风力与 Light/Fine/Ultra 画质三档，M 静音、H 藏 HUD、P 出高清 PNG。未实机、作者与许可未
 证实，只学思想原创 detail/tactile-patch。
 
 ## 分工

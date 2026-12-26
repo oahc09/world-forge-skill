@@ -3,7 +3,7 @@
 来源：用户链接 fx=419&seed=419（本体 JS 空壳，画面未亲验，
 419 号预设名未核实不编造）；追到官方仓 SunneV/Eteru-ThreeJS-VFX
 （Apache-2.0，2026-12-24 只读 README/文档文本，未运行未复制）。
-预设数/帧时/导出兼容均为作者自述且版本间口径漂移，不作定数。
+分母快照 2026-12-25：上游 v2026.12.24 公开文本现称 5016 预设/561 minis/59 blocks/200 parts/39 attacks/7 表面反应/2 duels（计数口径=作者公开文本，作者自述不作定数；吸收时口径已过期，419 号预设名未核实为历史记录）。预设数/帧时/导出兼容均为作者自述且版本间口径漂移，不作定数。跨引擎导出面（Three.js/JSON/PNG/GIF/WebM 与 Bevy/Godot/Unity/Unreal shader atlas）比吸收时 flipbook 账宽，跨引擎导出保真登记未做。
 原创实现 `detail/eteru-vfx`，未实渲 PARTIAL。
 
 已有不重做：粒子/事件特效/斩击/冲击/瞄准/玩法可读性/导出

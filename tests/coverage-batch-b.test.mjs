@@ -317,10 +317,10 @@ test('routing-precision routeScore:命中计数/置信解析值/大小写无关'
   for (const r of ROUTES) {
     assert.ok(r.keys.length > 0 && r.assets.length > 0 && r.form, r.id);
   }
-  // 雪山(含山)+地形+mountain=4 命中,全归 landscape
+  // 雪山+地形+mountain=3 命中(山被雪山跨度占用不重复计,2026-12-26修复)
   const land = routeScore('雪山地形 mountain');
   assert.equal(land.routes[0].id, 'landscape');
-  assert.equal(land.routes[0].hits, 4);
+  assert.equal(land.routes[0].hits, 3);
   assert.equal(land.confidence, 1);
   assert.equal(land.verdict, 'CONFIDENT');
   // camera+watch=2 vs mountain=1,置信 2/3
@@ -346,17 +346,21 @@ test('routing-precision routeScore:无路由/歧义/弱近邻三负对照', () =
   assert.equal(weak.confidence, 0.4);
   assert.equal(weak.ambiguous, false);
   assert.equal(weak.verdict, 'WEAK_NEAREST_NEIGHBOR');
-  // 已知局限锁定:子串匹配使 build 命中 ui,改词表须同步改此断言
-  assert.equal(routeScore('build').routes[0].id, 'ui');
+  // 词界修复(2026-12-26):build/guide 不再误认 ui,真 ui 不误杀
+  assert.equal(routeScore('build').verdict, 'NO_ROUTE_MEASURE_FIRST');
+  assert.equal(routeScore('guide').verdict, 'NO_ROUTE_MEASURE_FIRST');
+  assert.equal(routeScore('ui 面板').routes[0].id, 'ui');
 });
 
 test('routing-precision assetClosure:去重且主路由资产在前', () => {
   const r = routeScore('mountain ocean 浮岛');
   assert.deepEqual(r.routes.map(x => x.id), ['landscape', 'water', 'diorama']);
   // section-terrain 被 landscape 与 diorama 共用,只出现一次且在首位
+  // 全路径版(2026-12-26):declare 可直接抄,裸名不再出现
   assert.deepEqual(assetClosure(r), [
-    'section-terrain', 'vegetation-system', 'skybox',
-    'water-system', 'reflector', 'caustics', 'instance-gradient',
+    'detail/section-terrain.js', 'systems/vegetation-system.js', 'systems/skybox.js',
+    'systems/water-system.js', 'helpers/reflector.js', 'detail/caustics.js',
+    'detail/instance-gradient.js',
   ]);
   assert.deepEqual(assetClosure(routeScore('xyzzy')), []);
 });

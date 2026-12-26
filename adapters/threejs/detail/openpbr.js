@@ -386,6 +386,11 @@ export function filamentToOpenPBR(p = {}) {
   lossy.push('coat_ior=1.5 保 Filament clearcoat F0=0.04(OpenPBR 默认 1.6 会改高光)');
   const aniso = filamentAnisotropyToOpenPBR(p.anisotropy ?? 0);
   if (aniso.tangentRotated) lossy.push('anisotropy 负值:切线/副切线交换,geometry_tangent 须转 90°');
+  if (p.coatColor) lossy.push('coatColor->coat_color:本转换写死白,染色丢失');
+  if (p.specularFactor!==undefined && p.specularFactor!==1) lossy.push('specularFactor->specular_weight:写死1丢失');
+  if (p.diffuseRoughness) lossy.push('diffuseRoughness->base_diffuse_roughness:写死0丢失');
+  if (p.secondRoughness||p.diffuseTransmission||p.edgeColor) lossy.push('secondRoughness/diffuseTransmission/edgeColor:OpenPBR 无直接对应,丢弃');
+  lossy.push('metadata:specVersion=1.1.2/色域/长度单位须随资产钉住');
   const f0 = 0.16 * saturate(p.reflectance ?? 0.5) ** 2;
   const iorFromReflectance = (1 + Math.sqrt(f0)) / (1 - Math.sqrt(f0));
   return {
@@ -393,8 +398,8 @@ export function filamentToOpenPBR(p = {}) {
       base_weight: 1,
       base_color: (p.baseColor ?? [0.8, 0.8, 0.8]).map(saturate),
       base_metalness: saturate(p.metallic ?? 0),
-      base_diffuse_roughness: 0,
-      specular_weight: 1,
+      base_diffuse_roughness: saturate(p.diffuseRoughness ?? 0),
+      specular_weight: p.specularFactor ?? 1,
       specular_color: p.specularColor ? p.specularColor.map(c => saturate(c / 0.04)) : [1, 1, 1],
       specular_roughness: saturate(p.perceptualRoughness ?? p.roughness ?? 0.3),
       specular_roughness_anisotropy: aniso.anisotropy,
@@ -415,11 +420,11 @@ export function filamentToOpenPBR(p = {}) {
       thin_film_thickness: (p.iridescenceThicknessNm ?? 500) / 1000,
       thin_film_ior: p.iridescenceIor ?? 1.4,
       coat_weight: saturate(p.clearCoat ?? 0),
-      coat_color: [1, 1, 1],
+      coat_color: (p.coatColor ?? [1,1,1]).map(saturate),
       coat_roughness: saturate(p.clearCoatRoughness ?? 0),
       coat_roughness_anisotropy: 0,
       coat_ior: 1.5,
-      coat_darkening: 1,
+      coat_darkening: p.coatDarkening ?? 1,
       fuzz_weight: saturate(fuzzWeight),
       fuzz_color: fuzzWeight > 0 ? sheen.map(c => saturate(c / fuzzWeight)) : [1, 1, 1],
       fuzz_roughness: saturate(p.sheenRoughness ?? 0.5),
@@ -442,6 +447,12 @@ export function openPBRToFilament(q = {}) {
   if ((q.transmission_dispersion_scale ?? 0) > 0) lossy.push('Abbe 色散->three dispersion:量纲不同,须按材质另标定');
   if (q.geometry_thin_walled) lossy.push('thin_walled 薄壁模式:Filament/three 无一等公民,靠 side/opacity 近似');
   if ((q.fuzz_weight ?? 0) > 0) lossy.push('fuzz(LTC/可压暗)->sheen(Charlie/只加亮):近似');
+  for (const [k,v] of Object.entries(q)) {
+    if (['base_weight','specular_weight','coat_ior','coat_roughness_anisotropy','subsurface_radius','subsurface_radius_scale','subsurface_scatter_anisotropy','transmission_scatter_anisotropy','emission_luminance','emission_color','geometry_opacity','geometry_normal','geometry_tangent','geometry_coat_normal','geometry_coat_tangent'].includes(k) && v!==undefined && v!==null && v!==0 && v!==1)
+      lossy.push(`${k}:Filament 无一等对应,丢弃须保留意图`);
+  }
+  if ((q.base_color??[]).some(c=>c>1)) lossy.push('base_color>1 钳制:能量/色域须声明');
+  lossy.push('metadata:specVersion/色域/长度单位未随资产传递,转换结果须钉版本');
   const fuzzW = saturate(q.fuzz_weight ?? 0);
   return {
     params: {

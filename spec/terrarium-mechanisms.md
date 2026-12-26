@@ -1,7 +1,6 @@
 # Terrarium 嵌套透射盒阵列（PARTIAL）
 
-来源：webgpu.toys/terrarium（Luis Bizarro，2026-12-23 页面一句介绍：
-125 cubes、黄铜框、磨砂玻璃柔化轮廓、苔藓小花）。本体画布空壳
+来源：webgpu.toys/terrarium（Luis Bizarro，快照 2026-12-25 复核官方一句介绍，计数口径=官方介绍文本、作者自述：A floating garden of 125 cubes，frosted glass softens outlines of brass frames, moss and tiny flowers；raw WebGPU/WGSL 无 Three.js。125 立方体/黄铜框/苔藓小花构成补记于此，台账 §82 当时未记）。本体画布空壳
 未实机、交互未知，不硬编。无许可声明，只学思想原创 detail/nested-transmission。
 
 ## 分工

@@ -19,6 +19,8 @@ World Forge Skill 是一套面向 AI agent 的引擎无关生产流程，把简�
 - `systems/`、`forms/`、`helpers/` 和 `materials/presets/` 通常使用同名 `.js` 与 `.md` 配对。`detail/` 纯核通常只有 `.js`，文件头注明 `detail/<名>` 和 `@exact`、`@bound` 或 `@approx`，并关联规格和资产索引。共享核、材质路由及历史例外按 [README 的命名规范](README.md#命名与层级规范2026-12-17-整理定版) 处理。
 - 增删生成件或测试时，按覆盖清单的口径重算直引覆盖并更新日期和计数。直引指测试通过相对路径直接 import 被测模块。纯核断言优先使用解析值、不变量、边界或负对照。退役件沿用 `archive/` 原路径结构，在 [归档登记](archive/README.md) 记录理由与替代件。
 
+- 外部 GitHub 项目吸收必须全部深挖、不停留表面（2026-12-25 用户明令）：先报分母、逐目录只读深读（文档/源码/测试/示例/配置），读的层级与未读项逐项声明，不许只读 README 就汇报吸收；判据见 spec/nano-code2video-mechanisms.md §0。
+
 ## 执行世界生成任务
 
 - 先按路由确定原型、适用阶段和 Lite / Standard / Pro 档位，再按 `SKILL.md` 的顺序执行。各形态先落规格和 IR。画面类在 declare 前完成视觉设计与主体结构研究，并保留灰模和机械门。适用阶段如有跳过，记录原因并按流程标注 `PARTIAL`。

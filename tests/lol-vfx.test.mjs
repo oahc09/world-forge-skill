@@ -1,6 +1,8 @@
 import{test}from'node:test';import assert from'node:assert/strict';
 import{primarySecondaryAudit,hitboxAlignment,importanceAudit,
-valueSatBudget,complementaryAudit,timingAudit,shapeNoiseAudit}
+valueSatBudget,complementaryAudit,timingAudit,shapeNoiseAudit,
+illuminationAudit,themePaletteAudit,handPaintedAudit,visualTimerAudit,
+movementLingerAudit,VFX_THEMES}
 from'../adapters/threejs/detail/lol-vfx.js';
 const P={valueRange:.8,saturation:.8,opacity:.9,edgeSharpness:.9,size:.8,motion:.8};
 const S={valueRange:.3,saturation:.4,opacity:.4,edgeSharpness:.3,size:.3,motion:.2};
@@ -70,3 +72,29 @@ test('shape noise and streak',()=>{
 test('invalid inputs throw',()=>{
   assert.throws(()=>hitboxAlignment({visual:0,gameplay:1}),RangeError);
   assert.throws(()=>importanceAudit([{tier:1}]),RangeError)});
+
+test('illumination centre glow backdrop ration',()=>{
+  assert.equal(illuminationAudit({centerValue:.5,edgeValue:.6,glow:.3}).verdict,'fail-no-value-centre');
+  assert.equal(illuminationAudit({centerValue:.9,edgeValue:.4}).verdict,'fail-no-illumination');
+  assert.equal(illuminationAudit({centerValue:.9,edgeValue:.4,glow:.3,darkBackdrops:3}).verdict,'fail-dark-backdrop-overuse');
+  assert.equal(illuminationAudit({centerValue:.9,edgeValue:.4,glow:.3,darkBackdrops:1}).verdict,'ok')});
+test('theme palette and indicators',()=>{
+  assert.equal(VFX_THEMES.length,12);
+  assert.equal(themePaletteAudit({theme:'void',vfxSpan:.8,modelSpan:.5}).verdict,'ok');
+  assert.equal(themePaletteAudit({theme:'void',indicator:'ally-red',vfxSpan:.8,modelSpan:.5}).verdict,'fail-indicator-hue');
+  assert.equal(themePaletteAudit({theme:'void',vfxSpan:.4,modelSpan:.5}).verdict,'fail-vfx-span-not-wider-than-model');
+  assert.equal(themePaletteAudit({theme:'plasma',vfxSpan:.8,modelSpan:.5}).verdict,'fail-unknown-theme')});
+test('hand painted soft sharp',()=>{
+  assert.equal(handPaintedAudit({photoTexture:true,softShare:.5,sharpShare:.5}).verdict,'fail-photo-texture');
+  assert.equal(handPaintedAudit({softShare:1,sharpShare:0}).verdict,'fail-no-soft-sharp-mix');
+  assert.equal(handPaintedAudit({softShare:.5,sharpShare:.5,detailDensity:.9}).verdict,'fail-superfluous-detail');
+  assert.equal(handPaintedAudit({softShare:.5,sharpShare:.5,detailDensity:.4}).verdict,'ok')});
+test('visual timer and fade channels',()=>{
+  assert.equal(visualTimerAudit({progress:[0,.5,1],showsRange:true}).verdict,'fail-timer-incomplete');
+  assert.equal(visualTimerAudit({progress:[0,.8,.5],showsRange:true,showsTime:true,fadeChannels:{opacity:1}}).verdict,'fail-timer-not-monotonic');
+  assert.equal(visualTimerAudit({progress:[0,.5,1],showsRange:true,showsTime:true}).verdict,'fail-fade-no-channel-moves');
+  assert.equal(visualTimerAudit({progress:[0,.5,1],showsRange:true,showsTime:true,fadeChannels:{value:1,size:1}}).verdict,'ok')});
+test('movement influence and linger',()=>{
+  assert.equal(movementLingerAudit({influence:-1,expectedSign:1}).verdict,'fail-influence-wrong-direction');
+  assert.equal(movementLingerAudit({influence:1,peakOpacity:.9,linger:2}).verdict,'fail-linger-dominates');
+  assert.equal(movementLingerAudit({influence:1,peakOpacity:.5,linger:.2}).verdict,'ok')});

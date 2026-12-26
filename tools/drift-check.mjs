@@ -293,6 +293,21 @@ function specBreakdown(line) {
   const nums = [...line.matchAll(/(\d+) 份/g)].map(m => +m[1]);
   return nums.length > 1 ? { total: nums[0], addends: nums.slice(1) } : null;
 }
+function ledgerIndexIds(text) {
+  return [...text.matchAll(/^- \*\*§(\d+)([a-z]?)\*\*/gm)]
+    .map(m => ({ n: +m[1], suffix: m[2] || '' }));
+}
+function ledgerGaps(ids, from = 7) {
+  const nums = new Set(ids.map(x => x.n));
+  const max = Math.max(...nums);
+  const gaps = [];
+  for (let n = from; n <= max; n++) if (!nums.has(n)) gaps.push(n);
+  return { max, gaps };
+}
+function maxR(text) {
+  const ns = [...text.matchAll(/^## R(\d+)\b/gm)].map(m => +m[1]);
+  return ns.length ? Math.max(...ns) : 0;
+}
 function duplicateLedgerIds(text) {
   const ids = [...text.matchAll(/^## (\d+[a-z]?)\./gm)].map(m => m[1]);
   return { ids, dups: [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))] };
@@ -348,6 +363,9 @@ if (process.argv.includes('--self-test')) {
         { sum: b.addends.reduce((a, n) => a + n, 0) }).length; })(), 1],
     ['ledger dup id caught', duplicateLedgerIds('## 43. a\n## 43. b\n## 44. c').dups.length, 1],
     ['ledger suffix ids ok', duplicateLedgerIds('## 43a. a\n## 43b. b\n## 44. c').dups.length, 0],
+    ['ledger gap caught', ledgerGaps(ledgerIndexIds('- **§7** a\n- **§9** b')).gaps.length, 1],
+    ['ledger suffix continuous ok', ledgerGaps(ledgerIndexIds('- **§7** a\n- **§8** b\n- **§8b** c')).gaps.length, 0],
+    ['max R parsed', maxR('## R1 a\n## R63 b\n'), 63],
   ];
   for (const [name, got, want] of countCases) {
     const ok = got === want;
@@ -567,6 +585,32 @@ if (process.argv.includes('--self-test')) {
       fails.push(`duplicate evidence-ledger section id §${d} (parallel append collision; suffix one, e.g. §${d}a/§${d}b)`);
     notes.push(`ledger: sections=${ids.length} last=§${ids[ids.length - 1]} dup-ids=${dups.length}`);
   }
+}
+
+/* 12. wiring coverage: ledger continuity/title, R range, §8 routing, test-coverage denominator */
+{
+  const ledger = readFileSync(join(refDir, 'evidence-ledger.md'), 'utf8');
+  const ids = ledgerIndexIds(ledger);
+  const { max, gaps } = ledgerGaps(ids);
+  for (const g of gaps) fails.push(`evidence-ledger index missing §${g} (continuous §7..§${max} required)`);
+  const titleMax = +(ledger.match(/截至[^§]*§(\d+)/)?.[1] || 0);
+  if (titleMax !== max) fails.push(`evidence-ledger title says §${titleMax} but index max is §${max}`);
+  const next = +(ledger.match(/下一节 §(\d+)/)?.[1] || 0);
+  if (next !== max + 1) fails.push(`evidence-ledger next-section says §${next} but index max §${max} implies §${max + 1}`);
+  const routing = readFileSync(join(refDir, 'routing-index.md'), 'utf8');
+  const rClaim = +(routing.match(/R1–R(\d+)/)?.[1] || 0);
+  const rMax = maxR(readFileSync(join(refDir, 'detail-polish.md'), 'utf8'));
+  if (rClaim !== rMax) fails.push(`routing-index claims R1-R${rClaim} but detail-polish max is R${rMax}`);
+  const sec8 = routing.split('## 反模式')[0];
+  const mech = refsOnDisk.filter(f => f.endsWith('-mechanisms.md'));
+  const unrouted = mech.filter(f => !sec8.includes(`spec/${f}`));
+  for (const f of unrouted) fails.push(`mechanisms spec not in routing-index §8: spec/${f} (add a 题材 routing row)`);
+  const tc = readFileSync(join(root, 'catalog', 'test-coverage.md'), 'utf8');
+  const tcDenom = +(tc.match(/分母 (\d+) 件/)?.[1] || 0);
+  const adapterCount = walk(join(root, 'adapters')).filter(f => f.endsWith('.js')).length;
+  if (tcDenom !== adapterCount)
+    fails.push(`test-coverage latest denominator ${tcDenom} != adapters js ${adapterCount} (re-derive)`);
+  notes.push(`wiring: ledger-index=§7..§${max} gaps=${gaps.length} title=§${titleMax} next=§${next} R=${rMax} routing-mechanisms=${mech.length - unrouted.length}/${mech.length} test-coverage=${tcDenom}/${adapterCount}`);
 }
 
 const verdict = fails.length ? 'FAIL' : warns.length ? 'WARN' : 'PASS';

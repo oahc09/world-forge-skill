@@ -69,7 +69,7 @@ export const iorFromF0 = f0 => { const s = Math.sqrt(clamp(f0, 0, 1)); return (1
 // a∈[-1,1],负值交换切线/副切线方向。aniso 只改 D/V 形状,不新增能量。
 export function anisotropicAlphas(alpha, anisotropy) {
   const a = clamp(anisotropy, -1, 1);
-  return [Math.max(alpha * (1 + a), 0.001), Math.max(alpha * (1 - a), 0.001)];
+  return [Math.max(alpha * (1 + a), 0.007921), Math.max(alpha * (1 - a), 0.007921)]; // Filament 移动 MIN_ROUGHNESS
 }
 
 // ---- Fresnel @exact(Schlick,f90 由 f0 推) ----
@@ -117,7 +117,7 @@ export function V_SmithGGXAnisotropic(at, ab, ToV, BoV, ToL, BoL, NoV, NoL) {
 }
 
 // ---- Sheen/cloth:Charlie D + Neubelt V @exact ----
-// D_Charlie(roughness, NoH):roughness 为 sheenRoughness 本身(不平方,Filament 口径);
+// D_Charlie(alpha, NoH):alpha=sheenRoughness^2(Filament 源码口径,2026-12-26 纠正);
 // 签名:NoH=1 时 D=0、掠射 NoH→0 最大(逆反射绒毛),半球归一 ∫D·NoH dω=1。
 export function D_Charlie(roughness, NoH) {
   const r = Math.max(roughness, 1e-3), n = saturate(NoH);
@@ -126,7 +126,7 @@ export function D_Charlie(roughness, NoH) {
   return (2 + invAlpha) * Math.pow(sin2h, invAlpha * 0.5) / (2 * PI);
 }
 export const V_Neubelt = (NoV, NoL) =>
-  saturate(1 / Math.max(1e-6, 4 * (NoV + NoL - NoV * NoL)));
+  1 / Math.max(1e-6, 4 * (NoV + NoL - NoV * NoL)); // Filament 无 saturate
 
 // ---- 分层瓣方向反照率 LUT @bound(DFG 式,本核 furnace 实测) ----
 // E(NoV)=均匀入射下该瓣单独的方向反照率(sheenColor=1 / clearCoat=1)。
@@ -137,14 +137,14 @@ export const V_Neubelt = (NoV, NoL) =>
 // 改 Charlie/Neubelt/Kelemen 公式必须重测本表(单测有端点锚)。
 const LUT_NOV = [0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 1];
 const SHEEN_E_ROUGH = [0.089, 0.15, 0.2, 0.35, 0.5, 0.75, 1];
-const SHEEN_E = [ // 行=sheenRoughness,列=NoV 升序(与 LUT_NOV 对齐)
-  [0.9915, 0.8997, 0.7579, 0.5164, 0.3385, 0.1357, 0.0439, 0.0013],
-  [0.8493, 0.7864, 0.6868, 0.5095, 0.3695, 0.1879, 0.0838, 0.0093],
-  [0.7803, 0.7291, 0.6473, 0.4987, 0.3779, 0.2128, 0.1085, 0.0196],
-  [0.6679, 0.6332, 0.5768, 0.4712, 0.3818, 0.2504, 0.1558, 0.0542],
-  [0.6116, 0.5839, 0.5387, 0.4527, 0.3788, 0.2671, 0.1825, 0.0833],
-  [0.5609, 0.5390, 0.5029, 0.4335, 0.3731, 0.2806, 0.2081, 0.1181],
-  [0.5327, 0.5137, 0.4824, 0.4217, 0.3687, 0.2873, 0.2230, 0.1414],
+const SHEEN_E = [ // 行=sheenRoughness,列=NoV;alpha=r^2 重测(>1=Charlie+Neubelt 掠射超能,衰减账须钳)
+  [2.9006, 1.7896, 0.8539, 0.1880, 0.0343, 0.0004, 0.0000, 0.0000],
+  [2.0307, 1.4940, 0.9514, 0.4005, 0.1621, 0.0195, 0.0011, 0.0000],
+  [1.6381, 1.2889, 0.9116, 0.4779, 0.2483, 0.0569, 0.0083, 0.0000],
+  [1.0732, 0.9235, 0.7486, 0.5155, 0.3600, 0.1685, 0.0672, 0.0049],
+  [0.8375, 0.7471, 0.6393, 0.4891, 0.3811, 0.2296, 0.1278, 0.0312],
+  [0.6642, 0.6084, 0.5417, 0.4474, 0.3773, 0.2716, 0.1905, 0.0935],
+  [0.5882, 0.5451, 0.4940, 0.4221, 0.3687, 0.2873, 0.2230, 0.1414],
 ];
 const CC_E_ROUGH = [0, 0.1, 0.25, 0.5, 0.75, 1];
 const CC_E = [ // 行=clearCoatRoughness,列=NoV 升序
@@ -164,7 +164,7 @@ function lutE(rows, roughs, roughness, NoV) {
   const tu = (u - LUT_NOV[j]) / (LUT_NOV[j + 1] - LUT_NOV[j]);
   const a = rows[i][j] + (rows[i][j + 1] - rows[i][j]) * tu;
   const b = rows[i + 1][j] + (rows[i + 1][j + 1] - rows[i + 1][j]) * tu;
-  return saturate(a + (b - a) * tr);
+  return a + (b - a) * tr; // 原始E可>1(sheen掠射),衰减调用方钳
 }
 export const sheenDirectionalAlbedo = (sheenRoughness, NoV) =>
   lutE(SHEEN_E, SHEEN_E_ROUGH, sheenRoughness, NoV);
@@ -320,7 +320,8 @@ export function evaluateFilamentBRDF(params = {}, geom = {}) {
     let D, V;
     if (anisotropy !== 0) {
       const [at, ab] = anisotropicAlphas(alpha, anisotropy);
-      D = D_GGXAnisotropic(at, ab, NoH, geom.ToH ?? 0, geom.BoH ?? 0);
+      if(!['ToH','BoH','ToV','BoV','ToL','BoL'].every(k=>Number.isFinite(geom[k]))) throw new TypeError('anisotropy requires tangent components');
+      D = D_GGXAnisotropic(at, ab, NoH, geom.ToH, geom.BoH);
       V = V_SmithGGXAnisotropic(at, ab, geom.ToV ?? 0, geom.BoV ?? 0,
         geom.ToL ?? 0, geom.BoL ?? 0, NoV, NoL);
     } else {
@@ -350,9 +351,9 @@ export function evaluateFilamentBRDF(params = {}, geom = {}) {
     specular = F.map(c => D * V * c);
     // sheen:Charlie+Neubelt;分账衰减在下方统一施加
     if (sheenCol.some(c => c > 0)) {
-      const Ds = D_Charlie(sheenRoughC, NoH);
+      const Ds = D_Charlie(sheenRoughC*sheenRoughC, NoH);
       const Vs = V_Neubelt(NoV, NoL);
-      sheen = sheenCol.map(c => Ds * Vs * c);
+      sheen = sheenCol.map(c => Ds * Vs * c / Math.max(1, sheenDirectionalAlbedo(sheenRoughC, NoV))); // 守恒归一:Filament原样掠射超能,本核偏离登记
     }
     // clearcoat:GGX+Kelemen+F0=0.04;分账衰减在下方统一施加
     if (clearCoat > 0) {
@@ -372,7 +373,7 @@ export function evaluateFilamentBRDF(params = {}, geom = {}) {
     if (sheenCol.some(c => c > 0)) {
       const Ev = sheenDirectionalAlbedo(sheenRoughC, NoV);
       const El = sheenDirectionalAlbedo(sheenRoughC, NoL);
-      const att = sheenCol.map(c => (1 - c * Ev) * (1 - c * El));
+      const att = sheenCol.map(c => (1 - c * Math.min(Ev,1)) * (1 - c * Math.min(El,1)));
       diffuse = diffuse.map((c, i) => c * att[i]);
       diffuseTimesNoL = diffuseTimesNoL.map((c, i) => c * att[i]);
       specular = specular.map((c, i) => c * att[i]);

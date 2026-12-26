@@ -1,0 +1,12 @@
+import {test} from 'node:test'; import assert from 'node:assert/strict';
+import {denominatorAudit,discoveryAudit,specimenAudit,encounterAudit,raritySizeAudit,repeatCatchAudit,journalReadAudit,stuckLoadingAudit,progressiveLoadingAudit} from '../adapters/threejs/detail/clearwater-fish.js';
+test('分母子集与完成率',()=>{assert.equal(denominatorAudit({total:36,giants:7,discovered:18,claimedRate:0.5}).pass,true);assert.equal(denominatorAudit({total:36,giants:40,discovered:1}).pass,false);assert.equal(denominatorAudit({total:36,giants:7,discovered:18,claimedRate:1}).pass,false);});
+test('发现三态不剧透',()=>{assert.equal(discoveryAudit([{id:'a',state:'seen',prev:'unseen'}]).pass,true);assert.equal(discoveryAudit([{id:'a',state:'seen',fullCard:true}]).pass,false);assert.equal(discoveryAudit([{id:'a',state:'unseen',prev:'collected'}]).pass,false);});
+test('个体分件和',()=>{assert.equal(specimenAudit({parts:{len:3,fin:2,eye:1},total:6}).pass,true);assert.equal(specimenAudit({parts:{len:3},total:3}).pass,false);assert.equal(specimenAudit({parts:{len:3,fin:2},total:9}).pass,false);});
+test('出没条件零概率',()=>{const c={water:'bay',time:'dawn',weather:'rain'};assert.equal(encounterAudit({hint:c,actual:c,probability:.2}).pass,true);assert.equal(encounterAudit({hint:c,actual:{...c,time:'noon'},probability:.01}).pass,false);});
+test('稀有体型分账',()=>{assert.equal(raritySizeAudit([{id:'a',giant:true}]).pass,true);assert.equal(raritySizeAudit([{id:'a',giant:true,rarityDerivedFromSize:true}]).pass,false);});
+test('重复捕获纪录',()=>{assert.equal(repeatCatchAudit({best:10,candidate:12,replaced:true,unlocksBefore:1,unlocksAfter:1}).pass,true);assert.equal(repeatCatchAudit({best:10,candidate:10,replaced:true,unlocksBefore:1,unlocksAfter:2}).pass,false);});
+test('图鉴可读计数',()=>{assert.equal(journalReadAudit({collected:5,total:36,filtered:2,filteredTotal:7,channels:['silhouette','label','count']}).pass,true);assert.equal(journalReadAudit({collected:5,total:36,filtered:8,filteredTotal:7,channels:['color']}).pass,false);});
+test('卡加载审计',()=>{assert.equal(stuckLoadingAudit({elapsedMs:1000,budgetMs:8000,enteredMain:true}).pass,true);assert.equal(stuckLoadingAudit({elapsedMs:20000,budgetMs:8000,enteredMain:false}).pass,false);assert.equal(stuckLoadingAudit({elapsedMs:20000,budgetMs:8000,enteredMain:false,fallback:'retry'}).issues.length,1);});
+
+test('browser evidence progressive',()=>{const r=progressiveLoadingAudit({counts:[10,22,28,36],fps:0,enteredMain:false,lures:['popper','minnow','jig','worm']});assert.equal(r.pass,false);assert.ok(r.issues.some(x=>x.includes('渲染未启动')))});
