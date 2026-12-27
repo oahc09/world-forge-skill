@@ -1,9 +1,19 @@
-# 单测覆盖与 PARTIAL 标注清单（缺口C 清单，2026-12-24 重导）
+# 单测覆盖与 PARTIAL 标注清单（缺口C 清单，2026-12-27 重导）
 
 本文件是 catalog/asset-index.md 的标注清单：无直引单测的生成件逐件登记在此，
 asset-index 头部指针指到本文件；drift-check check 5/10 机械保证每个 adapters
-.js 都在 asset-index 清单内（本文件不另设清单条目，避免重复计数），覆盖数
-- 2026-12-26 机械重导（filament-mastery3 纯核后）：分母 255 件、直引覆盖 255 件、无直引 0 件（255/255；新增 filament-mastery3 带直引单测）。
+.js 都在 asset-index 清单内（本文件不另设清单条目，避免重复计数），覆盖数如下。
+- 2026-12-27 机械重导（self-form 纯核后）：分母 271 件、直引覆盖 271 件、无直引 0 件（271/271；新增 self-form 带直引单测）。
+- 2026-12-27 机械重导（borrowed-model-intake 纯核后）：分母 270 件、直引覆盖 270 件、无直引 0 件（270/270；新增 borrowed-model-intake 带直引单测）。
+- 2026-12-27 机械重导（photo-material 纯核后）：分母 269 件、直引覆盖 269 件、无直引 0 件（269/269；新增 photo-material 带直引单测）。
+- 2026-12-27 机械重导（vfx-contract 纯核后）：分母 268 件、直引覆盖 268 件、无直引 0 件（268/268；新增 vfx-contract 带直引单测）。
+- 2026-12-27 机械重导（fantasy-castle-kit 纯核后）：分母 267 件、直引覆盖 267 件、无直引 0 件（267/267；新增 fantasy-castle-kit 带直引单测）。
+- 2026-12-27 机械重导（x-theory-sweep 纯核后）：分母 266 件、直引覆盖 266 件、无直引 0 件（266/266；新增 x-theory-sweep 带直引单测）。
+- 2026-12-27 机械重导（plane-to-pbr 纯核后）：分母 265 件、直引覆盖 265 件、无直引 0 件（265/265；新增 plane-to-pbr 带直引单测）。
+- 2026-12-27 机械重导（cory-pbr 纯核后）：分母 264 件、直引覆盖 264 件、无直引 0 件（264/264；新增 cory-pbr 带直引单测）。
+- 2026-12-27 机械重导（working-history 纯核后）：分母 263 件、直引覆盖 263 件、无直引 0 件（263/263；新增 working-history 带直引单测）。
+- 2026-12-27 机械重导（heuristic-learning 纯核后）：分母 262 件、直引覆盖 262 件、无直引 0 件（262/262；新增 heuristic-learning 带直引单测）。
+- 2026-12-26 机械重导（PBR/glTF 五纯核后）：分母 261 件、直引覆盖 261 件、无直引 0 件（261/261；新增 gltf-core/gltf-material-extensions/gltf-extensions/pbr-materials-44/pbr-lobes-mapping 带直引单测）。
 按下方口径机械重导，不靠手数。快照会过期：增删生成件或单测后必须重导并
 更新本文件日期与计数，旧计数不得继续引用。
 
@@ -47,7 +57,7 @@ unc.forEach(a=>console.log(a));
 "
 ```
 
-## 2. 计数与补测（2026-12-20 起，2026-12-25 最新重导）
+## 2. 计数与补测（2026-12-20 起，2026-12-27 最新重导）
 
 - 2026-12-26 机械重导（filament-openpbr 纯核后）：分母 254 件、直引覆盖 254 件、无直引 0 件（254/254；新增 filament-openpbr 带直引单测）。
 - 2026-12-26 机械重导（七路并行合并后）：分母 253 件、直引覆盖 253 件、无直引 0 件（253/253；texture-difference 带直引单测；新增 shape/material/light/cases/absorb/base/eval 七件 parallel 纯核均带直引单测）。

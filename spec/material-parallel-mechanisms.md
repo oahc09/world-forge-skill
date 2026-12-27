@@ -45,7 +45,7 @@ shift、Golus whiteout 三平面、肉质双 SSS+湿清漆、车漆橘皮+金属
 PARTIAL）：指标含图像 mean/sd/p99/glintFrac、发带峰比、贴图
 mask 覆盖、粗糙范围、seamRatio、法线单位误差；held-out 种子
 不重调复跑。轮次与数字见
-`~/workspace/research/astra-theory-kb/validation/parallel-20261226/material/`。
+包外研究证据 `validation/parallel-20261226/material/`（未随包发布）。
 
 ## 未做
 

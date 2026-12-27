@@ -187,9 +187,9 @@ phase/dir/radial/noise/bright/band 由整数哈希派生，稳定下标：
 加速度；pull/spin 涡旋场强度 smoothstep(1−d/range)/
 √(d²+(0.08·range)²) 软化防中心奇点（derived）；gust 三角
 函数伪 curl（分量依赖异轴、近邻相干，近似无散，estimated）。
-碰撞步内扫掠求最早命中（地面平面+球已实现；网格 BVH
-三角形为 PARTIAL：阻塞=BVH 构建与多重命中次序未在本包
-验证，关闭检查=斜坡/墙角双命中场景无穿透单测）。deflect：
+碰撞步内扫掠求最早命中（地面平面+球已实现；网格 BVH 三角形纯核已落地 detail/tsubunova-increment
+（2026-12-27 复查：BVH 宽相位+扫掠最早命中+至多3次接触，
+斜坡/墙角无穿透单测过）；接进本件 traceWithForces 仍 PARTIAL）。deflect：
 切向×(1−friction)，法向反弹仅当入射速度>restSpeed（起始
 1.2 m/s，tuned）——静止接触不反弹防抖，失效长相是粒子在
 地面高频跳动。拖尾采样同一次积分的过去点（8 段 ribbon，
@@ -732,6 +732,66 @@ burn 四主体 + 松散件 + 地面光池 + 命中闪光); 七元素预设为
 新件为任意刀路+材质组合。单测 slash-fx 260; 实渲七元素+
 三路径同舞台对照 (研究 slashfx-20261224), 未独立盲评,
 机制演示级; 真 GPU UNVERIFIED。
+
+---
+
+### 1.14 VFX 库契约层 (2026-12-27 00GameDevs 源码版吸收, PARTIAL)
+
+来源 00vchannel/00GameDevs-VFX-Library (MIT, 403 文件/107 特效/
+runtime 46 件 141k 行): 上次看站吸收的是机制族分类, 本次源码层
+真增量在"特效作为库资产的接入契约", 不是再堆特效题材。只学机制
+原创实现, 未复制代码/预设/文案; 仓代码未运行 (执行风险检查未过,
+只读文本深挖), 运行时行为以类型/catalog/包装三方交叉为准。
+
+核心原理:
+- **规格即数据**: 一份结构化 spec (参数 schema min/max/default/
+  meaning/enum、methods、playback/lifecycle、能力位、负载分级)
+  同时驱动检索/类型生成/文档/示例接线/minimalSnippet; 接入规格
+  是数据不是文档。投影面一致性靠机器检查: parameters 与
+  defaultOptions 键集不一致 (幽灵参数/隐藏选项)、能力位与
+  methods 漂移、手写文档举例过期, 都是同源失效模式。
+- **契约分层+能力位外显**: 通用核心 (update/reset/dispose/
+  setOptions) / 场景核心 (group/phase/finished/lifecycle) / 特殊
+  钩子长尾 (attachWeapon/prepare/render/trigger), 每个特殊钩子
+  在元数据里有标志, 宿主靠标志接线不读源码试错。参数面必须
+  真生效: 存了不用的 color/density/detail 是假参数面, 归一化
+  层对未知键/越界/类型错出 issues 报告不静默吞。
+- **负载分级带状态位**: level (low/medium/high) + status
+  (estimated/measured/unassessed); 估算不冒充实测, 四维成本
+  (draw/粒子/填充/RT pass) 全缺标 unassessed 不硬分级; 文件
+  字节被内联共享 runtime 主导, 不是 GPU 成本代理。
+- **生命周期三态**: one-shot 到时结束 / continuous 不 stop 不
+  结束 / hit 命中收尾可与自然结束不同长; finished 是画面消失
+  不是伤害触发时刻, 玩法时钟归宿主。beat 序列 (冲击帧) 由
+  累计边界纯函数决定, trigger 只在 idle 受理不排队。
+- **武器历史拖尾 (路径依赖)**: attachWeapon 绑武器本地刀根/
+  刀尖, 每帧采样世界坐标连 ribbon, coverage 控刀尖向刀根
+  覆盖比例, alpha 随龄衰减; 传送守卫 (dt 过大/跳变超 3 倍
+  刀长清历史) 防拉长带。此类状态不可 scrub, 必须与 t 纯函数
+  件显式区分声明, 不冒充确定性时间轴。低帧率快速挥砍只有
+  折线采样是结构性失效模式。
+- **活跃实例压缩+partial upload**: 时间轴型特效每帧只写活跃
+  实例并压紧, 给出源端连续段做局部上传, 而非整表 needsUpdate;
+  density 降档应减活跃数而非只藏实例占槽。
+- **共享资源引用计数+prewarm**: 不可变几何/纹理跨实例共享,
+  计数归零才 dispose, 有活实例拒绝强拆; prewarm 用小 RT 真渲
+  编译 shader 并恢复状态, 换材质变体仍可能首帧卡。
+- **主体 mask 代理**: 克隆代理几何渲染可见剪影供冲击帧用,
+  同步 instancing/skinning/morph; 自定义顶点 shader/位移/
+  混合透明不合格直接报错走外部 mask, 不静默错画。
+
+通用件 systems/vfx-contract: 纯核 normalizeOptions/
+capabilityFlags/validateVfxSpec/estimateLoad/minimalSnippet/
+createLifecycle/createWeaponTrailSampler/planCompaction/
+createSharedCache/impactBeatState/createImpactTrigger/
+maskEligibility + makeWeaponTrail 渲染件。单测 vfx-contract 11;
+实渲武器拖尾 trail/bypass/coverage/旧弧四对照 (研究
+00gamedevs-repo-20261227), 未独立盲评, 机制演示级; 真 GPU
+UNVERIFIED。登记 PARTIAL 待续: GPU ping-pong 贴地雾模拟
+(flow/advect/height 三 pass+深度 raymarch, 现有 fog 为 CPU
+解析场)、选择性 emission 辉光 (现 bloom 为阈值式)、
+transmission 折射拖尾/透镜 (透明互见结构性限制)、主体 mask
+代理渲染本体 (本轮只落资格判定)。
 
 ---
 

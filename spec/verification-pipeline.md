@@ -63,7 +63,7 @@ node tools/verify.mjs self-test
 参数：`--set smoke|versus|heldout|mechanism|finished|system|history|all`、
 `--case <id>`、`--limit n`（截断选定集并在报告声明非全集）、
 `--case-lib <path>`（案例库在包外研究目录，默认探测
-`~/workspace/research/astra-theory-kb/case-library` 或环境变量
+维护者本机默认探测路径 `~/workspace/research/astra-theory-kb/case-library`（外部使用者请传 `--case-lib`）或环境变量
 `WORLDFORGE_CASE_LIB`；找不到 L2 记 BLOCKED，L0/L1 照常）、
 `--declare/--stats/--scores <file>`、`--density <metrics.json>`
 （单场景 metrics 或逐题映射 {cases:{caseId:metrics}}，显式传入

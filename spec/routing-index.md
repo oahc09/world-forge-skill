@@ -4,7 +4,7 @@
 
 ## 8. 渲染系统层路由（题材/问题 → 主 spec → 生成件）
 
-标准 PBR 各引擎同族，差距在系统层。† = 待验证通则：原作未逐项亲验，机制通则原创，只能当灵感不能当原作依据。mechanisms 件 78/81 为 PARTIAL，逐件状态查 routing/reference-files.md。
+标准 PBR 各引擎同族，差距在系统层。† = 待验证通则：原作未逐项亲验，机制通则原创，只能当灵感不能当原作依据。mechanisms 件逐件状态查 routing/reference-files.md，不以文中提及 PARTIAL 的份数代替状态判定。
 
 | 题材/问题 | 主 spec | 生成件 |
 |---|---|---|
@@ -22,7 +22,7 @@
 | 植被/草/散布/建筑材质 tile 标定 | spec/vegetation-and-forms.md | systems/vegetation-system、systems/grass-system、systems/building-material-system、forms/tree |
 | 叶幕成墙/林隙天空窗口/逆光透叶/光斑不对位 | spec/canopy-system.md（空隙一等实体，PARTIAL） | systems/canopy（gapDose=0 叶墙 bypass） |
 | 地面单色平/树岩插地无落地/水岸硬切/落叶碎石均匀撒 | spec/ground-contact-system.md（Environment Field 单一事实源，PARTIAL） | systems/environment-field、systems/ground-contact（dose=0 bypass；接触影复用 systems/contact-patch） |
-| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效、§1.10 Unity VFX 映射、§1.11 玩法向、§1.12 冲击力层、§1.13 斩击，PARTIAL） | systems/particle-system（常驻）、systems/particle-fx（事件）、systems/vfx-recipes、systems/vfx-gameplay、systems/impact-kit、systems/slash-fx、systems/aim-casting+detail/linear-casting、systems/vfx-forms、systems/vfx-stage、systems/asset-detail、systems/post-system |
+| 粒子/后处理链序/bloom/DOF/SSAO | spec/particles-and-post.md（§1.9 事件特效、§1.10 Unity VFX 映射、§1.11 玩法向、§1.12 冲击力层、§1.13 斩击、§1.14 库契约，PARTIAL） | systems/particle-system（常驻）、systems/particle-fx（事件）、systems/vfx-recipes、systems/vfx-gameplay、systems/impact-kit、systems/slash-fx、systems/vfx-contract、systems/aim-casting+detail/linear-casting、systems/vfx-forms、systems/vfx-stage、systems/asset-detail、systems/post-system |
 | 天气/雨雪/雾/风暴锋面/闪电/昼夜季节/湿地面/积雪 | spec/weather-system.md（单一状态源，PARTIAL 实渲标定/未盲评） | systems/weather-system（天空仍 systems/skybox、氛围粒子仍 systems/particle-system） |
 | 影视级素材/磨损历史/多尺度派生 | spec/cinematic-assets.md | systems/pbr-texture、materials/material-router |
 | 齿轮/轴承/连杆/精密机械/拉丝 | spec/mechanical-assets.md | systems/mechanical-system |
@@ -37,7 +37,7 @@
 | 植物器官 ID/语义纹理/生态分布 | spec/plant-semantic-assets.md | systems/vegetation-system |
 | 风格锁/水墨/绘本/低多边形/风格实例 | spec/artistic-assets.md、spec/style-recipes.md | detail/style-unity |
 | PCB/面板刻字/线缆/散热/科技密度 | spec/tech-detail.md | systems/tech-detail-system |
-| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R87） | detail/density-budget + tools/density-gate.mjs |
+| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R107） | detail/density-budget + tools/density-gate.mjs |
 | 形体团块/交界生硬/UV 扭曲/LOD/散布均匀/变形 | spec/geometry-theory.md | detail/geometry-kernels、detail/sparse-solver、forms/sdf-form、forms/* |
 | 材质闪烁/掠射不亮/远处发平/白炉/大场景阴影 | spec/graphics-foundations.md | detail/render-kernels、systems/specular-aa、systems/taa-system、systems/csm-system、systems/ltc-system、systems/gtao-system、systems/ssr-system、systems/ssgi-system |
 | draw 凑不下/剔除/透明穿插/滑步/帧账 | spec/engine-architecture.md、spec/perf-tiers.md §3/§7 | systems/scene-merge（先分档后冻结）、systems/lod-system、detail/engine-kernels、detail/pipeline-kernels、detail/perf-budget |
@@ -129,7 +129,7 @@
 | 双模式主题包/token 对比度矩阵/壁纸分区† | spec/theme-pack-mechanisms.md | detail/theme-pack |
 | 程序化小行星/气候三来源/Whittaker 覆盖序/晨昏线单源 | spec/tiny-planet-mechanisms.md | detail/tiny-planet |
 | 异种护送/昆虫步态鞘翅状态机/移动域槽位† | spec/tiny-wild-mechanisms.md | detail/insect-escort |
-| 粒子玩法触发增量（蓄力终端/拖尾历史环/Cast 拦截/聚集螺旋） | spec/tsubunova-increment-mechanisms.md | detail/tsubunova-increment |
+| 粒子玩法触发增量（蓄力终端/拖尾/Cast拦截/聚集/定向冲击/回放/技能池/网格碰撞纯核） | spec/tsubunova-increment-mechanisms.md | detail/tsubunova-increment |
 | VFX 引擎层：欧拉气体体积链/持久损伤场/光谱大气 | spec/vfx-forge-mechanisms.md | detail/fluid-kernels、detail/volume-kernels、detail/scar-reveal、detail/spectral-air |
 | 可变速率光追预算账/历史累积/可重光照高斯配对 | spec/vrrt-mechanisms.md | detail/vrrt |
 | 风格化水九look/焦散变泡沫网格裂缝/浮盖/像素水/熔岩冰沼泽水 | spec/stylized-water-mechanisms.md | detail/stylized-water |
@@ -139,10 +139,25 @@
 | 品味流程三旋钮/单方向纪律/逐机位参考/固定机位检查/slop 清单 | spec/world-taste-mechanisms.md | detail/world-taste |
 
 | 借不到主体/图转3D验收/剪影认不出/人机甲车静物SDF配方 | spec/shape-parallel-subject-mechanisms.md（PARTIAL） | detail/shape-parallel-subject |
+| 借真模型/CC0模型源许可/借件五查/身份错配/glTF入场审计/主体环境分开选路/prompt禁资产 | spec/borrowed-model-intake-mechanisms.md（PARTIAL） | detail/borrowed-model-intake |
 | 皮革/肉质/发卡毛发/清漆车漆过程贴图/微观三平面/足迹淡出 | spec/material-parallel-mechanisms.md（PARTIAL） | detail/material-parallel-core |
 | 质感差/塑料感/微观法线谱/粗糙耦合/高光形状/透光暖带/足迹远近一致 | spec/texture-difference-mechanisms.md（PARTIAL） | detail/texture-difference |
 | 粗糙金属发灰/掠射粉体发暗/白炉丢能/Filament OpenPBR 材质运用/车漆丝绒玉雪配方 | spec/filament-openpbr-mastery-mechanisms.md（PARTIAL） | detail/filament-openpbr |
 | 后期链序/判图容差/变体爆炸/句柄误用/Filament backend 契约 | spec/filament-mastery3-mechanisms.md（PARTIAL） | detail/filament-mastery3 |
+| 启发式学习/反馈改代码/共同错误/候选分歧/选择锦标赛/反馈带宽/协议敏感 | spec/heuristic-learning-mechanisms.md（PARTIAL） | detail/heuristic-learning |
+| 历史机关短片/分镜即数据/假剖切/支点组/变换纹理/时间网格/上传验证 | spec/working-history-mechanisms.md（PARTIAL） | detail/working-history |
+| PBR材质库/语义遮罩掉漆/高度契约/外观统计目录/ZIP随机读/agent选材质 | spec/cory-pbr-mechanisms.md（PARTIAL） | detail/cory-pbr |
+| 单图变PBR平面/立面贴片/语义mask粗糙覆盖/深度位移预算/远程推理任务 | spec/plane-to-pbr-mechanisms.md（PARTIAL） | detail/plane-to-pbr |
+| 模块化建筑件/typed socket拼接/WFC生成/邻居join parts/叠层接缝/四区tint换肤/石皮砌体 | spec/fantasy-castle-kit-mechanisms.md（PARTIAL） | detail/fantasy-castle-kit |
+| X理论扫荡/技能删减三样/分数CI/裁判校准/配置锁/可见性位掩码/递归倍增模糊/冲击帧/juice预算 | spec/x-theory-sweep-mechanisms.md（PARTIAL） | detail/x-theory-sweep |
+| PBR展现/材质看不见/塑料感/env高光形状/金属洗白/清漆深度/舞台bypass | spec/pbr-showcase-mechanisms.md（PARTIAL） | detail/pbr-showcase |
+| 自己生成精细形体/距离场融合分档/参数曲面放样/生物锚点/表面吸附/厚度吸收/壳层体积档位 | spec/self-form-mechanisms.md（PARTIAL） | detail/self-form |
+| 照片材质/CC0真贴图入场/选材审计/三平面/细节法线分层/HDRI展现/果冻绒毛金属瓣选 | spec/photo-material-mechanisms.md（PARTIAL） | detail/photo-material |
+| glTF/glb资产导入/材质通道打包/alpha模式/accessor合法性/骨骼变形动画审计 | spec/gltf-core-mechanisms.md（PARTIAL） | detail/gltf-core |
+| glTF材质扩展/KHR_materials/ior与specular换算/volume吸收/dispersion/variants/texture_transform | spec/gltf-material-extensions-mechanisms.md（PARTIAL） | detail/gltf-material-extensions |
+| glTF导入准入/GLB解析/灯光单位/量化/实例化/动画指针/压缩声明审计 | spec/gltf-extensions-mechanisms.md（PARTIAL） | detail/gltf-extensions |
+| PBR44类材质逐类审计/参数甜区/clearcoat同糙/F0口径/glTF lossy/env逐类债 | spec/pbr-materials-44-mechanisms.md（PARTIAL） | detail/pbr-materials-44 |
+| PBR瓣全集/哪瓣管什么/glTF转Filament/OpenPBR/Three丢什么/贴图通道ORM/sRGB线性 | spec/pbr-lobes-mapping-mechanisms.md（PARTIAL） | detail/pbr-lobes-mapping |
 | 真反射平面下泄漏/体积雾froxel/可分离SSS扩散 | spec/light-parallel-optics-mechanisms.md（PARTIAL） | detail/light-parallel-optics |
 | skill臂比bare暗/开阴影色调映射暗部塌/先补光剂量 | spec/cases-parallel-light-dose.md（PARTIAL） | detail/cases-parallel-light-dose |
 | 上游增量判定/步态滑步/参考帧预算/切面称重同场/空壳证据升级 | spec/absorb-parallel-upstream-mechanisms.md（PARTIAL） | detail/absorb-parallel-upstream |
@@ -199,16 +214,18 @@
 
 ## 参考文件
 
-逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R87）。
+逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R107）。
 
 目录与工具（开工常用；systems/contact-patch、detail/motion-beat、detail/final-audit 单测 tests/final-audit-motion-contact.test.mjs）：
 
 | 文件 | 用途 |
 |---|---|
+| catalog/asset-index-detail.md | 资产逐件机制、规格与单测详情 |
 | catalog/asset-index.md | 资产索引：题材词→生成件、精确度标签、来源 |
 | catalog/material-catalog.md | 44 类材质参数目录 |
 | catalog/asset-evidence.md | 资产来源与证据档案（当前状态以 asset-index 为准） |
 | catalog/test-coverage.md | 单测覆盖与 PARTIAL 标注、直引覆盖计数 |
+| tools/gpu-verify.mjs | 独立 WebGL2 硬件验证，软件渲染不得计硬件通过 |
 | tools/first-draft-gate.mjs | 一稿门禁 target/form/lint/perf/candidates 五子命令 |
 | tools/frame-gate.mjs | 首帧门：空画面/全黑判定+构图 lint+光照四维像素审计 |
 | tools/pixel-assert.mjs | 像素断言：暗/过曝/主体/色板，负对照须 FAIL |

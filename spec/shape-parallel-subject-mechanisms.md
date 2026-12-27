@@ -2,7 +2,7 @@
 
 实现：`adapters/threejs/detail/shape-parallel-subject.js`（@bound，PARTIAL：Node 提取非真 GPU，未独立评审）
 单测：`tests/shape-parallel-subject.test.mjs`（50 测试全绿，含既有 sdf-form/silhouette-anchor/asset-library 回归共 69）
-证据：`~/workspace/research/astra-theory-kb/validation/parallel-20261226/shape/`（probe.mjs 可复跑）
+证据：包外研究证据 `validation/parallel-20261226/shape/`（未随包发布，probe.mjs 可复跑）
 
 ## 解决什么
 借不到真模型时主体塌。包内原状：SDF 配方只有四足（1/6 类），借模型只有许可门

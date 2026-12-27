@@ -12,3 +12,26 @@ verify-*/
 *.gif
 *.webp
 /worldforge-skill-report*.html
+# 敏感文件与本地垃圾，防误提交
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*
+*.bak
+*.swp
+*~
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+.cache/
+coverage/
+*.zip
+*.tar.gz
+*.svg
+*.bmp
+*.ico
+*.avif

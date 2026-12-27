@@ -190,3 +190,34 @@ spec/routing-index.md 的明细：每份参考文件的用途、来源许可证�
 | tools/material-floor-gate.mjs | 材质地板门：路线 E 默认启用判定/逐件材质类标定强制引用/起始带公式/地板不靠均值（spec/material-recipes.md §7，PARTIAL 待 held-out 盲评） |
 | tools/score-calibration-gate.mjs | 自评校准硬门：交付分盲评口径、自评扣 0.4、差>0.2 冻结复评（spec/score-loop.md §10，PARTIAL） |
 | tools/prompt-fidelity-gate.mjs | prompt 保真门：保真清单核对（身份/数量/硬约束/场景身份/交互，违硬约束/身份缺失/数量不符/场景身份错 FAIL、unverified 与无 evidence 的 present PARTIAL）+表示默认（空间类默认 3d/isometric/perspective、平面须 styleReason、2d 域 domain 豁免）+densityBudget（主体内密度/背景均匀撒点/负空间占幅靶）+hud 纪律（禁 generic-black-label）+构图三声明（主体占幅靶+实测/大平面盘点/背景语境层）（spec/validation-protocol.md §15，查声明不查像素、须亲眼/盲评合用，已接入 verify L1） |
+
+## 2026-12-26 至 12-27 增量
+| 文件 | 用途 |
+|---|---|
+| spec/absorb-parallel-upstream-mechanisms.md | 上游增量判定 + BLOCKED 站证据升级（吸收线并行件，PARTIAL）·PARTIAL |
+| spec/borrowed-model-intake-mechanisms.md | 真模型借件入场机制（§172，PARTIAL）·PARTIAL |
+| spec/cases-parallel-light-dose.md | cases-parallel 光色剂量门（2026-12-26 案例线写回）·PARTIAL |
+| spec/cory-pbr-mechanisms.md | Cory PBR 材质库机制（§164，PARTIAL）·PARTIAL |
+| spec/cozywater-mechanisms.md | 舒适水机制提炼（LeanEntropy/cozywater，MIT）+ 两站阻塞登记·PARTIAL |
+| spec/eval-parallel-mechanisms.md | 评测防自欺门（PARTIAL，2026-12-26 评测线新增）·PARTIAL |
+| spec/fantasy-castle-kit-mechanisms.md | Fantasy Castle Kit 机制（§169，PARTIAL）·PARTIAL |
+| spec/filament-mastery3-mechanisms.md | Filament 吃透第三轮：未读部分（backend/工具链/samples/test/libs/后期） |
+| spec/filament-openpbr-mastery-mechanisms.md | Filament × OpenPBR 吃透与灵活运用（统一能量账，引擎无关） |
+| spec/gltf-core-mechanisms.md | glTF 2.0 核心机制(逐特性拆解,非扩展) |
+| spec/gltf-extensions-mechanisms.md | glTF 非材质扩展与文件级特性（逐个拆解，引擎无关） |
+| spec/gltf-material-extensions-mechanisms.md | glTF 材质类 KHR 扩展机制（逐个拆解，引擎无关） |
+| spec/heuristic-learning-mechanisms.md | 启发式学习机制(反馈直接改代码)·PARTIAL |
+| spec/light-parallel-optics-mechanisms.md | light-parallel 光物理三件套机制（2026-12-26 parallel 光线）·PARTIAL |
+| spec/material-parallel-mechanisms.md | 材质并行线机制（PARTIAL，2026-12-26）·PARTIAL |
+| spec/matsynth-mechanisms.md | 形成过程材质机制提炼（xirtus/Matsynth，MPL-2.0）·PARTIAL |
+| spec/pbr-lobes-mapping-mechanisms.md | PBR 瓣全集与四格式映射（glTF ↔ Filament ↔ OpenPBR ↔ Three.js） |
+| spec/pbr-materials-44-mechanisms.md | PBR 44 类材质逐类审计(参数甜区/瓣/glTF/展现)·PARTIAL |
+| spec/pbr-showcase-mechanisms.md | PBR 展现机制(把效果展现出来)·PARTIAL |
+| spec/photo-material-mechanisms.md | 照片材质入场机制（§171b，PARTIAL）·PARTIAL |
+| spec/plane-to-pbr-mechanisms.md | PlaneToPBR 机制（§165，PARTIAL）·PARTIAL |
+| spec/self-form-mechanisms.md | 自己生成精细形体机制（§174，PARTIAL）·PARTIAL |
+| spec/shape-parallel-subject-mechanisms.md | shape-parallel-subject 机制规格（形体线，2026-12-26）·PARTIAL |
+| spec/stylized-water-mechanisms.md | 风格化水机制提炼（dxu/wobble-fx stylized-water，MIT）·PARTIAL |
+| spec/texture-difference-mechanisms.md | 质感差异化细节机制（PARTIAL，2026-12-26）·PARTIAL |
+| spec/working-history-mechanisms.md | Working History 机制（§163，PARTIAL）·PARTIAL |
+| spec/x-theory-sweep-mechanisms.md | X 理论扫荡机制(五方向免登录检索吸收)·PARTIAL |

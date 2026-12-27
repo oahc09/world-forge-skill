@@ -80,4 +80,4 @@ scene.add(T.makeScalePatch(THREE, { rows: 11, cols: 15 }).group);
   成簇收拢/均匀绒毛打底/毛影基体后去针刺；内耳平坦粉面→凹面耳壳+
   血管/厚度透射+绒簇遮挡。残留：耳缘粉面仍偏光滑、鼻梁团块边界可辨。
 - 验证场景截图（皮肤背光透红+界线带 / 双层毛流 / 羽扇结构色 / 鳞片叠瓦
-  四联 + SSS bypass 对照）~/workspace/research/worldforge-tissue-validation/tissue-validation.png（scene.html 同目录，亲眼核图四轮标定：耳透射过曝→降 transmit、羽轴带过宽→cols 12、鳞铰链弧错位修复）；独立评审待定。
+  四联 + SSS bypass 对照）包外研究证据 worldforge-tissue-validation/tissue-validation.png（未随包发布，scene.html 同目录，亲眼核图四轮标定：耳透射过曝→降 transmit、羽轴带过宽→cols 12、鳞铰链弧错位修复）；独立评审待定。
