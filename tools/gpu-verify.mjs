@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 // 独立 WebGL2 实测。仅使用一次性浏览器实例，默认单测和 verify 不启动浏览器。
+// 两种模式: 默认单 pass 泡沫探针 (空白页, 不读宿主场景); --scene
+// 整场景测量 (任务 20, spec/eval-freeze-four-arm-mechanisms.md §4):
+// 场景页注册合作式钩子 window.__worldforgeProbe = {gl, render(tMs),
+// renderer?}, render 画一帧 (可返回 Promise)。工具做预热+采样,
+// 计时环形池保留样本, 软件/未知后端与缺钩子判 BLOCKED, 判定口径
+// 在 detail/scene-gpu-account。本机无真 GPU 时 --scene 只会如实
+// BLOCKED, 不产出帧时数字冒充实测。
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,13 +14,11 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import * as ocean from '../adapters/threejs/systems/ocean-gpu.js';
+import { classifyRenderer, sceneGpuVerdict, abaCompare }
+  from '../adapters/threejs/detail/scene-gpu-account.js';
 
-export function rendererKind(renderer = '') {
-  if (/swiftshader|llvmpipe|softpipe|swrast|lavapipe|software|basic render|warp\b|virtualbox|vmware|virgl|virtual gpu|microsoft remote|mesa offscreen|cpu renderer/i.test(renderer))
-    return 'software-or-virtual';
-  return /\b(GeForce|Quadro|RTX|GTX|Radeon|Adreno|Mali|PowerVR)\b|Intel.*(Graphics|Iris|Arc)|Apple (M\d+|A\d+|GPU)|NVIDIA.*(Tesla|T\d{3,4}|[AH]\d{2,3})/i.test(renderer)
-    ? 'hardware' : 'unknown';
-}
+// 渲染器口径单源在 detail/scene-gpu-account, 此处保留旧名兼容。
+export const rendererKind = classifyRenderer;
 
 export function verdict(r) {
   if (r.failure || r.pixels?.mismatches > 0) return 'FAIL';
@@ -130,17 +135,89 @@ async function probe(shaders) {
   return r;
 }
 
-async function run(browser, control) {
+// 整场景探针: 在场景页内执行 (序列化注入, 不依赖外部作用域)。
+// 钩子契约 window.__worldforgeProbe = {gl, render(tMs), renderer?}。
+async function sceneProbe(opts) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const deadline = Date.now() + opts.hookTimeoutMs;
+  let hook = window.__worldforgeProbe;
+  while ((!hook || typeof hook.render !== 'function') && Date.now() < deadline) {
+    await sleep(100);
+    hook = window.__worldforgeProbe;
+  }
+  if (!hook || typeof hook.render !== 'function')
+    return { hookPresent: false, browser: navigator.userAgent,
+      reason: 'window.__worldforgeProbe 缺失或 render 非函数' };
+  const gl = hook.gl ?? null;
+  let renderer = hook.renderer ?? '';
+  if (gl && !renderer) {
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    if (debug) renderer = gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+  }
+  const report = { hookPresent: true, browser: navigator.userAgent,
+    renderer, webgl2: !!gl, warmupFrames: opts.warmup };
+  try {
+    for (let i = 0; i < opts.warmup; i++) await hook.render(i * 16.7);
+    const ext = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+    report.timerQuery = !!(ext
+      && gl.getQuery(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT));
+    // 计时环形池: 容量封顶, 覆盖最旧计数 (语义同 detail 纯核)。
+    const capacity = opts.samples * 2 + 20;
+    const ring = new Array(capacity);
+    let head = 0, size = 0, overwritten = 0, valid = 0;
+    const push = v => {
+      if (size === capacity) overwritten++;
+      ring[head] = v; head = (head + 1) % capacity;
+      size = Math.min(size + 1, capacity);
+    };
+    if (report.timerQuery) gl.getParameter(ext.GPU_DISJOINT_EXT);
+    const sampleDeadline = performance.now() + opts.sampleTimeoutMs;
+    for (let attempt = 0; attempt < capacity && valid < opts.samples
+        && performance.now() < sampleDeadline; attempt++) {
+      const t = (opts.warmup + attempt) * 16.7;
+      if (report.timerQuery) {
+        const q = gl.createQuery();
+        gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+        await hook.render(t);
+        gl.endQuery(ext.TIME_ELAPSED_EXT);
+        gl.flush();
+        while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)
+            && performance.now() < sampleDeadline) await sleep(2);
+        const disjoint = !!gl.getParameter(ext.GPU_DISJOINT_EXT);
+        const ns = gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)
+          ? gl.getQueryParameter(q, gl.QUERY_RESULT) : 0;
+        gl.deleteQuery(q);
+        if (disjoint) push({ ms: 0, disjoint: true });
+        else if (Number.isFinite(ns) && ns > 0) { push(ns / 1e6); valid++; }
+        else push({ ms: 0 });
+      } else {
+        // 无计时扩展: CPU 墙钟只作 PARTIAL 证据, 判定端降级。
+        const t0 = performance.now();
+        await hook.render(t);
+        const ms = performance.now() - t0;
+        if (ms > 0) { push(ms); valid++; } else push({ ms: 0 });
+      }
+    }
+    const start = size === capacity ? head : 0;
+    report.samples = Array.from({ length: size },
+      (_, i) => ring[(start + i) % capacity]);
+    report.ringOverwritten = overwritten;
+  } catch (e) { report.failure = e.message; }
+  return report;
+}
+
+async function run(browser, control,
+  { url = 'about:blank', expression = null, timeoutMs = 30000 } = {}) {
   const base = resolve(tmpdir());
   const profile = mkdtempSync(join(base, 'wf-gpu-'));
   const child = spawn(browser, ['--headless=new', '--no-first-run', '--no-default-browser-check',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-gpu',
-    ...(control ? ['--use-angle=swiftshader'] : []), 'about:blank'],
+    ...(control ? ['--use-angle=swiftshader'] : []), url],
     { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let socket, timer;
   const closed = new Promise(resolve => child.once('close', resolve));
   const stopped = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Error('Browser timeout')), 30000);
+    timer = setTimeout(() => reject(Error('Browser timeout')), timeoutMs);
     child.once('error', reject);
     child.once('exit', code => reject(Error('Browser exited: ' + code)));
   });
@@ -156,17 +233,21 @@ async function run(browser, control) {
     let page;
     while (!page) {
       const pages = await (await fetch(endpoint + '/json/list')).json();
-      page = pages.find(p => p.type === 'page' && p.url === 'about:blank');
+      page = pages.find(p => p.type === 'page'
+        && (url === 'about:blank' ? p.url === 'about:blank' : true));
       if (!page) await new Promise(resolve => setTimeout(resolve, 100));
     }
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await once(socket, 'open');
-    const shaders = Object.fromEntries(Object.entries(ocean)
-      .filter(([k]) => /^OCEAN_GPU_.*_(VERT|FRAG)$/.test(k))
-      .map(([k,v]) => [k.slice('OCEAN_GPU_'.length), v]));
-    const expression = '(' + probe.toString() + ')(' + JSON.stringify(shaders) + ')';
+    let expr = expression;
+    if (!expr) {
+      const shaders = Object.fromEntries(Object.entries(ocean)
+        .filter(([k]) => /^OCEAN_GPU_.*_(VERT|FRAG)$/.test(k))
+        .map(([k,v]) => [k.slice('OCEAN_GPU_'.length), v]));
+      expr = '(' + probe.toString() + ')(' + JSON.stringify(shaders) + ')';
+    }
     socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate',
-      params: { expression, awaitPromise: true, returnByValue: true } }));
+      params: { expression: expr, awaitPromise: true, returnByValue: true } }));
     for (;;) {
       const [event] = await once(socket, 'message');
       const msg = JSON.parse(event.data);
@@ -191,9 +272,18 @@ async function run(browser, control) {
   }
 }
 
+const USAGE = 'Usage: node tools/gpu-verify.mjs [--software-control] '
+  + '| --scene <scene.html> [--scene-b <scene.html>] '
+  + '[--target-p95 <ms>] [--samples <n>] [--warmup <n>] '
+  + '[--software-control]';
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const control = args.includes('--software-control');
+  const opt = k => {
+    const i = args.indexOf(k);
+    return i >= 0 ? args[i + 1] : null;
+  };
   const browser = process.env.WORLDFORGE_BROWSER || [
     ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
       .filter(Boolean).flatMap(base => ['Google/Chrome/Application/chrome.exe',
@@ -203,15 +293,60 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   ].find(p => existsSync(p));
   let result;
   try {
-    if (args.some(a => a !== '--software-control'))
-      throw Error('Usage: node tools/gpu-verify.mjs [--software-control]');
+    const scene = opt('--scene'), sceneB = opt('--scene-b');
+    const known = new Set(['--software-control', '--scene', '--scene-b',
+      '--target-p95', '--samples', '--warmup']);
+    for (let i = 0; i < args.length; i++) {
+      if (!known.has(args[i])) throw Error(USAGE);
+      if (args[i] !== '--software-control') i++;
+    }
     if (!browser) throw Error('Set WORLDFORGE_BROWSER to Chrome/Edge executable');
-    result = await run(browser, control);
-  } catch (e) { result = { reason: e.message }; }
+    if (!scene) {
+      if (sceneB || opt('--target-p95') || opt('--samples') || opt('--warmup'))
+        throw Error(USAGE);
+      result = await run(browser, control);
+      result.backend = rendererKind(result.renderer);
+      result.verdict = verdict(result);
+    } else {
+      const samples = Number(opt('--samples') ?? 120);
+      const warmup = Number(opt('--warmup') ?? 30);
+      const targetP95Ms = opt('--target-p95') === null
+        ? null : Number(opt('--target-p95'));
+      if (!Number.isInteger(samples) || samples <= 0
+          || !Number.isInteger(warmup) || warmup < 0
+          || (targetP95Ms !== null && !(targetP95Ms > 0)))
+        throw Error(USAGE);
+      const measure = async file => {
+        if (!existsSync(file)) throw Error('scene file not found: ' + file);
+        const opts = { samples, warmup, hookTimeoutMs: 15000,
+          sampleTimeoutMs: 60000 };
+        const report = await run(browser, control, {
+          url: pathToFileURL(resolve(file)).href,
+          expression: '(' + sceneProbe.toString() + ')('
+            + JSON.stringify(opts) + ')',
+          timeoutMs: 120000 });
+        return { file, ...report,
+          ...sceneGpuVerdict(report, { targetP95Ms }) };
+      };
+      const a = await measure(scene);
+      result = { mode: 'scene', a, verdict: a.verdict };
+      if (sceneB) {
+        const b = await measure(sceneB);
+        const a2 = await measure(scene);
+        const aba = abaCompare(a, b, a2);
+        result = { mode: 'scene-aba', a, b, a2, aba,
+          verdict: [a, b, a2].some(r => r.verdict === 'BLOCKED')
+            || aba.verdict === 'BLOCKED' ? 'BLOCKED'
+            : [a, b, a2].some(r => r.verdict === 'FAIL') ? 'FAIL'
+            : aba.verdict === 'PARTIAL'
+              || [a, b, a2].some(r => r.verdict === 'PARTIAL')
+              ? 'PARTIAL' : 'PASS' };
+      }
+    }
+  } catch (e) { result = { reason: e.message, verdict: 'BLOCKED' }; }
   result.measuredAt = new Date().toISOString();
   result.control = control;
-  result.backend = rendererKind(result.renderer);
-  result.verdict = verdict(result);
   console.log(JSON.stringify(result, null, 2));
-  process.exitCode = result.verdict === 'PASS' ? 0 : result.verdict === 'BLOCKED' ? 2 : 1;
+  process.exitCode = result.verdict === 'PASS' ? 0
+    : result.verdict === 'BLOCKED' ? 2 : 1;
 }

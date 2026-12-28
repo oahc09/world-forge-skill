@@ -60,3 +60,55 @@ test('panel fill tangent non-overlap tiers, integer repeat closes',()=>{
 test('seam hide lead from id diff, knot tier',()=>{
  const r=M.seamHideAudit({idGrid:[[1,1,2],[1,2,2]],darkness:[[.9,.9,.1],[.9,.1,.1]],knotsAcross:50});
  assert.ok(r.leadCells>0);assert.equal(r.detailTier,'coarse');});
+
+test('micro fingerprint: kurtosis separates facets from sine at equal mean slope',()=>{
+ const n=32,sine=[],facet=[];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  sine.push(Math.sin(x/n*2*Math.PI)*0.2);
+  facet.push((x%8<7)?0:((x%8)-6)*0.9);}
+ const a=M.microStatFingerprint({heights:sine,size:n});
+ const b=M.microStatFingerprint({heights:facet,size:n});
+ assert.ok(b.slopeMag.kurtosis>a.slopeMag.kurtosis);
+ assert.equal(a.hasAlbedo,false);assert.equal(a.absoluteReliefInFingerprint,false);
+ assert.equal(a.minkowski.length,5);assert.equal(a.azimuth.length,16);
+ assert.throws(()=>M.microStatFingerprint({heights:[0,NaN,0,0],size:2}));});
+test('micro distance: identical zero-ish, non-finite is maximal not perfect',()=>{
+ const n=16,h=Array.from({length:n*n},(_,i)=>Math.sin(i)*0.1);
+ const f=M.microStatFingerprint({heights:h,size:n});
+ assert.ok(M.microStatDistance(f,f).distance<1e-9);
+ const badF=structuredClone(f);badF.slopeMag.mean=NaN;
+ assert.equal(M.microStatDistance(f,badF).distance,Number.MAX_VALUE);
+ assert.equal(M.microStatDistance(f,badF).pass,false);});
+test('keep band 1px..3px, lost variance folds into roughness, owner required',()=>{
+ assert.equal(M.keepBand(0.5,1),0);assert.equal(M.keepBand(3,1),1);
+ const mid=M.keepBand(2,1);assert.ok(mid>0&&mid<1);
+ const r=M.bandLayerAudit({layers:[{width:0.001,slopeVar:0.05,owner:'analytic'}],px:0.01,pxMinor:0.002});
+ assert.equal(r.pass,true);assert.ok(r.roughness>0.6);assert.equal(r.anisotropicDeclared,true);
+ assert.equal(M.bandLayerAudit({layers:[{width:1}],px:0.01}).pass,false);});
+test('holo sample contract needs declared edge sign and glint kind',()=>{
+ const s={albedo:[.5,.5,.5],normal:[0,0,1],roughness:.5,metalness:0,heightM:.01,
+  edgeDist:-.002,openness:.9,glint:.1,layerId:3,edgeSign:'inside-negative',glintKind:'density-proxy'};
+ assert.equal(M.holoSampleAudit(s).pass,true);
+ assert.equal(M.holoSampleAudit({...s,edgeSign:undefined}).pass,false);
+ assert.equal(M.holoSampleAudit({...s,roughness:2}).pass,false);});
+test('micro fit monotone + colour term + prototype scan required',()=>{
+ const steps=[{distance:3},{distance:2},{distance:2}];
+ assert.equal(M.microFitAudit({steps,hasColourTerm:true,prototypeScanFirst:true}).pass,true);
+ assert.equal(M.microFitAudit({steps:[{distance:1},{distance:2}],hasColourTerm:true,prototypeScanFirst:true}).pass,false);
+ assert.equal(M.microFitAudit({steps,prototypeScanFirst:true}).pass,false);});
+test('micromesh tolerance is knob: measured error decides',()=>{
+ assert.equal(M.micromeshAudit({tolerance:.001,measuredMaxError:.0016,boundaryAligned:true,edgeBandRefined:true}).pass,false);
+ assert.equal(M.micromeshAudit({tolerance:.001,measuredMaxError:.0008,boundaryAligned:true,edgeBandRefined:true}).pass,true);});
+test('distill policy licence whitelist, raw asset banned',()=>{
+ assert.equal(M.distillPolicyAudit({licence:'CC0',source:'scan-x',warningsRecorded:true}).pass,true);
+ assert.equal(M.distillPolicyAudit({licence:'proprietary',source:'x',warningsRecorded:true}).pass,false);
+ assert.equal(M.distillPolicyAudit({licence:'CC0',source:'x',rawAssetIncluded:true,warningsRecorded:true}).pass,false);});
+test('preset honesty: bad score flags mismatch, version+hash required',()=>{
+ assert.equal(M.presetHonestyAudit({lumaDb:10.95,slopeDb:12.86}).mismatch,true);
+ assert.equal(M.presetHonestyAudit({lumaDb:1.9,slopeDb:3.1,engineVersion:'e2',paramHash:'abc'}).pass,true);
+ assert.equal(M.presetHonestyAudit({lumaDb:1.9,slopeDb:3.1}).pass,false);});
+test('gpu twin outlier rate and quantisation-derived tolerance',()=>{
+ const diffs=Array.from({length:1000},(_,i)=>i<5?0.5:0.001);
+ const r=M.gpuTwinAudit({diffs,tolerance:0.01,quantStep:1/255,renderer:'software'});
+ assert.equal(r.pass,true);assert.equal(r.provesSpeed,false);
+ assert.equal(M.gpuTwinAudit({diffs,tolerance:0.01}).pass,false);});

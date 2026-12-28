@@ -21,6 +21,9 @@
  *       [--declare <file>] [--waive <reason>] [--json]
  *   node tools/verify.mjs binding <entry.html> <shot.png> [--query q] [--json]
  *   node tools/verify.mjs transfer <plan.json> <results.json>  # 陌生题首稿配对账，见 validation-protocol §11.1
+ *   node tools/verify.mjs frozen-set <plan.json> [--exclusion hashes.json]
+ *       [--prompts prompts.json --scan <dir>]  # 冻结集总门, spec/eval-freeze-four-arm-mechanisms.md §2
+ *   node tools/verify.mjs four-arm <plan.json> <results.json>  # 四组对照总账, 同规格 §3
  *   node tools/verify.mjs ledger <ledger.json> [--json]
  *   node tools/verify.mjs budget <budget.json> [--json]
  *   node tools/verify.mjs assembly <declare.json> [entry.html] [--json]
@@ -1518,6 +1521,56 @@ if (cmd === 'transfer') {
   const report = transferAudit(plan, rows);
   console.log(JSON.stringify(report, null, 2));
   process.exit(report.ok ? 0 : 1);
+}
+if (cmd === 'frozen-set' || cmd === 'four-arm') {
+  // 冻结集 (任务25) 先于四组 (任务26): four-arm 的 planHash 承诺
+  // 由 eval-freeze 定义, 事后改阈值在此判负。题面只经 --prompts
+  // 包外文件进泄漏扫描, 输出只报题号不回显题面。
+  const readJson = p => JSON.parse(readFileSync(p, 'utf8'));
+  try {
+    if (cmd === 'frozen-set') {
+      const { frozenSetAudit } = await import(
+        '../adapters/threejs/detail/eval-freeze.js');
+      const plan = readJson(argv[1]);
+      let exclusionHashes = plan.exclusionHashes ?? null;
+      if (opt('--exclusion')) {
+        const ex = readJson(opt('--exclusion'));
+        exclusionHashes = Array.isArray(ex) ? ex : ex.hashes;
+      }
+      let prompts = null, corpus = null;
+      if (opt('--prompts') || opt('--scan')) {
+        if (!opt('--prompts') || !opt('--scan'))
+          throw Error('--prompts 与 --scan 须成对 (题面包外给, 语料扫包内)');
+        prompts = readJson(opt('--prompts'));
+        corpus = [];
+        const walk = dir => {
+          for (const name of readdirSync(dir)) {
+            const p = join(dir, name);
+            const st = statSync(p);
+            if (st.isDirectory()) walk(p);
+            else if (st.size <= 2 * 1024 * 1024
+                && /\.(md|js|mjs|json|txt|html)$/.test(name))
+              corpus.push({ path: p, text: readFileSync(p, 'utf8') });
+          }
+        };
+        walk(opt('--scan'));
+      }
+      const report = frozenSetAudit(plan,
+        { exclusionHashes, prompts, corpus });
+      console.log(JSON.stringify(report, null, 2));
+      process.exit(report.pass ? 0 : 1);
+    }
+    const { fourArmAudit } = await import(
+      '../adapters/threejs/detail/four-arm-eval.js');
+    const report = fourArmAudit(readJson(argv[1]), readJson(argv[2]));
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(report.verdict === 'PASS' ? 0 : 1);
+  } catch (e) {
+    console.error(`usage: verify.mjs ${cmd} ` + (cmd === 'frozen-set'
+      ? '<plan.json> [--exclusion hashes.json] [--prompts p.json --scan dir]'
+      : '<plan.json> <results.json>') + ' — ' + e.message);
+    process.exit(2);
+  }
 }
 if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     || cmd === 'density' || cmd === 'separation' || cmd === 'self-test'

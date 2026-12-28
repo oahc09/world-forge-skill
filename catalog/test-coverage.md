@@ -4,6 +4,7 @@
 asset-index 头部指针指到本文件；drift-check check 5/10 机械保证每个 adapters
 .js 都在 asset-index 清单内（本文件不另设清单条目，避免重复计数），覆盖数如下。
 - 2026-12-28 联动回归沿用 assembly-frames、morphology、ground-contact、material-router、motion-system 等测试。风场示例经 model.js 传递调用，未新增生成件。纯核验证和浏览器实渲分开报告。
+- 2026-12-28 机械重导（01–14+20/25/26 深化批）：分母 276 件、直引覆盖 276 件、无直引 0 件（276/276；新增 generation-quality/visual-diagnosis-loop/eval-freeze/four-arm-eval/scene-gpu-account 五纯核均带直引单测）。
 - 2026-12-28 机械重导（单端弯曲跨题回归）：分母 271 件、直引覆盖 271 件、无直引 0 件（271/271；沿用 motion-system 与 organic-generators 单测）。
 - 2026-12-27 机械重导（self-form 纯核后）：分母 271 件、直引覆盖 271 件、无直引 0 件（271/271；新增 self-form 带直引单测）。
 - 2026-12-27 机械重导（borrowed-model-intake 纯核后）：分母 270 件、直引覆盖 270 件、无直引 0 件（270/270；新增 borrowed-model-intake 带直引单测）。

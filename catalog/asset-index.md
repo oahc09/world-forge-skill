@@ -122,7 +122,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/skill-eval @bound PARTIAL：技能自评/规格孤儿审计/装载预算/配对增益/合成题集门
 - detail/frost-shatter @bound PARTIAL：冰封人物破冰/覆盖序脸最后/裂纹分级/碎片守恒/残霜半衰
 - detail/cozywater @approx PARTIAL：舒适水/解析碎浪/携带泡沫/蕾丝秩场/岸线一图三用/尾流预算
-- detail/matsynth @approx PARTIAL：形成过程材质/年龄开裂/沉积层序/节理/栈一致性/雪光学
+- detail/matsynth @approx PARTIAL：形成过程材质/年龄开裂/沉积层序/节理/栈一致性/雪光学/微观指纹/带限契约/预设诚实
 - detail/stylized-water @approx PARTIAL：风格化水/look差分/焦散重映射/浮盖清盖/tile patch/深度描边
 - detail/browser-code-evidence @bound PARTIAL：浏览器加载代码证据/五档越档/分母先行/运行态标记/能力门
 - detail/residen3d @bound PARTIAL：GPU常驻命令包/workgroup剔除/两阶段HiZ/compute光栅/ring回退/烟花分型
@@ -324,6 +324,11 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/absorb-parallel-upstream @approx PARTIAL：上游增量凭感觉/空壳臆补
 - detail/base-parallel-wiring @bound PARTIAL：斑纹占比失控/路由误触发/资产裸名/机制走不到；pattern移植待点头
 - detail/eval-parallel-gates @bound PARTIAL：评测自欺/刷分/自评冒充盲评
+- detail/generation-quality @approx PARTIAL：多尺度形体/拓扑支撑/交界审计/材质距离响应/环境耦合/复杂材质能量/光照层次/自然分布竞争
+- detail/visual-diagnosis-loop @bound PARTIAL：差异定位/多视角结构诊断/根因判别/修复策略/保护审计/选优校准闭环
+- detail/eval-freeze @bound PARTIAL：独立测试集冻结/哈希承诺/排除污染/泄漏扫描/密封折
+- detail/four-arm-eval @bound PARTIAL：等预算四组对照/父产物链/指标置信区间/复用率哈希佐证
+- detail/scene-gpu-account @bound PARTIAL：完整场景GPU样本汇总/p95判定/软件后端与缺钩子BLOCKED
 
 ### 内核
 
