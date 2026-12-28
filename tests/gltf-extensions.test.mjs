@@ -11,6 +11,9 @@ test('GLB 往返: JSON 空格填充/BIN 零填充/4 对齐, 解析回原样',()=
  const bin=new Uint8Array([1,2,3,4,5]); // 5B 须补 3 零
  const bytes=buildGLB({asset:{version:'2.0'}},bin);
  assert.equal(bytes.length%4,0);
+ const invalid=bytes.slice();
+ invalid[invalid.indexOf(97,20)]=255; // JSON 键内的非法 UTF-8 不可被替换后放行
+ assert.equal(parseGLB(invalid).ok,false);
  const r=parseGLB(bytes);
  assert.equal(r.ok,true,r.issues.join(';'));
  assert.equal(r.version,2);assert.equal(r.json.asset.version,'2.0');
@@ -32,7 +35,9 @@ test('准入: required 缺失拒载, used 缺失只降级, required⊄used 报�
  const deg=admitExtensions(g,['KHR_draco_mesh_compression']);
  assert.equal(deg.ok,true);assert.deepEqual(deg.degrade,['KHR_xmp_json_ld']);
  const broken=admitExtensions({extensionsUsed:[],extensionsRequired:['X']},['X']);
- assert.ok(broken.issues.length)});
+ assert.ok(broken.issues.length);assert.equal(broken.ok,false);
+ assert.match(broken.verdict,/^REJECT/);
+ assert.equal(admitExtensions({extensionsUsed:'X'},['X']).ok,false)});
 test('点光衰减: 纯 1/d², range 窗口平滑到零, 量测曲线单调',()=>{
  near(punctualAttenuation(1),1);near(punctualAttenuation(2),0.25);
  near(punctualAttenuation(10),0.01);

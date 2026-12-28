@@ -3,7 +3,7 @@
 > 参考实现（可移植）：理论/参数见 spec/motion-system.md，本文件只留用法与验证记录。
 来源: 2026-12-17 P2 动态表现补齐（AB5 b/5-wallpaper 静态代表帧实证缺口:
 指针视差一次性偏移/涟漪冻结圆环/萤火定格,交互仅注释声明）;
-单测 tests/motion-system.test.mjs 69/69,独立评审待定。
+单测 tests/motion-system.test.mjs 71/71,独立评审待定。
 
 ## 机制（纯函数核,零依赖,THREE 由调用方注入场景侧）
 - **循环相位**: loopPhase/quantizeCycles（频率量化为整数周期）/loopSin;
@@ -16,6 +16,7 @@
   pressScale 按压回弹解析式。
 - **自然运动**: sway（loopT 时整数周期量化）/instancePhase/instanceFreq
   去同步/lagged 次级滞后。
+- **单端弯曲**：`flexBend(s,load,stiffness)` 供 windBend 和 branch-curve 共用，参数见 spec/motion-system.md §5。
 - **共享风场**: windField(x,z,t) 一份声明,草 windBend∝gust²h²、
   粒子 particleWindVelocity 耦合×龄包络、gustModulation 亮度调制封顶;
   loopT>0 时风场本身无缝循环（单测周期 exact）。
@@ -49,3 +50,8 @@ function renderAt(t){
   （涟漪）须调度进循环且接缝前衰减或声明排除;时域 AA 会掩盖
   接缝,验收帧关 TAA 或双报（spec §8）。
 - hash 修复(2026-12-17):hash1 有符号 `>>` 清最高位使输出恒 <0.5,逐实例相位只占半圈 [0,π)、频率微扰恒 ≤ 基频、windField gust 均值 .26;改无符号 `>>>`+`Math.imul` 后相位均值 ≈π 全圈覆盖、频率因子均值 1.00 双侧、gust 均值 .54。**同种子相位/噪声形态会变**,旧标定不可直接对照;分布锁在 tests/motion-system.test.mjs。
+
+
+## 固定步通道
+
+`createMotionSampler(channels, loadAt, {hz:120,maxSteps:120000})` 返回按绝对秒查询的函数。每项以唯一 id 标识，可传 mass、damping、stiffness、rest、position、velocity、min、max。每步开始调用 loadAt(t)，须按 id 返回有限载荷，静止通道显式给 0。结果含 tick、time 和 channels[id] 的 position、velocity。向后查询从初态重算，单次超步数上限报错。示例见 examples/field-study/model.js。

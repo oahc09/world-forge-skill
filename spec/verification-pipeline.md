@@ -83,6 +83,14 @@ pixel）、`--entry <index.html>`（与 --shot 成对图码绑定）、
 `subjectBox`，形体门按 `heroWidth` 或 `heroShare` 对账。声明框缺失
 或非法时保留未通过状态，截图仍需通过主体分离门。
 
+用 `--shot shot.png --declare declare.json` 时，顶层可选对象 `lighting4` 按下列规则传入 frame-gate，见 [模板](spec-templates.md)。框均为左上原点的归一化数组 `[x0,y0,x1,y1]`，各值在 0–1 内，宽高须为正。
+
+- `sceneClass` 为 `night` 或 `bright` 时传 `--scene`，检查相应光照及平涂邻域。`day` 或缺省只报全图像素量。`--night` 仍独立控制 pixel-assert。
+- `groundRoi` 传 `--ground-roi`。布尔值 `expectReflection` 为 true 时必须有地面框并启用 `--expect-reflection`，为 false 或缺省时地面读数记 METRICS。
+- `contacts` 为数组，每项用物体框 `box` 和归一化支撑面高度 `groundY`（0–1）传 `--contact`。可选布尔值 `shadow` 为 true 时加 `:shadow`，仅在亮地面使用。
+
+上述字段非法则声明校验 FAIL。未提供该块的旧输入继续运行基础帧门。`frame-gate:shot` 的 JSON `value.metrics` 保留像素量，`value.lint` 列出实际检查，WARN 和 FAIL 进入帧门结果。未测项不能声称专项通过。反光对位、影向和主体细节仍需按 [渲染质量 §5](render-quality.md) 看图和对照复核。
+
 旧入口保留兼容：各门工具与案例库 `rerun.mjs` 独立可跑，
 verify 只聚合不替代；历史定数不被复跑覆盖。
 

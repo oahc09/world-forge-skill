@@ -348,6 +348,29 @@ try {
     /density-gate:explicit \| PASS/.test(r.out)
       && /manual:visual-review \| PASS/.test(r.out), r.out.slice(-1200));
 
+  const lightDeclare = lighting4 => write('lighting.json', JSON.stringify({
+    heroColor: 'c8281c', heroWidth: [0.06, 0.22], budgetTier: 'desktop',
+    targets: { meanLstar: [0.42, 0.62], neutral: [0.15, 0.45], hiSat: [0.005, 0.08] },
+    lighting4,
+  }));
+  const frameWith = lighting4 => run(...skipL013, '--shot', shotPng,
+    '--declare', lightDeclare(lighting4), '--json', '--out', join(dir, 'out-light'))
+    .json?.items.find(i => i.name === 'frame-gate:shot');
+  const groundRoi = [0, 0.6, 0.3, 1];
+  const lit = frameWith({ sceneClass: 'night', groundRoi, expectReflection: true,
+    contacts: [{ box: [0.1, 0.2, 0.3, 0.6], groundY: 0.6, shadow: true }] });
+  ok('lighting4 夜景、反光、接触影按声明实测',
+    ['lighting-midtone', 'detail-flat', 'ground-reflection', 'contact-shadow']
+      .every(name => lit?.value?.lint.some(row => row.name === name)), lit?.detail);
+  const day = frameWith({ sceneClass: 'day', groundRoi });
+  ok('day 不套亮景阈值，未要求反光仅报量',
+    day?.value?.lint.length === 1 && /ground-reflection=METRICS/.test(day.detail), day?.detail);
+  r = run('declare', lightDeclare({ sceneClass: 'dusk', groundRoi: [0, 0, 0, 1],
+    expectReflection: true, contacts: [{ box: groundRoi, groundY: '0.6' }] }), '--json');
+  ok('lighting4 非法声明逐项 FAIL', r.code === 1 &&
+    ['sceneClass', 'groundRoi', 'expectReflection', 'contacts'].every(k =>
+      r.json?.missing.some(m => m.startsWith('lighting4.' + k))), r.out.slice(-500));
+
   // 基线逐题 density 分母: registry densityMetrics 全/稀疏/缺失三题
   const lib2 = join(dir, 'case-lib2');
   mkdirSync(join(lib2, 'runs'), { recursive: true });

@@ -1,8 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { overlapAudit, contextBudgetAudit, liftAccount,
-  evalDatasetAudit, catalogSnapshotAudit }
+  transferAudit, evalDatasetAudit, catalogSnapshotAudit }
   from '../adapters/threejs/detail/skill-eval.js';
+
+test('transfer: 冻结原题组，超时保留分母，漏题与改名重用拒算', () => {
+  const plan = { history: [{ id: 'old', family: 'used' }],
+    heldOut: [{ id: 'a', family: 'one' }, { id: 'b', family: 'two' }] };
+  const rows = [{ id: 'b', status: 'timeout', baseline: 4 },
+    { id: 'a', status: 'scored', reuse: 'parameters', baseline: 3, candidate: 4 }];
+  const r = transferAudit(plan, rows);
+  assert.equal(r.reuseRate, 0.5);
+  assert.deepEqual([r.paired.wins, r.paired.losses, r.paired.timeouts], [1, 1, 1]);
+  assert.equal(transferAudit(plan, rows.slice(1)).ok, false);
+  assert.equal(transferAudit(plan, [...rows, rows[1]]).ok, false);
+  plan.heldOut[0].family = 'used';
+  assert.equal(transferAudit(plan, rows).ok, false);
+});
 
 test('overlap: 同文余弦=1 被抓, 无关文不报, 孤儿被抓', () => {
   const same = '水面焦散泡沫岸线湿沙痕冲流波浪反射折射';

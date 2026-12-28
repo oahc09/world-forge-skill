@@ -374,6 +374,22 @@ function lintText(text, file) {
         lineComments: [] }
     : scanSource(text);
 
+  // A generated IIFE after a direct string assignment can parse as a
+  // call on that string. Match only a complete assignment line and an
+  // unguarded function expression on the next line. Keep templates out.
+  for (const { quote, content, offset } of literals) {
+    if (quote !== "'" && quote !== '"') continue;
+    const end = offset + content.length;
+    if (text[end] !== quote) continue;
+    const idx = lineOf(end);
+    if (idx !== lineOf(offset - 1) || exempt(idx)) continue;
+    const left = text.slice(lineStarts[idx], offset - 1);
+    if (!/^\s*(?:(?:const|let|var)\s+)?(?:[\w$]+(?:\.[\w$]+)*\s*=\s*)+$/.test(left)) continue;
+    if (!/^\s*(?:\/\/.*)?\s*$/.test(lines[idx].slice(end + 1 - lineStarts[idx]))) continue;
+    if (/^\s*\(\s*(?:function\b|\(\s*\)\s*=>)/.test(lines[idx + 1] || ''))
+      fails.push(`${file}:${idx + 1} missing semicolon: string assignment calls the next function expression`);
+  }
+
   // a. comment-swallowed code + counter only in comment
   for (const cm of lineComments) {
     if (cm.text.includes('lint-ok')) continue;
@@ -1022,6 +1038,7 @@ try {
       // Negative controls: every bad sample must FAIL, every warn
       // sample must WARN without FAIL, every good sample must be clean.
       const bad = [
+        "g.lineJoin=g.lineCap='round'\n(()=>{ draw() })()",
         'let gi=0; arr.forEach(()=>{ place(); // gi++; });',
         'ctx.fillStyle="#c8401e"; // base fill; ctx.fillRect(0,0,9,9);',
         'mesh.count=0; // si++; setCount();',
@@ -1043,6 +1060,7 @@ try {
         "const c = document.createElement('canvas'); const g = c.getContext('2d'); g.fillRect(0,0,9,9); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const col = new THREE.Color(0xf06414); img.data[0] = col.r * 255;",
       ];
       const good = [
+        "g.lineJoin=g.lineCap='round';\n(()=>{ draw() })()",
         'let gi=0; gi++; // counter increments per instance',
         '// note: value; see spec section 3',
         'const x=1; // lint-ok example: y++;',

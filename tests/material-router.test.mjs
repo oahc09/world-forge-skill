@@ -1,7 +1,7 @@
 // material-router: tileMeters 44 类全覆盖 / repeatFor 反推 / visibilityAudit / autoTile
 import assert from 'node:assert';
 import { CATALOG, CATEGORIES, TILE_METERS, repeatFor, visibilityAudit, matchMaterial, heroColorClearance,
-  makeMaterial, saturationGuardParams, srgbToLinear, linearToSrgb, baseColorPixelSrgb,
+  makeMaterial, applyToScene, materialResponse, saturationGuardParams, srgbToLinear, linearToSrgb, baseColorPixelSrgb,
   parseSrgbColor, desaturateLinear, tintMeanLinear, albedoPixelSrgb,
   targetColorMultiplier, saturationAudit, roughnessAudit }
   from '../adapters/threejs/materials/material-router.js';
@@ -281,6 +281,37 @@ ok(makeMaterial(FakeTHREE, 'fabric', { noMaps: true, color: 0xd94f26, saturation
     { desaturate: 1, size: 64 }));
   ok(Math.max(...desatMean) - Math.min(...desatMean) <= 2,
     `desaturate 1 canvas gray mean=${desatMean.map(v => Math.round(v))}`);
+  const state = { wetness: .8, wear: .2, seed: 3, size: 32 };
+  const stone = materialResponse('stone', state), metal = materialResponse('metal', state);
+  ok(stone.albedoScale < metal.albedoScale && stone.wearDelta < 0 && metal.wearDelta > 0,
+    'porous darkening and polish vs metal scratches');
+  assert.throws(() => materialResponse('stone', { wetness: NaN }), /wetness/);
+  assert.throws(() => materialResponse('stone', { wear: 1.01 }), /wear/);
+  class Color extends FakeColor {
+    multiplyScalar(k) { this.r *= k; this.g *= k; this.b *= k; }
+  }
+  class Mat extends FakeMat {
+    constructor(p) { super(p); this.color = new Color(p.color); }
+  }
+  const three = { ...FakeTHREE2, MeshPhysicalMaterial: Mat, Color };
+  const wet = makeMaterial(three, 'stone', state);
+  const pixels = m => m.roughnessMap.canvas._img.data.filter((_, i) => i % 4 === 1);
+  const g = pixels(wet);
+  const audit = roughnessAudit('stone', state);
+  ok(Math.abs(g.reduce((a, b) => a + b, 0) / g.length / 255 - audit.mean) < .000051
+    && wet.roughness === 1 && wet.color.r === stone.albedoScale && wet.clearcoat === stone.clearcoat,
+    'roughness audit matches uploaded image and linear albedo factor');
+  const dry = makeMaterial(three, 'stone', { size: 32, seed: 3 });
+  const neutral = makeMaterial(three, 'stone', { ...state, wetness: 0, wear: 0 });
+  assert.deepStrictEqual(pixels(neutral), pixels(dry));
+  const baseline = pixels(dry);
+  ok(new Set(Array.from(g, (x, i) => x - baseline[i])).size > 8, 'spatial response varies across tile');
+  const mesh = { name: 'metal', isMesh: true, material: {} };
+  const [row] = applyToScene({ MeshStandardMaterial: Mat, Color },
+    { traverse: fn => fn(mesh) }, 'auto', { ...state, noMaps: true });
+  assert.deepStrictEqual(row.materialResponse.fallbacks, ['scalar-only', 'standard-only']);
+  ok(mesh.material.clearcoat === undefined && mesh.material.userData.physicalExtras.clearcoat > 0
+    && mesh.material.roughness === row.materialResponse.roughness, 'standard fallback preserves scalar response');
   delete globalThis.document; delete globalThis.ImageData;
 }
 // ---- hash 分布锁(2026-12-17):pbr-texture hash2 与 building

@@ -9,6 +9,7 @@
 // 投影,不是薄膜/管的替代。剂量起始档 tuned 未跨题标定。
 // THREE 由调用方注入(零外部依赖),纯函数核可 node 单测。
 import { rng } from '../forms/kit.js';
+import { ASSEMBLY_LEVELS, levelBudget } from '../detail/assembly-frames.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TAU = Math.PI * 2;
@@ -22,7 +23,7 @@ const len = a => Math.hypot(a[0], a[1], a[2]);
 const norm = a => scale(a, 1 / (len(a) || 1));
 const lerp3 = (a, b, t) => add(a, scale(sub(b, a), t));
 
-export const LEVELS = ['primary', 'secondary', 'tertiary'];
+export const LEVELS = ASSEMBLY_LEVELS;
 export const mean = xs => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 export const cvOf = xs => {
   if (xs.length < 2) return 0;
@@ -305,15 +306,23 @@ export function buildMorphology(opts = {}) {
     }
   }
   return { nodes: survivors, pruned, groups: groups.map(g => g.id),
-    flow, separation, seed };
+    flow, separation, seed, budget: opts.budget };
 }
 
 // 审计:五类关系量 + 非均匀达成 CV(逐组)+层级计数+删除账。
 // 审计量是代理,不代替亲眼判画面(spec §2)。
 export function morphologyAudit(plan) {
   const nodes = plan.nodes;
-  const byGroup = new Map();
+  const byGroup = new Map(), byId = new Map(nodes.map(n => [n.id, n]));
+  let attachmentErrorMax = 0;
   for (const n of nodes) {
+    if (n.parentId != null) {
+      const parent = byId.get(n.parentId);
+      if (!parent) throw new Error('morphology: missing parent ' + n.parentId);
+      const target = spinePoint(parent, n.attachT);
+      attachmentErrorMax = Math.max(attachmentErrorMax,
+        len(sub(n.anchor, target)), len(sub(n.spine[0], target)));
+    }
     if (!byGroup.has(n.group)) byGroup.set(n.group, []);
     byGroup.get(n.group).push(n);
   }
@@ -354,10 +363,9 @@ export function morphologyAudit(plan) {
   }
   const flowDir = plan.flow ? norm(plan.flow.dir || [1, 0, 0]) : null;
   return {
-    counts: Object.fromEntries(LEVELS.map(l =>
-      [l, nodes.filter(n => n.level === l).length])),
+    ...levelBudget(nodes, plan.budget),
     prunedCount: plan.pruned.length, prunedIds: plan.pruned,
-    attachmentErrorMax: Math.max(0, ...nodes.map(n => n.attachError)),
+    attachmentErrorMax,
     thicknessRatioMax: Math.max(0, ...nodes.map(n => n.thicknessRatio)),
     tangentAngleMaxDeg: Math.max(0, ...nodes.map(n => n.tangentAngleDeg)),
     flowPhaseResidualMax: flowDir ? Math.max(0, ...nodes.map(n =>

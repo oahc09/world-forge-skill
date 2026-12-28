@@ -130,6 +130,13 @@ test('gltfIntakeAudit: tris, bbox approx warning, required-extension reject', ()
   const ok = gltfIntakeAudit(GLTF, { supportedExtensions: ['EXT_meshopt_compression', 'KHR_materials_clearcoat'] });
   assert.equal(ok.ok, true);
   assert.ok(ok.warnings.some(w => w.includes('外部文件')));
+  const host = { supportedExtensions: GLTF.extensionsUsed, maxTris: 800 };
+  assert.equal(gltfIntakeAudit({ ...GLTF, extensionsUsed: [] }, host).ok, false);
+  const primitives = [{ mode: 5, indices: 1, attributes: { POSITION: 0 } },
+    { mode: 6, attributes: { POSITION: 0 } }];
+  const strips = gltfIntakeAudit({ ...GLTF, meshes: [{ primitives }] }, host);
+  assert.equal(strips.counts.tris, 598 + 298);
+  assert.equal(strips.lod.over, true);
 });
 
 test('materialSlotMap + skeletonStaticizePlan', () => {

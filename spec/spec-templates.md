@@ -50,6 +50,23 @@ relationships:
 ## IR 契约
 register(id,{height,color,build,views,keys,interact}) 式注册表，或事件表 [{t, actor, action, params}]；语义 key 前缀注册表；schema_version 必填。
 
+## 画面 declare 的 lighting4 示例
+
+将下列字段并入 `declare.json` 顶层。按画面填写实际区域，省略不适用的检查。这个片段只列出 [验证通路](verification-pipeline.md) 可实测的输入，四维记录还应按 [渲染质量 §5.2](render-quality.md) 补全光源、材质、阴影预算和主体细节依据。
+
+```json
+{
+  "lighting4": {
+    "sceneClass": "night",
+    "groundRoi": [0.1, 0.68, 0.9, 0.95],
+    "expectReflection": true,
+    "contacts": [
+      { "box": [0.35, 0.28, 0.62, 0.79], "groundY": 0.8, "shadow": true }
+    ]
+  }
+}
+```
+
 ## 审计清单
 - [ ] 诊断帧与 bypass 对照已渲染并亲眼看过
 - [ ] 不变量实测值 vs 目标

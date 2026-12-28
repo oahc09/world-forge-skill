@@ -486,7 +486,7 @@ export function makePathBand(THREE, path, field, opts = {}) {
 //     银杏复测:折 V 叶卡小尺度读三角碎片且 6 tri/片)
 //   minDistWater: 距水下限(缺省 pebble -0.25 其余 0.12;无水题材
 //     distWater=Infinity 不受影响);yOffset/squashY 组装微调
-// 不传 kinds 时与旧版逐件等价(同种子同 RNG 序列,单测钉住)。
+// scatterPlan 不传空间分布新参数时保留旧 RNG 序列。scatterLayout 总是按种类分流。
 export const SCATTER_KINDS = {
   litter: {
     potential: 'litter', scale: [0.16, 0.34], geometry: 'leaf',
@@ -515,14 +515,113 @@ export const SCATTER_KINDS = {
     tints: [0x4f6a30, 0x6d8a3a, 0x86a04c],
   },
 };
-export function scatterPlan(field, {
+// 每类的位置、筛选和外观分别派生，调色或拒绝不会改变后续候选序列。
+function scatterRng(seed, name) {
+  let h = (seed | 0) ^ 2166136261;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+  return rng(h);
+}
+
+function candidateSampler({ mode = 'uniform', path, width = 0, centers, radius },
+  { minX, maxX, minZ, maxZ }, target, R) {
+  const w = maxX - minX, d = maxZ - minZ;
+  const validPoint = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  if (mode === 'uniform') return () => [minX + R() * w, minZ + R() * d];
+  if (mode === 'stratified') {
+    // 等面积分层：末行不足时按格数分配行高。每轮每个未填格只试一次。
+    const cols = d === 0 ? target : Math.max(1, Math.min(target, Math.round(Math.sqrt(target * w / d))));
+    let pending = Array.from({ length: target }, (_, i) => target - i - 1);
+    let retry = [], cell;
+    return (failed) => {
+      if (failed) retry.push(cell);
+      if (!pending.length) {
+        pending = retry.reverse();
+        retry = [];
+      }
+      cell = pending.pop();
+      const first = cell - cell % cols, n = Math.min(cols, target - first);
+      return [minX + (cell - first + R()) * w / n, minZ + (first + R() * n) * d / target];
+    };
+  }
+  if (mode === 'cluster') {
+    if (!Array.isArray(centers) || !centers.length || !centers.every(validPoint)
+      || !Number.isFinite(radius) || radius <= 0) throw new Error('scatter cluster needs centers and radius > 0');
+    return () => {
+      const [x, z] = centers[Math.floor(R() * centers.length)];
+      const a = R() * Math.PI * 2, r = radius * Math.sqrt(R());
+      return [x + r * Math.cos(a), z + r * Math.sin(a)];
+    };
+  }
+  if (mode !== 'path') throw new Error(`unknown scatter mode: ${mode}`);
+  if (!Array.isArray(path) || !path.every(validPoint) || !Number.isFinite(width) || width < 0)
+    throw new Error('scatter path needs [x,z] points and width >= 0');
+  let length = 0;
+  const segments = [];
+  for (let i = 1; i < path.length; i++) {
+    const [x, z] = path[i - 1], dx = path[i][0] - x, dz = path[i][1] - z;
+    const len = Math.hypot(dx, dz);
+    if (!len) continue;
+    segments.push({ x, z, ux: dx / len, uz: dz / len, start: length });
+    length += len;
+  }
+  if (!(length > 0 && Number.isFinite(length))) throw new Error('scatter path needs finite positive length');
+  return () => {
+    const t = R() * length, offset = (2 * R() - 1) * width;
+    let lo = 0, hi = segments.length;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1;
+      if (segments[mid].start <= t) lo = mid;
+      else hi = mid;
+    }
+    const { x, z, ux, uz, start } = segments[lo];
+    return [x + ux * (t - start) - uz * offset, z + uz * (t - start) + ux * offset];
+  };
+}
+
+// 格宽等于最小间距，九格覆盖全部可能冲突。仅在候选通过全部约束后登记。
+function spacingFilter(distance) {
+  if (!distance) return () => true;
+  const cells = new Map();
+  return (x, z) => {
+    const a = Math.floor(x / distance), b = Math.floor(z / distance);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const near = cells.get(`${a + i},${b + j}`);
+      if (near?.some(p => Math.hypot(x - p.x, z - p.z) < distance)) return false;
+    }
+    const key = `${a},${b}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push({ x, z });
+    return true;
+  };
+}
+
+export function scatterPlan(field, opts = {}) {
+  const spatial = opts.distribution || opts.minDistance !== undefined || opts.exclude
+    || Object.values(opts.kinds || {}).some(k => k?.distribution);
+  return planScatter(field, opts, !spatial).items;
+}
+
+export function scatterLayout(field, opts = {}) {
+  return planScatter(field, opts, false);
+}
+
+function planScatter(field, {
   seed = 17, dose = 1, bounds = { minX: -14, maxX: 14, minZ: -34, maxZ: 17 },
   counts = { litter: 900, moss: 260, pebble: 320 },
   kinds = null, accept = null, maxAttemptsPerItem = 24,
-} = {}) {
-  if (!(dose > 0)) return [];
-  const R = rng(seed);
-  const items = [];
+  distribution = {}, minDistance = 0, exclude = [],
+} = {}, legacy = false) {
+  const items = [], diagnostics = [];
+  if (!(dose > 0)) return { items, diagnostics };
+  if (!Number.isFinite(minDistance) || minDistance < 0 || !Number.isFinite(maxAttemptsPerItem)
+    || maxAttemptsPerItem < 0 || !Array.isArray(exclude)
+    || exclude.some(c => ![c.x, c.z, c.radius].every(Number.isFinite) || c.radius < 0))
+    throw new Error('invalid scatter distance, attempt budget or exclusion circle');
+  const { minX, minZ, maxX, maxZ } = bounds;
+  if (![minX, minZ, maxX, maxZ].every(Number.isFinite) || minX > maxX || minZ > maxZ)
+    throw new Error('invalid scatter bounds');
+  const reserve = spacingFilter(minDistance);
+  const shared = rng(seed);
   // 顺序:内置三类在前(旧序列),kinds 新增类按声明序追加;
   // 只覆盖内置类参数不新增时,RNG 消耗序与旧版一致
   const order = ['litter', 'moss', 'pebble'];
@@ -534,6 +633,8 @@ export function scatterPlan(field, {
       ...((kinds && kinds[kind]) || {}) };
     const declared = cfg.count !== undefined ? cfg.count : (counts[kind] || 0);
     const target = Math.round(declared * clamp01(dose));
+    if (!Number.isSafeInteger(target) || !Number.isSafeInteger(Math.ceil(target * maxAttemptsPerItem)))
+      throw new Error('invalid scatter count or attempt budget');
     if (!(target > 0)) continue;
     if (!cfg.tints || !cfg.tints.length || !cfg.scale) {
       throw new Error(`scatterPlan kind "${kind}" needs tints and scale`);
@@ -543,16 +644,29 @@ export function scatterPlan(field, {
     const floor = clamp01(cfg.floor || 0);
     const exponent = cfg.exponent !== undefined ? cfg.exponent : 0.75;
     const minDist = cfg.minDistWater !== undefined ? cfg.minDistWater : 0.12;
-    let placed = 0, attempts = 0;
+    const stream = `scatter/${kind}`;
+    const draw = key => legacy ? shared : scatterRng(seed, `${stream}/${key}`);
+    const propose = candidateSampler(cfg.distribution || distribution, bounds, target, draw('position'));
+    const chance = draw('accept'), R = draw('appearance');
+    const rejected = { bounds: 0, excluded: 0, water: 0, potential: 0, accept: 0, distance: 0 };
+    let placed = 0, attempts = 0, failed = false;
     while (placed < target && attempts < target * maxAttemptsPerItem) {
       attempts++;
-      const x = bounds.minX + R() * (bounds.maxX - bounds.minX);
-      const z = bounds.minZ + R() * (bounds.maxZ - bounds.minZ);
+      const [x, z] = propose(failed);
+      failed = true;
+      if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
+        rejected.bounds++; continue;
+      }
+      if (exclude.some(c => Math.hypot(x - c.x, z - c.z) <= c.radius)) {
+        rejected.excluded++; continue;
+      }
       const s = field.sample(x, z);
-      if (s.distWater < minDist) continue;
+      if (s.distWater < minDist) { rejected.water++; continue; }
       const pot = clamp01(floor + (1 - floor) * clamp01(potFn(x, z, s)));
-      if (R() > Math.pow(pot, exponent)) continue;
-      if (accept && !accept(x, z, s, kind)) continue;
+      if (chance() > Math.pow(pot, exponent)) { rejected.potential++; continue; }
+      if (accept && !accept(x, z, s, kind)) { rejected.accept++; continue; }
+      if (!reserve(x, z)) { rejected.distance++; continue; }
+      failed = false;
       items.push({
         kind, x, z, y: s.height, rot: R() * Math.PI * 2,
         scale: cfg.scale[0] + R() * (cfg.scale[1] - cfg.scale[0]),
@@ -563,8 +677,10 @@ export function scatterPlan(field, {
       });
       placed++;
     }
+    diagnostics.push({ kind, stream, requested: target, placed, shortfall: target - placed,
+      attempts, rejected });
   }
-  return items;
+  return { items, diagnostics };
 }
 // 组装:按 kind 分组,每类一 InstancedMesh(flower 茎+头两层);
 // kinds 覆盖组装面:{名:{geometry:THREE几何|形制名,materialOpts,

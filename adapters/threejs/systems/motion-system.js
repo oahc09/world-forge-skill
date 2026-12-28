@@ -5,6 +5,53 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const clamp01=v=>clamp(v,0,1);
 const TAU=Math.PI*2;
 
+// 固定步单自由度通道。位移或角度与对应力或力矩成对，外场每步只取一次。
+// loadAt(t) 必须能按时间重放。反向寻址从初值重算，不依赖上一帧刷新率。
+export function createMotionSampler(channels, loadAt, { hz = 120, maxSteps = 120000 } = {}) {
+  if (!Array.isArray(channels) || !channels.length || typeof loadAt !== 'function'
+    || !Number.isSafeInteger(hz) || hz < 1 || !Number.isSafeInteger(maxSteps) || maxSteps < 1)
+    throw new TypeError('motion: channels, loadAt, positive integer hz/maxSteps required');
+  const ids = new Set();
+  const configs = channels.map(({ id, mass = 1, damping = 0, stiffness = 0,
+    rest = 0, position = rest, velocity = 0, min = -Infinity, max = Infinity }) => {
+    if (typeof id !== 'string' || !id.trim() || ids.has(id)) throw new Error('motion: invalid or duplicate id');
+    ids.add(id);
+    if (![mass, damping, stiffness, rest, position, velocity].every(Number.isFinite)
+      || mass <= 0 || damping < 0 || stiffness < 0 || typeof min !== 'number' || typeof max !== 'number'
+      || !(min <= position && position <= max)) throw new RangeError('motion: invalid channel ' + id);
+    return { id, mass, damping, stiffness, rest, position, velocity, min, max };
+  });
+  const dt = 1 / hz;
+  let tick = 0, state = configs;
+  return function at(seconds) {
+    const target = Math.floor(seconds * hz + 1e-9);
+    if (!Number.isFinite(seconds) || seconds < 0 || !Number.isSafeInteger(target))
+      throw new RangeError('motion: invalid time');
+    if (target - (target < tick ? 0 : tick) > maxSteps) throw new RangeError('motion: seek exceeds maxSteps');
+    if (target < tick) { tick = 0; state = configs; }
+    while (tick < target) {
+      const loads = loadAt(tick * dt);
+      state = configs.map(({ id, mass, damping, stiffness, rest, min, max }, index) => {
+        const force = loads && Object.hasOwn(loads, id) ? loads[id] : undefined;
+        const { position: x, velocity: v } = state[index];
+        if (!Number.isFinite(force)) throw new TypeError('motion: missing or invalid load ' + id);
+        // 隐式 Euler；硬限位消除朝外速度，保留反向脱离能力。
+        const velocity = (mass * v + dt * (force - stiffness * (x - rest)))
+          / (mass + dt * (damping + dt * stiffness));
+        const next = x + velocity * dt;
+        if (!Number.isFinite(next)) throw new RangeError('motion: overflow ' + id);
+        const stopped = (next <= min && velocity < 0) || (next >= max && velocity > 0);
+        return { position: clamp(next, min, max), velocity: stopped ? 0 : velocity };
+      });
+      tick++;
+    }
+    return { tick, time: tick * dt, channels: Object.fromEntries(configs.map(({ id }, index) => {
+      const { position, velocity } = state[index];
+      return [id, { position, velocity }];
+    })) };
+  };
+}
+
 // ---------- 循环相位(§7) ----------
 export function loopPhase(t,T){ if(!(T>0))throw new Error('loopPhase T>0'); const u=(t%T)/T; return u<0?u+1:u; }
 export function quantizeCycles(freq,T){ // 想要的Hz -> 整数周期数与实际Hz
@@ -98,9 +145,15 @@ export function windField(x,z,t,{dir=[1,.25],baseSpeed=2.2,gustAmp=1.6,wavelengt
   else gust=periodicFbm1(along-t*gustSpeed/wavelength,4,seed,3);
   const speed=baseSpeed+gustAmp*(gust*2-1);
   return{x:dx*speed,z:dz*speed,gust}; }
-// 草/布弯曲:bend∝gust^2*h^2(根不动尖动)
-export function windBend(h01,gust,stiffness=1){ const h=clamp01(h01);
-  return (gust*gust*h*h)/Math.max(.05,stiffness); }
+// 单端固定的二次弯曲:load 是单位刚度时自由端的有符号位移。
+export function flexBend(s,load,stiffness=1){
+  if(!Number.isFinite(s)||!Number.isFinite(load)||!Number.isFinite(stiffness)||stiffness<=0)
+    throw new RangeError('flexBend: finite s/load and positive stiffness required');
+  const u=clamp01(s);
+  return load*u*u/stiffness; }
+// 草/布将阵风转为无符号载荷,保留原有刚度下限。
+export function windBend(h01,gust,stiffness=1){
+  return flexBend(h01,gust*gust,Math.max(.05,stiffness)); }
 // 粒子速度=自身速度+风x耦合x龄包络(两端趋零防突跳)
 export function particleWindVelocity(own,wind,{coupling=.8,age01=.5}={}){
   const env=Math.sin(Math.PI*clamp01(age01));

@@ -10,6 +10,7 @@
 // 梯子+降级声明生成⑤逐例可借判定(目录轴×prompt轴两轴分开报)。
 // 阈值 estimated 起始带,未独立评审,PARTIAL(非真GPU,未真下载资产入包,包内0图)。
 // 规格 spec/borrowed-model-intake-mechanisms.md;单测 tests/borrowed-model-intake.test.mjs
+import { admitExtensions } from './gltf-extensions.js';
 import { probeInputGate, SDF_RECIPE_KINDS } from './shape-parallel-subject.js';
 
 const bad = m => { throw new RangeError(m); };
@@ -281,8 +282,13 @@ export function gltfIntakeAudit(gltf = {}, { maxTris = 0, supportedExtensions = 
     if (p.targets?.length) morphPrims++;
     const idx = p.indices != null ? accessors[p.indices] : null;
     const pos = p.attributes?.POSITION != null ? accessors[p.attributes.POSITION] : null;
-    const count = idx?.count ?? pos?.count ?? 0;
-    tris += (p.mode == null || p.mode === 4) ? Math.floor(count / 3) : 0;
+    const count = p.indices != null ? idx?.count : pos?.count;
+    const mode = p.mode ?? 4;
+    if (!Number.isInteger(count) || count <= 0 || !pos)
+      issues.push('primitive ' + prims + ': 缺 POSITION 或 indices/POSITION count 无效');
+    else if (mode === 4) tris += Math.floor(count / 3);
+    else if (mode === 5 || mode === 6) tris += Math.max(0, count - 2);
+    else if (![0, 1, 2, 3].includes(mode)) issues.push('primitive ' + prims + ': mode 非法');
     if (pos?.min && pos?.max) {
       hasPos = true;
       for (let i = 0; i < 3; i++) {
@@ -297,10 +303,9 @@ export function gltfIntakeAudit(gltf = {}, { maxTris = 0, supportedExtensions = 
     dimsM: posMax.map((v, i) => r3(v - posMin[i])), approx: nodeTransformed } : null;
   if (!hasPos) warnings.push('POSITION accessor 无 min/max:包围盒不可机械量,入场后实测');
   if (nodeTransformed) warnings.push('网格节点带scale/rotation:accessor包围盒未含节点变换,占幅对齐前先apply世界变换复量');
-  const extReq = gltf.extensionsRequired || [];
-  const unsupported = extReq.filter(e => !supportedExtensions.includes(e));
+  const { reject: unsupported, degrade: extUsed, issues: extIssues } = admitExtensions(gltf, supportedExtensions);
+  issues.push(...extIssues);
   if (unsupported.length) issues.push('extensionsRequired 不支持:' + unsupported.join(',') + ':拒载不静默降级(压缩类须解码器)');
-  const extUsed = (gltf.extensionsUsed || []).filter(e => !supportedExtensions.includes(e));
   if (extUsed.length) warnings.push('extensionsUsed 未支持:' + extUsed.join(',') + ':逐项声明降级效果');
   const external = [...(gltf.buffers || []), ...(gltf.images || [])]
     .map(x => x.uri).filter(u => u && !u.startsWith('data:'));

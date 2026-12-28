@@ -32,3 +32,19 @@ applyPBR(mat,set,1); // 设 normal/roughness/ao 图,roughness=1(图含 base),清
 - 法线只骗光照不改轮廓;剪影/形体完成度仍靠几何。@bound 指参数有界已验证,非材质达标证明。
 - size 512 三图生成约数十 ms 级(CPU),每材质一份勿滥开;同 preset+seed 可共享 set。
 - hash 修复(2026-12-17):hash2 有符号 `>>` 清最高位使 pnoise/fbm 值域恒 [0,.5] 均值 .25,改无符号 `>>>`+`Math.imul`,值域 [0,1) 均值 .5(格点实测均值 .504)。下游 materials/built 与 nature 的 pnoise×2 补偿已连带去除(去补偿后各条目 height/tint 均值与修复前差 ≤.02 量级),organic pit 阈值 .7-.85 由永不触发变为触发率 4.7%-18.9%。**同种子纹理形态会变**,旧截图/标定不可直接对照;分布回归锁在 tests/material-router.test.mjs。
+
+## 按表面状态生成贴图
+
+见 [材质扩展 §11](../../../spec/material-extensions.md)。使用路由器时，传入同一组状态即可让贴图和审计共享变体、种子、分辨率与湿润磨损响应。
+
+```js
+import {materialResponse, makeMaterial, roughnessAudit} from '../materials/material-router.js';
+const opts = {wetness: .8, wear: .2, seed: 3, size: 256};
+const response = materialResponse('stone', opts); // 无 DOM 的可序列化参数
+const mat = makeMaterial(THREE, 'stone', opts);
+const audit = roughnessAudit('stone', opts); // 对照 roughnessMap 的 G 通道
+```
+
+直接调用 `pbrSet` 时，同时传 `response` 和 `roughBase: response.roughness`。图中已包含名义粗糙度，材质上的 roughness 保持 1。基色响应由材质在线性空间乘入，targetColorPlan 仍记录干态贴图目标。未传 wetness 和 wear 时沿用原流程。
+
+`mat.userData.materialResponse` 和 `applyToScene` 成功行记录响应。检查 fallbacks 中的 `scalar-only`（noMaps 省略基础贴图）、`standard-only`（无 MeshPhysicalMaterial，改用 MeshStandardMaterial，扩展参数留存 physicalExtras）及 `albedo-scale-unavailable`（宿主色对象不支持线性乘法）。粗糙度审计始终模拟有图路径，关闭贴图时直接查材质的 roughness。

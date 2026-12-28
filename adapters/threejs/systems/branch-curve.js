@@ -10,6 +10,7 @@
 // 本件管「图结构+合并几何」,不管散布与毛流场。
 // THREE 由调用方注入(零外部依赖),纯函数核可 node 单测。
 import { rng } from '../forms/kit.js';
+import { flexBend } from './motion-system.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const clamp01 = v => clamp(v, 0, 1);
@@ -222,8 +223,17 @@ export function flexibleCurvePoint(s, t = 0, opts = {}) {
   let pt = add(p.origin, scale(dir, u * p.length));
   pt = add(pt, scale(side, p.curl * p.length * u * u
     + p.waveAmp * p.length * Math.sin(u * p.waveCount * TAU + p.phase) * u));
+  const sway = flexBend(u, p.swayAmp * p.length, p.stiffness);
   pt = add(pt, scale(other,
-    p.swayAmp * p.length * u * u * Math.sin(TAU * p.swayFreq * t + p.phase + u * 2.2)));
+    sway * Math.sin(TAU * p.swayFreq * t + p.phase + u * 2.2)));
+  // 外场由调用方在当前时刻采样,只取垂直于静止主轴的分量。
+  if (p.field !== undefined) {
+    const f = p.field;
+    if (!f || f.length !== 3 || ![f[0], f[1], f[2]].every(Number.isFinite) || !len(dir))
+      throw new RangeError('flexibleCurvePoint: finite field[3] and nonzero dir required');
+    const transverse = sub(f, scale(dir, dot(f, dir)));
+    pt = add(pt, scale(transverse, flexBend(u, 1, p.stiffness)));
+  }
   return pt;
 }
 

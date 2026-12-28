@@ -1,12 +1,14 @@
 // motion-system 纯函数核单测: node tests/motion-system.test.mjs
 import { loopPhase, quantizeCycles, loopSin, periodicNoise1, periodicFbm1,
   EASING, ease, cubicBezier, damp, springStep, springAudit, pressScale,
-  sway, instancePhase, instanceFreq, windField, windBend,
+  createMotionSampler,
+  sway, instancePhase, instanceFreq, windField, windBend, flexBend,
   particleWindVelocity, gustModulation, parallaxFactor, parallaxOffset, coc01,
   cameraDrift, handheldShake, cameraPathAt, pathArcLengths,
   rippleAmplitude, rippleRadius, rippleField,
   meanAbsDiff, frameSequenceStats, flickerIndex, motionSmoothness,
   seamVelocityJump } from '../adapters/threejs/systems/motion-system.js';
+import { makeStudy, study } from '../examples/field-study/model.js';
 let pass=0,fail=0; const ok=(n,c)=>{c?pass++:(fail++,console.log('FAIL',n));};
 const near=(a,b,e=1e-9)=>Math.abs(a-b)<e;
 
@@ -65,6 +67,8 @@ ok('instance phases desync', phases.size===50);
 let fOk=true; for(let i=0;i<200;i++){const f=instanceFreq(3,i,1,.15); if(f<.85||f>1.15)fOk=false;}
 ok('instance freq bounded',fOk);
 
+ok('flexBend signed load, clamped span', flexBend(-1,2)===0&&flexBend(.5,-2,2)===-.25&&flexBend(2,2,2)===1);
+ok('windBend preserves gust square and stiffness floor', near(windBend(.5,-.4,0),.8));
 // 风场:循环周期/阵风值域/弯曲根零尖满/粒子耦合龄包络/调制封顶
 const w1=windField(3,-2,1.7,{loopT:8}), w2=windField(3,-2,9.7,{loopT:8});
 ok('wind loop periodic', near(w1.x,w2.x,1e-12)&&near(w1.gust,w2.gust,1e-12));
@@ -162,6 +166,40 @@ ok('seam velocity jump', seamVelocityJump([1,0],[1,0],2)===0
   let gsum = 0;
   for (let i = 0; i < 1024; i++) gsum += periodicFbm1(i * .37, 4, 9, 3);
   ok('periodicFbm mean ~0.5', Math.abs(gsum / 1024 - .5) < .05);
+}
+
+{
+  const sample = createMotionSampler([{ id:'spin', damping:.4 },
+    { id:'stem', mass:.2, stiffness:3, min:-.1, max:.1 }],
+    t => ({ spin:Math.sin(t), stem:t<1 ? 5 : -5 }));
+  const first = sample(1);
+  ok('hard stop removes outward velocity', first.channels.stem.position===.1 && first.channels.stem.velocity===0);
+  const final = JSON.stringify(sample(2));
+  ok('reversed load releases stop', sample(2).channels.stem.position===-.1);
+  for (const fps of [30, 60, 144]) {
+    for (let j=0; j<=2*fps; j++) sample(j/fps);
+    ok('replay at '+fps, JSON.stringify(sample(2))===final);
+  }
+  let rejected=false;
+  try { createMotionSampler([{id:'a'}],()=>({}))(1); } catch { rejected=true; }
+  ok('missing channel load fails visibly', rejected);
+}
+
+{
+  const scene=makeStudy(), start=scene.at(0), moved=scene.at(2);
+  ok('all planned items placed',scene.diagnostics.every(d=>d.shortfall===0)
+    && scene.items.length===120);
+  const rocks=scene.items.filter(p=>p.response).sort((a,b)=>a.wetness-b.wetness);
+  ok('wet stone responds to local field',rocks[0].response.roughness>rocks.at(-1).response.roughness);
+  ok('same flow moves rotor and reeds',moved.channels.reed.position>0 &&
+    moved.channels.wheel.position<0 && moved.plan.nodes[3].frame.origin[0]!==start.plan.nodes[3].frame.origin[0]);
+  ok('rotor stays seated',moved.audit.ok && moved.plan.updated.length===study.blades+1 &&
+    moved.plan.nodes[0]===start.plan.nodes[0]);
+  scene.at(3);
+  ok('seek restores blade poses',JSON.stringify(scene.at(2).plan)===JSON.stringify(moved.plan));
+  let rejected=false;
+  try { makeStudy({...study,blades:study.budget.tertiary}); } catch(e) { rejected=e instanceof RangeError; }
+  ok('wheel also consumes tertiary budget',rejected);
 }
 
 console.log(`motion-system: ${pass} passed, ${fail} failed`);

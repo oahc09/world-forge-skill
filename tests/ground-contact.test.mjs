@@ -1,13 +1,13 @@
 // systems/environment-field + systems/ground-contact 纯核单测
 // node tests/ground-contact.test.mjs
 import {
-  createEnvironmentField, bakeEnvironmentGrid, sampleEnvironmentGrid,
+  createEnvironmentField, bakeEnvironmentGrid, sampleEnvironmentGrid, environmentGridField,
   auditEnvironmentField, distToPolyline, fbm2,
   makeAnchorPotential, makePathPotential, makeLeewardPotential,
   combinePotentials,
 } from '../adapters/threejs/systems/environment-field.js';
 import {
-  groundSurfaceAt, contactPlan, wetBandGeometry, scatterPlan,
+  groundSurfaceAt, contactPlan, wetBandGeometry, scatterPlan, scatterLayout,
   auditGroundContact, GROUND_PALETTE, makeContactGroup,
   makeGroundMesh, makeScatterGroup, pathBandGeometry, SCATTER_KINDS,
 } from '../adapters/threejs/systems/ground-contact.js';
@@ -206,6 +206,34 @@ ok('自定义通道覆盖内置抛错', shadowThrew);
 const dryGrid = bakeEnvironmentGrid(dryField, { minX: -6, maxX: 6, minZ: -6, maxZ: 6, nx: 25, nz: 25 });
 ok('网格烘焙带自定义通道', Math.abs(
   sampleEnvironmentGrid(dryGrid, 0, 0.3).wallFoot - dryField.sample(0, 0.3).wallFoot) < 0.08);
+// 同一批候选共用网格场；无水场网格角点不能出现 Infinity * 0。
+const baked = environmentGridField(dryGrid);
+ok('网格场保留无水语义和自定义通道', baked.sample(6, 6).distWater === Infinity
+  && baked.sample(0, 0).wallFoot === 1);
+const region = { minX: -6, minZ: -6, maxX: 6, maxZ: 6 };
+const rows = { count: 16, floor: 1, distribution: { mode: 'stratified' } };
+const layout = (kinds, options = {}) => scatterLayout(baked,
+  { bounds: region, counts: {}, kinds, ...options });
+const strata = layout({ tuft: rows }).items;
+ok('分层每格一件', new Set(strata.map(p =>
+  Math.floor((p.x + 6) / 3) + 4 * Math.floor((p.z + 6) / 3))).size === 16);
+const line = { count: 12, floor: 1, distribution: {
+  mode: 'path', path: [[-6, 0], [-6, 0], [6, 0]], width: 0.2 } };
+const group = { count: 12, floor: 1, distribution: {
+  mode: 'cluster', centers: [[2, 0]], radius: 2 } };
+const mixed = layout({ flower: line, tuft: group },
+  { minDistance: 0.35, exclude: [{ x: 0, z: 0, radius: 1 }] });
+ok('路径/聚类受禁区与跨类间距约束', mixed.items.length === 24
+  && mixed.items.every((p, i) => Math.hypot(p.x, p.z) > 1
+    && (p.kind === 'flower' ? Math.abs(p.z) <= 0.2 : Math.hypot(p.x - 2, p.z) <= 2)
+    && mixed.items.slice(0, i).every(q => Math.hypot(p.x - q.x, p.z - q.z) >= 0.35)));
+ok('命名流隔离且数组入口复用同一布局', JSON.stringify(strata) === JSON.stringify(
+  scatterPlan(baked, { bounds: region, counts: {}, kinds: { flower: line, tuft: rows } })
+    .filter(p => p.kind === 'tuft')));
+const blocked = layout({ tuft: rows }, { minDistance: 20, maxAttemptsPerItem: 2 }).diagnostics[0];
+ok('间距不可满足时按预算退出并报告缺口', blocked.attempts === 32
+  && blocked.placed === 1 && blocked.shortfall === 15 && blocked.rejected.distance === 31);
+
 // 废墟回归:无水缓坡旧 gravel 势 pebble 放 0,墙脚势注入后放满
 const ruinBounds = { minX: -13, maxX: 13, minZ: -15, maxZ: 9 };
 const oldPebble = scatterPlan(dryField, {
@@ -396,6 +424,7 @@ const gmNoMicro = makeGroundMesh(RichTHREE, hillField, {
 });
 ok('microDetail:0 不注入(负对照)', !gmNoMicro.material.onBeforeCompile);
 // makeScatterGroup 自定义种类/flower 两层/stats
+ok('空间布局进入实例组装', makeScatterGroup(RichTHREE, mixed.items).userData.stats.draws === 3);
 const sg = makeScatterGroup(RichTHREE, [...ice.slice(0, 10), ...flowerFloor.slice(0, 5)]);
 ok('散布组装自定义种类+flower 两层 draw', sg.userData.stats.byKind.ice === 10
   && sg.userData.stats.byKind.flower === 5 && sg.userData.stats.draws === 3

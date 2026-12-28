@@ -8,6 +8,8 @@
 // 规格 spec/gltf-core-mechanisms.md。数值语义 @exact(规范定义量),
 // 插值/投影矩阵为解析式 @exact;警告阈值(坑提示)为 @bound 经验带。
 
+import { admitExtensions } from './gltf-extensions.js';
+
 const COMMON = ['name', 'extensions', 'extras'];
 function unknownKeys(obj, allowed, where, issues) {
   for (const k of Object.keys(obj || {}))
@@ -207,6 +209,10 @@ export function channelPackingError(texelRGB, metallicFactor = 1, roughnessFacto
 export function accessorElementBytes(acc) {
   const t = COMPONENT_TYPES[acc?.componentType], n = TYPE_COMPONENTS[acc?.type];
   if (!t || !n) throw new Error('accessorElementBytes: bad componentType/type');
+  if (String(acc.type).startsWith('MAT')) {
+    const side = Math.sqrt(n);
+    return side * Math.ceil(side * t.bytes / 4) * 4;
+  }
   return t.bytes * n;
 }
 
@@ -255,14 +261,21 @@ export function accessorAudit(acc = {}, { bufferViews = null, buffers = null, se
       issues.push(`${k} must be ${n} numbers matching type`);
   if (acc.min && acc.max && n)
     for (let i = 0; i < n; i++) if (acc.min[i] > acc.max[i]) issues.push(`min[${i}] > max[${i}]`);
+  const matrix = typeof acc.type === 'string' && acc.type.startsWith('MAT');
+  let tailPadding = 0;
   let elementBytes = null, packedBytes = null, stride = null, spanBytes = null;
   if (t && n && isIdx(acc.count)) {
-    elementBytes = t.bytes * n;
+    elementBytes = accessorElementBytes(acc);
+    // 每列起点按 4 字节对齐，最后一列之后允许省略尾部填充。
+    if (matrix) tailPadding = (elementBytes - t.bytes * n) / Math.sqrt(n);
     packedBytes = elementBytes * acc.count;
     const bv = bufferViews && isIdx(acc.bufferView) ? bufferViews[acc.bufferView] : null;
     stride = bv?.byteStride ?? elementBytes; // 无 stride=紧密打包;有 stride=交错
-    spanBytes = acc.count > 0 ? stride * (acc.count - 1) + elementBytes : 0;
+    spanBytes = acc.count > 0 ? stride * (acc.count - 1) + elementBytes - tailPadding : 0;
+    if (matrix && (((bv?.byteOffset ?? 0) + byteOffset) % 4 || stride % 4))
+      issues.push('matrix columns must be 4-byte aligned');
     if (bv) {
+      if (((bv.byteOffset ?? 0) + byteOffset) % t.bytes) issues.push('absolute accessor offset must align to component size');
       if (bv.byteStride !== undefined && bv.byteStride < elementBytes)
         issues.push('byteStride smaller than element size (elements would overlap)');
       if (byteOffset + spanBytes > bv.byteLength)
@@ -285,9 +298,20 @@ export function accessorAudit(acc = {}, { bufferViews = null, buffers = null, se
     if (!isIdx(si.bufferView) || !isIdx(sv.bufferView)) issues.push('sparse indices/values each need a bufferView');
     if (bufferViews) {
       const ibv = bufferViews[si.bufferView], vbv = bufferViews[sv.bufferView];
-      if (ibv && isIdx(s.count) && (si.byteOffset ?? 0) + s.count * COMPONENT_TYPES[si.componentType]?.bytes > ibv.byteLength)
+      if (!ibv || !vbv) issues.push('sparse bufferView index out of range');
+      const indexSize = COMPONENT_TYPES[si.componentType]?.bytes;
+      for (const [part, view, size] of [[si, ibv, indexSize], [sv, vbv, t?.bytes]]) {
+        const offset = part.byteOffset ?? 0;
+        if (!isIdx(offset) || (size && (offset % size || ((view?.byteOffset ?? 0) + offset) % size)))
+          issues.push('sparse byteOffset invalid or misaligned');
+        if (view && (view.byteStride !== undefined || view.target !== undefined))
+          issues.push('sparse bufferView must not define byteStride or target');
+      }
+      if (vbv && matrix && ((vbv.byteOffset ?? 0) + (sv.byteOffset ?? 0)) % 4)
+        issues.push('sparse matrix columns must be 4-byte aligned');
+      if (ibv && isIdx(s.count) && (si.byteOffset ?? 0) + s.count * indexSize > ibv.byteLength)
         issues.push('sparse indices exceed their bufferView');
-      if (vbv && elementBytes && isIdx(s.count) && (sv.byteOffset ?? 0) + s.count * elementBytes > vbv.byteLength)
+      if (vbv && elementBytes && isIdx(s.count) && (sv.byteOffset ?? 0) + s.count * elementBytes - tailPadding > vbv.byteLength)
         issues.push('sparse values exceed their bufferView');
     }
   }
@@ -503,11 +527,12 @@ export function assetAudit(gltf = {}, { supportedExtensions = [] } = {}) {
   unknownKeys(a, ['copyright', 'generator', 'version', 'minVersion'], 'asset', issues);
   if (a.version !== '2.0') issues.push(`asset.version must be "2.0", got ${JSON.stringify(a.version)}`);
   if (a.minVersion !== undefined && a.minVersion !== '2.0') warnings.push(`asset.minVersion ${a.minVersion}: reader may refuse`);
-  for (const ext of gltf.extensionsRequired || [])
-    if (!supportedExtensions.includes(ext)) issues.push(`extensionsRequired "${ext}" not supported by host: must refuse, not render wrong`);
-  for (const ext of gltf.extensionsUsed || [])
-    if (!supportedExtensions.includes(ext) && !(gltf.extensionsRequired || []).includes(ext))
-      warnings.push(`extensionsUsed "${ext}" ignored: core fallback must still look plausible`);
+  const admission = admitExtensions(gltf, supportedExtensions);
+  issues.push(...admission.issues);
+  for (const ext of admission.reject)
+    issues.push(`extensionsRequired "${ext}" not supported by host: must refuse, not render wrong`);
+  for (const ext of admission.degrade)
+    warnings.push(`extensionsUsed "${ext}" ignored: core fallback must still look plausible`);
   return { pass: issues.length === 0, issues, warnings };
 }
 

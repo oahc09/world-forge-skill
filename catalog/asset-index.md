@@ -38,7 +38,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 
 ### 材质与表面
 
-- materials/material-router @approx：材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/配角太饱和抢hero；染色发暗用targetColor
+- materials/material-router @approx：材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/配角太饱和抢hero；染色发暗用targetColor；湿度/磨损 materialResponse、粗糙度审计 roughnessAudit
 - materials/nature @approx：自然10类（天空/草/冰/雪/水/叶/沙/泥/石/木）程序化三图+AO
 - materials/built @approx：建筑12类（墙/砖/瓦/混凝土/沥青/大理石/金属/锈/玻璃/塑料/橡胶/陶瓷）
 - materials/organic @approx：有机10类（织物/皮肤/毛发/兽毛/皮革/纸/羽毛/骨/贝壳/蜡玉）
@@ -63,7 +63,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/opus56-skill @bound PARTIAL：环境能力清单/效果驱动仿真/动效锚定/品牌审计/体感倾斜/风格领地/MCP账/溯源/子智能体契约
 - detail/asset-library @exact PARTIAL：外部资产库接入/许可逐件判定/清单审计/预组装预算；不下载资产
 - detail/aquarium-kernels @bound PARTIAL：鳍条场/鳞片叠瓦/对角鳍步态/shelter/玻璃污垢/烘焙tile账
-- detail/assembly-frames @exact PARTIAL：命名坐标系Frame/bbox方向名/关节限位耦合/lay·snap·fill就座/step预算
+- detail/assembly-frames @exact PARTIAL：命名坐标系Frame/bbox方向名/关节限位耦合/lay·snap·fill就座/step预算；装配树 buildAssembly、子树更新 updateAssembly、锚点和层级预算 auditAssembly
 - detail/insect-escort @exact PARTIAL：异种护送/昆虫三足步态/鞘翅/扑翼滑翔/到家账本
 - detail/mengto-increment @exact PARTIAL：地牢连通环数+净空腐蚀审计+种子流/反应表面传导同tick结算/蒙皮审计握把
 - detail/fragile-excavation @exact PARTIAL：脆弱内嵌物挖掘/冰厚损伤分级/安全力度/鉴定价
@@ -177,8 +177,8 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - systems/vegetation-system @approx：竹林/叶/树冠/植被；叶材质material-router
 - systems/canopy @approx PARTIAL：叶幕成墙/林隙/天空窗口/逆光透叶/林下光斑；单株forms/tree，层塔forms/pine
 - systems/grass-system @approx：草/草原/草簇/草地尖刺；近景簇forms/grass-clump
-- systems/environment-field @approx PARTIAL：环境场单一事实源：高度/坡度/距水/tau/湿度/散布势
-- systems/ground-contact @approx PARTIAL：地面单色平/树岩插地/水岸硬切/落叶苔藓散布；接触影contact-patch，剖面地形section-terrain
+- systems/environment-field @approx PARTIAL：环境场单一事实源：高度/坡度/距水/tau/湿度/散布势；烘焙网格复用 environmentGridField
+- systems/ground-contact @approx PARTIAL：地面单色平/树岩插地/水岸硬切/落叶苔藓散布；接触影contact-patch，剖面地形section-terrain；scatterLayout 路径/聚类/间距/禁区与放置缺口
 - detail/instance-gradient @bound：散布均匀/复制感
 - detail/vegetation-audit @bound：植被复制锥/同绿/果冻风
 - detail/section-terrain @bound：diorama地形/浮岛块
@@ -207,8 +207,8 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 ### 有机、结构、生物
 
 - systems/organic-surface @approx：薄膜membrane（花瓣/翅膀/鳍/叶面）/褶皱ruffle/软体deform；跨题UNVERIFIED
-- systems/branch-curve @approx：分支branchNetwork（叶脉/血管/珊瑚）/柔性flexibleCurve；跨题UNVERIFIED
-- systems/morphology @approx PARTIAL：规则重复/等角等距/对称过强/层级连接/删细节；薄膜organic-surface，分支branch-curve
+- systems/branch-curve @approx：分支branchNetwork（叶脉/血管/珊瑚）/柔性 flexibleCurvePoint（海草/天线横向外场+刚度）；跨题视觉UNVERIFIED
+- systems/morphology @approx PARTIAL：规则重复/等角等距/对称过强/层级连接/删细节；薄膜organic-surface，分支branch-curve；柔性骨架根部复核 morphologyAudit
 - systems/cloth-system @approx PARTIAL：旗帜/窗帘/垂坠布料/帆/布料物理；无自碰撞，静态薄膜organic-surface
 - systems/der-rod @approx PARTIAL：弹性杆/绳索扭转/发丝弹簧/螺旋静止形/缠绕；无自接触摩擦，静态曲线branch-curve
 - systems/membrane-topology @approx PARTIAL：膜融合/细胞融合/拓扑手术/颈部扩张；静态薄膜organic-surface
@@ -262,7 +262,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - systems/quality-governor @approx PARTIAL：掉帧/自适应分辨率/低配机/空闲停渲；静态预算detail/perf-budget
 - systems/camera-feel @approx PARTIAL：跟随镜头/穿地/被山挡/UI挡主体/竖屏视野；机位表camera-table，手持motion-system
 - helpers/camera-table @bound：镜头/跑酷机位表
-- systems/motion-system @approx：循环相位/弹簧/风场/视差/镜头路径/涟漪/帧序列指标
+- systems/motion-system @approx：循环相位/弹簧/风场/单端弯曲 flexBend/视差/镜头路径/涟漪/帧序列指标；多通道固定步回放 createMotionSampler
 - systems/exact-loop @approx：螺旋/自相似/年龄生命周期/烘焙容差/onset 场/焦散解析
 - systems/lod-system @approx：屏占比/距离 LOD+迟滞+分档 apply；只救实例型场景，合并型切不动 draw
 - systems/scene-merge @approx：静态合并降 draw

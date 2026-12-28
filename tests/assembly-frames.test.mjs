@@ -1,5 +1,5 @@
 import{test}from'node:test';import assert from'node:assert/strict';
-import{makeFrame,framePoint,frameLocal,bboxAnchor,atKeep,makeJoint,poseJoint,coupledPose,auditJointSweep,labelSurvival,mergeLabels,layOnSurface,snapNearest,fillLedger,stepContract,mediumDeclare}from'../adapters/threejs/detail/assembly-frames.js';
+import{buildAssembly,updateAssembly,auditAssembly,makeFrame,framePoint,frameLocal,bboxAnchor,atKeep,makeJoint,poseJoint,coupledPose,auditJointSweep,labelSurvival,mergeLabels,layOnSurface,snapNearest,fillLedger,stepContract,mediumDeclare}from'../adapters/threejs/detail/assembly-frames.js';
 test('frame 往返',()=>{const f=makeFrame([1,2,3],[0,1,0],[0,0,1]);
   const w=framePoint(f,[1,0,0]);assert.deepEqual(w,[1,3,3]);
   assert.deepEqual(frameLocal(f,w),[1,0,0]);});
@@ -24,3 +24,40 @@ test('就座三件',()=>{assert.deepEqual(layOnSurface([1,2,9],0.5,0.2),[1,2,0.7
 test('预算契约+介质',()=>{assert.equal(stepContract(null,100,150).ok,false);
   assert.equal(stepContract(0,100,50).mode,'finest');
   assert.equal(mediumDeclare(2,1,3,2).thicknessEstimate,3);});
+
+test('逆序层级装配：父缩放、局部旋转、各帧连接与隔离更新',()=>{
+  const plan=buildAssembly([
+    {id:'tip',parentId:'arm',at:[.5,0,0],anchor:'-X',sizeRatio:[.25,1,1]},
+    {id:'arm',parentId:'base',at:'+Y',anchor:'-X',sizeRatio:[.5,.1,.1],limits:[0,Math.PI]},
+    {id:'base',size:[4,2,2],position:[1,0,0]},
+    {id:'fixed',parentId:'base',size:[1,1,1]}
+  ],{budget:{primary:1,secondary:2,tertiary:1}});
+  const resized=updateAssembly(plan,[{id:'base',size:[8,2,2]}]);
+  assert.deepEqual(resized.nodes.at(-1).size,[1,.2,.2]);
+  for(const angle of [0,Math.PI/2,Math.PI]){
+    const moved=updateAssembly(resized,[{id:'arm',angle}]);
+    assert.deepEqual(moved.updated,['arm','tip']);
+    assert.equal(moved.nodes[2],resized.nodes[2]);
+    const [x,y]=moved.nodes.at(-1).frame.origin;
+    assert.ok(Math.hypot(x-1-4.5*Math.cos(angle),y-1-4.5*Math.sin(angle))<1e-9);
+    assert.ok(auditAssembly(moved).ok);
+  }
+  assert.throws(()=>updateAssembly(plan,[{id:'arm',angle:-1}]),/限位/);
+  assert.throws(()=>updateAssembly(plan,[{id:'unknown',angle:0}]),/缺更新件/);
+  assert.deepEqual(plan.nodes.at(-1).frame.origin,[3.25,1,0]);
+  plan.nodes.at(-1).frame.origin[1]+=.125;
+  const audit=auditAssembly(plan);
+  assert.equal(audit.ok,false);
+  assert.equal(audit.attachmentErrorMax,.125);
+});
+test('装配拒绝孤儿、环、重复件及退化尺寸，超预算保留件并报告',()=>{
+  const a={id:'a',size:[1,1,1]},b={id:'b',parentId:'a',size:[1,1,1]};
+  assert.throws(()=>buildAssembly([b]),/缺父件/);
+  assert.throws(()=>buildAssembly([{...a,parentId:'b'},b]),/循环/);
+  assert.throws(()=>buildAssembly([a,a]),/重复/);
+  assert.throws(()=>buildAssembly([{...a,size:[1,0,1]}]),/尺寸/);
+  const audit=auditAssembly(buildAssembly([a,b],{budget:{secondary:0}}));
+  assert.equal(audit.ok,false);
+  assert.deepEqual(audit.overBudget,{secondary:1});
+  assert.equal(audit.connections.length,1);
+});

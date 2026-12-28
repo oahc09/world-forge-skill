@@ -31,6 +31,11 @@ estimated+tuned，跨题未标定。
    `aPhase` 属性驱动 strandMaterial 摆动，frill 宽度波纹，边缘
    alpha 收分（颜色参数化，不再写死水母粉紫）。
 
+曲线的 `field` 与 `stiffness` 接入 systems/motion-system 的 `flexBend`（规格 §5）。
+例如水平天线 `{ dir:[1,0,0], field:[0,-0.1,0], stiffness:2, curl:0, waveAmp:0, swayAmp:0 }`
+的尖端下偏 0.05。动态外场需按帧采样后重算曲线。带状几何在构建时采样，
+`strandMaterial` 另有独立摆动，只需外场时将材质的 `swayAmp` 也设为 0。
+
 ## 复用标注（不重复造）
 - 种子 RNG：forms/kit `rng`（直接 import）。
 - 单条曲线放样（变椭圆截面/封口）：forms/kit `loft`；本件管截面
@@ -62,8 +67,8 @@ const ribbons = new THREE.Mesh(ribbonStrandsGeometry(THREE, strands),
 生长模拟（静态图）、无碰撞避让、半径标度为 Murray 近似非实测；
 真实 GPU 帧时间与跨题视觉效果 UNVERIFIED。
 
-## 验证记录（2026-12-17）
-单测 tests/organic-generators.test.mjs 22/22（含本件 8 项：预算公式、
+## 验证记录（2026-12-28）
+单测 tests/organic-generators.test.mjs 24/24（含本件 9 项：预算公式、
 Murray 三次方守恒、网络确定性/planar 锁平面/截断声明/审计残差、
-几何计数、标架正交归一与直段连续、曲线根固定/尖摆动、带合并
+几何计数、标架正交归一与直段连续、曲线根固定/尖摆动、海草与天线横向响应、带合并
 计数）。无独立评审、无实渲截图，视觉效果待新题复现。

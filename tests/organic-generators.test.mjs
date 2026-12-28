@@ -205,6 +205,19 @@ test('柔性曲线:根固定、摆动随 s^2、确定性', () => {
   assert.equal(tube.attributes.position.count, 11 * 5);
 });
 
+test('同一外场作用于竖直海草和水平天线:轴向分量剔除、刚度控制横向位移', () => {
+  const base = { origin: [1, 2, 3], length: 2, curl: 0, waveAmp: 0, swayAmp: 0,
+    field: [0.4, -0.2, 0], segments: 2 };
+  const kelp = { ...base, dir: [0, 1, 0] };
+  const antenna = { ...base, dir: [1, 0, 0], stiffness: 2 };
+  assert.deepEqual(flexibleCurvePoints(kelp), [[1, 2, 3], [1.1, 3, 3], [1.4, 4, 3]]);
+  assert.deepEqual(flexibleCurvePoints(antenna), [[1, 2, 3], [2, 1.975, 3], [3, 1.9, 3]]);
+  const { array } = ribbonStrandsGeometry(mockTHREE, [kelp], { segments: 2 }).attributes.position;
+  assert.ok(near((array[12] + array[15]) / 2, 1.4), '带状几何尖端中心跟随曲线');
+  assert.throws(() => flexibleCurvePoint(1, 0, { ...kelp, stiffness: 0 }), /stiffness/);
+  assert.throws(() => flexibleCurvePoint(1, 0, { ...kelp, field: [1, NaN, 0] }), /field/);
+});
+
 test('带状曲线合并:多 strand 一几何,aPhase 齐全', () => {
   const strands = [0, 1, 2].map(i => ({
     origin: [i * 0.2, 0, 0], dir: [0, -1, 0], length: 1.2,

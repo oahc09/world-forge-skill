@@ -2,7 +2,7 @@
 // (spec/sand3d-mechanisms; Sandflow-ai/sand3d Apache-2.0 只读学机制原创重写,
 //  不依赖 bpy/Blender, 不复制代码/预设/语料)
 const fin=(v,n)=>{if(!Number.isFinite(v))throw new RangeError(n+' 非有限');return v};
-const vec=(v,n)=>{if(!Array.isArray(v)||v.length!==3)throw new RangeError(n+' 须三维');return v.map((x,i)=>fin(x,n+'['+i+']'))};
+const vec=(v,n)=>{if(!Array.isArray(v)||v.length!==3)throw new RangeError(n+' 须三维');return Array.from(v,(x,i)=>fin(x,n+'['+i+']'))};
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm=a=>Math.hypot(...a);
@@ -23,7 +23,7 @@ export function bboxAnchor(min,max,name){
   for(let i=0;i<3;i++)if(b[i]<a[i])throw new RangeError('bbox min>max');
   const mid=a.map((v,i)=>(v+b[i])/2);
   const named={top:[mid[0],mid[1],b[2]],bottom:[mid[0],mid[1],a[2]],center:mid};
-  if(named[name])return named[name];
+  if(Object.hasOwn(named,name))return named[name];
   if(typeof name!=='string'||!name)throw new RangeError('锚名空');
   const toks=name.match(/[+-][XYZ]/g);
   if(!toks||toks.join('')!==name)throw new RangeError('锚名非法:'+name);
@@ -100,3 +100,127 @@ export function mediumDeclare(absorbDistance,scatterMfp,volume,area){
   if(absorbDistance<=0||scatterMfp<=0||volume<0||area<=0)throw new RangeError('介质域外');
   return{thicknessEstimate:2*volume/area, // 2V/A 自动估厚
     note:'absorb 以可观察距离声明, scatter 以平均自由程声明; 导出无标准时降级须明说'};}
+
+// 6) 刚性层级装配 (spec/structure-generation §1)。预算只报超量，不删身份件。
+export const ASSEMBLY_LEVELS=Object.freeze(['primary','secondary','tertiary']);
+export function levelBudget(nodes,budget={}){
+  const counts=Object.fromEntries(ASSEMBLY_LEVELS.map(level=>[level,0]));
+  for(const {level} of nodes){
+    if(!ASSEMBLY_LEVELS.includes(level))throw new RangeError('未知层级:'+level);
+    counts[level]++;
+  }
+  const overBudget={};
+  for(const [level,limit] of Object.entries(budget)){
+    if(!ASSEMBLY_LEVELS.includes(level)||!Number.isSafeInteger(limit)||limit<0)
+      throw new RangeError('层级预算非法:'+level);
+    if(counts[level]>limit)overBudget[level]=counts[level]-limit;
+  }
+  return{counts,overBudget};
+}
+
+function localAnchor(size,name){
+  const ratio=typeof name==='string'?bboxAnchor([-.5,-.5,-.5],[.5,.5,.5],name):vec(name,'anchor');
+  return ratio.map((r,i)=>r*size[i]);
+}
+
+// 先在父基中绕局部轴旋转，再以子锚点对齐父锚点；尺寸倍率沿局部轴，不引入剪切。
+function resolvePart(part,parent){
+  const {id,axis,angle=0,limits,at='center',anchor='center'}=part;
+  const depth=parent?parent.depth+1:0;
+  const level=part.level??ASSEMBLY_LEVELS[Math.min(depth,2)];
+  if(parent&&part.position!==undefined)throw new RangeError('子件须用 at 定位:'+id);
+  if(!parent&&(part.sizeRatio!==undefined||part.at!==undefined||part.anchor!==undefined))
+    throw new RangeError('根件须用 size/position:'+id);
+  const size=part.sizeRatio===undefined?vec(part.size,'size'):
+    vec(part.sizeRatio,'sizeRatio').map((r,i)=>fin(r*parent.size[i],'size'));
+  if(size.some(v=>v<=0))throw new RangeError('尺寸须正:'+id);
+  const base=parent?.frame??makeFrame();
+  const joint=makeJoint('revolute',axis,limits);
+  const {rotate}=poseJoint(joint,angle);
+  const c=Math.cos(angle),s=Math.sin(angle),u=rotate.axis;
+  function rotateAxis(v){
+    const w=cross(u,v),d=dot(u,v);
+    const local=v.map((x,i)=>c*x+s*w[i]+(1-c)*u[i]*d);
+    return framePoint({...base,origin:[0,0,0]},local);
+  }
+  const frame=makeFrame([0,0,0],rotateAxis([1,0,0]),rotateAxis([0,0,1]));
+  if(parent){
+    const target=framePoint(base,localAnchor(parent.size,at));
+    const offset=framePoint(frame,localAnchor(size,anchor));
+    frame.origin=target.map((v,i)=>fin(v-offset[i],'origin'));
+  }else frame.origin=vec(part.position??[0,0,0],'position');
+  return{...part,parentId:parent?.id??null,depth,level,size,frame};
+}
+
+export function buildAssembly(parts,{budget={}}={}){
+  if(!Array.isArray(parts)||!parts.length)throw new RangeError('装配为空');
+  const children=new Map(),queue=[],byId=new Map(),nodes=[];
+  for(const {id} of parts){
+    if(typeof id!=='string'||!id.trim()||children.has(id))throw new RangeError('id 非法或重复:'+id);
+    children.set(id,[]);
+  }
+  for(const part of parts){
+    const {parentId}=part;
+    if(parentId==null)queue.push(part);
+    else if(!children.has(parentId))throw new RangeError('缺父件:'+parentId);
+    else children.get(parentId).push(part);
+    if(part.sizeRatio!==undefined&&part.size!==undefined)throw new RangeError('尺寸重复:'+part.id);
+  }
+  for(const part of queue){
+    const node=resolvePart(structuredClone(part),byId.get(part.parentId));
+    byId.set(node.id,node);
+    nodes.push(node);
+    for(const child of children.get(node.id))queue.push(child);
+  }
+  if(nodes.length!==parts.length)throw new RangeError('装配循环:'+parts.find(p=>!byId.has(p.id)).id);
+  levelBudget(nodes,budget);
+  return{nodes,budget:{...budget},updated:nodes.map(n=>n.id)};
+}
+
+// 拓扑固定，按父先子后顺序仅重算变更子树。未变分支共享只读节点。
+export function updateAssembly(plan,patches){
+  const edits=new Map(),byId=new Map(),dirty=new Set();
+  for(const patch of patches){
+    const {id}=patch;
+    if(edits.has(id))throw new RangeError('重复更新:'+id);
+    for(const key of Object.keys(patch))
+      if(!['id','position','angle','axis','limits','size','sizeRatio','at','anchor'].includes(key))
+        throw new RangeError('不支持的局部更新:'+key);
+    if('size' in patch&&'sizeRatio' in patch)throw new RangeError('尺寸重复:'+id);
+    edits.set(id,structuredClone(patch));
+  }
+  const nodes=plan.nodes.map(node=>{
+    const {id,parentId}=node,patch=edits.get(id);
+    if(patch||dirty.has(parentId)){
+      const part={...node,...patch};
+      if(patch&&'size' in patch)delete part.sizeRatio;
+      node=resolvePart(part,byId.get(parentId));
+      dirty.add(id);
+      edits.delete(id);
+    }
+    byId.set(id,node);
+    return node;
+  });
+  if(edits.size)throw new RangeError('缺更新件:'+edits.keys().next().value);
+  return{...plan,nodes,updated:[...dirty]};
+}
+
+// 从当前世界坐标系独立复测两端，能发现下游编辑或漏更新造成的脱离。
+export function auditAssembly(plan,tolerance=1e-6){
+  if(fin(tolerance,'tolerance')<0)throw new RangeError('负容差');
+  const {counts,overBudget}=levelBudget(plan.nodes,plan.budget);
+  const byId=new Map(plan.nodes.map(n=>[n.id,n])),connections=[];
+  let attachmentErrorMax=0;
+  for(const {id,parentId,frame,size,at='center',anchor='center'} of plan.nodes){
+    if(parentId==null)continue;
+    const parent=byId.get(parentId);
+    if(!parent)throw new RangeError('缺父件:'+parentId);
+    const a=framePoint(parent.frame,localAnchor(parent.size,at));
+    const b=framePoint(frame,localAnchor(size,anchor));
+    const error=fin(norm(a.map((v,i)=>v-b[i])),'attachmentError');
+    attachmentErrorMax=Math.max(attachmentErrorMax,error);
+    connections.push({id,parentId,error});
+  }
+  return{ok:attachmentErrorMax<=tolerance&&!Object.keys(overBudget).length,
+    attachmentErrorMax,connections,counts,overBudget};
+}

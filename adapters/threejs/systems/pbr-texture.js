@@ -38,10 +38,10 @@ export function normalRGBA(h,size,strength=2.5){const out=new Uint8ClampedArray(
     let nx=-dx*strength,ny=dy*strength,nz=1;const il=1/Math.hypot(nx,ny,nz),i=(y*size+x)*4;
     out[i]=(nx*il*.5+.5)*255;out[i+1]=(ny*il*.5+.5)*255;out[i+2]=(nz*il*.5+.5)*255;out[i+3]=255;}return out;}
 function boxBlur(h,size,r){const tmp=new Float32Array(size*size),out=new Float32Array(size*size),w=2*r+1;
-  for(let y=0;y<size;y++){let acc=0;for(let x=-r;x<=r;x++)acc+=h[y*size+((x+size)%size)];
-    for(let x=0;x<size;x++){tmp[y*size+x]=acc/w;acc+=h[y*size+((x+r+1)%size)]-h[y*size+((x-r+size)%size)];}}
-  for(let x=0;x<size;x++){let acc=0;for(let y=-r;y<=r;y++)acc+=tmp[((y+size)%size)*size+x];
-    for(let y=0;y<size;y++){out[y*size+x]=acc/w;acc+=tmp[((y+r+1)%size)*size+x]-tmp[((y-r+size)%size)*size+x];}}return out;}
+  for(let y=0;y<size;y++){let acc=0;for(let x=-r;x<=r;x++)acc+=h[y*size+((x%size+size)%size)];
+    for(let x=0;x<size;x++){tmp[y*size+x]=acc/w;acc+=h[y*size+((x+r+1)%size)]-h[y*size+(((x-r)%size+size)%size)];}}
+  for(let x=0;x<size;x++){let acc=0;for(let y=-r;y<=r;y++)acc+=tmp[((y%size+size)%size)*size+x];
+    for(let y=0;y<size;y++){out[y*size+x]=acc/w;acc+=tmp[((y+r+1)%size)*size+x]-tmp[(((y-r)%size+size)%size)*size+x];}}return out;}
 // 腔体量:多半径模糊高于本点=凹陷(缝/坑/褶皱谷底)
 export function cavity(h,size){const c=new Float32Array(size*size);
   for(const[r,w]of[[2,.5],[6,.3],[16,.2]]){const b=boxBlur(h,size,r);
@@ -50,21 +50,32 @@ export function cavity(h,size){const c=new Float32Array(size*size);
 export function aoRGBA(h,size,strength=3){const c=cavity(h,size),out=new Uint8ClampedArray(size*size*4);
   for(let i=0;i<c.length;i++){const v=Math.max(0,1-c[i]*strength)*255,o=i*4;out[o]=out[o+1]=out[o+2]=v;out[o+3]=255;}return out;}
 // 粗糙度:base标量×图;mode cavity-rough=凹处积尘更糙(石/墙),cavity-smooth=凹处积水更滑(湿岩/沙洼)
-export function roughRGBA(h,size,{base=.9,amp=.25,mode='cavity-rough'}={}){const c=cavity(h,size),out=new Uint8ClampedArray(size*size*4);
+export function roughRGBA(h,size,{base=.9,amp=.25,mode='cavity-rough',response,seed=0}={}){const c=cavity(h,size),out=new Uint8ClampedArray(size*size*4);
   const sgn=mode==='cavity-smooth'?-1:1;
-  for(let i=0;i<c.length;i++){const v=Math.min(1,Math.max(.05,base+sgn*c[i]*amp*4+(h[i]-.5)*amp*.5))*255,o=i*4;
+  // 低频湿斑偏向凹处,细粒磨损偏向凸处。按图宽限制最高频,两个随机流独立。
+  const macro=Math.min(3,Math.max(1,size>>2)),micro=Math.min(32,Math.max(1,size>>2));
+  for(let i=0;i<c.length;i++){
+    let r=base+sgn*c[i]*amp*4+(h[i]-.5)*amp*.5;
+    if(response){
+      const u=(i%size)/size,v=Math.floor(i/size)/size;
+      if(response.wetDelta)r+=response.wetDelta*
+        (.6*(pnoise(u,v,macro,seed^0x574554)-.5)+Math.min(.5,c[i]*2));
+      if(response.wearDelta)r+=response.wearDelta*
+        (.5*(pnoise(u,v,micro,seed^0x57454152)-.5)+.6*(h[i]-.5));
+    }
+    const v=Math.min(1,Math.max(.05,r))*255,o=i*4;
     out[o]=out[o+1]=out[o+2]=v;out[o+3]=255;}return out;}
 function tex(THREE,rgba,size,repeat){const c=document.createElement('canvas');c.width=c.height=size;
   c.getContext('2d').putImageData(new ImageData(rgba,size,size),0,0);
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;
   if(repeat)t.repeat.set(repeat[0],repeat[1]);t.anisotropy=4;return t;} // 数据图不设SRGB
 // 一站式:preset名或高度函数→{normalMap,roughnessMap,aoMap};材质roughness须设1(图已含base)
-export function pbrSet(THREE,{preset='rock',size=256,seed=0,strength=2.5,roughBase=.9,roughAmp=.25,roughMode,aoStrength=3,repeat}={}){
+export function pbrSet(THREE,{preset='rock',size=256,seed=0,strength=2.5,roughBase=.9,roughAmp=.25,roughMode,aoStrength=3,repeat,response}={}){
   const fn=typeof preset==='function'?preset:HEIGHT[preset],h=heightField(size,fn,seed);
   let mn=9,mx=-9;for(const v of h){mn=Math.min(mn,v);mx=Math.max(mx,v);} // fbm对比压缩→归一化到[0,1]
   if(mx>mn)for(let i=0;i<h.length;i++)h[i]=(h[i]-mn)/(mx-mn);
   return{normalMap:tex(THREE,normalRGBA(h,size,strength),size,repeat),
-    roughnessMap:tex(THREE,roughRGBA(h,size,{base:roughBase,amp:roughAmp,mode:roughMode}),size,repeat),
+    roughnessMap:tex(THREE,roughRGBA(h,size,{base:roughBase,amp:roughAmp,mode:roughMode,response,seed}),size,repeat),
     aoMap:tex(THREE,aoRGBA(h,size,aoStrength),size,repeat)};}
 export function applyPBR(mat,set,normalScale=1){mat.normalMap=set.normalMap;mat.roughnessMap=set.roughnessMap;
   mat.aoMap=set.aoMap;mat.normalScale?.set(normalScale,normalScale);mat.roughness=1;mat.bumpMap=null;mat.needsUpdate=true;return mat;}

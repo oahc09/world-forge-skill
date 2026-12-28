@@ -23,6 +23,8 @@ node --test "tests/*.test.mjs"        # 全量单测
 
 独立硬件验证运行 `node tools/gpu-verify.mjs`，需要 Chrome 或 Edge。输出 JSON 记录实际渲染器、海洋 Shader 编译、泡沫帧像素对账与 GPU 计时。软件渲染和未知设备均不能通过。详见 [GPU 验证](spec/verification-pipeline.md#独立-webgl2-硬件验证)。
 
+运行 `node examples/field-study/serve.mjs` 打开[风场研究](examples/field-study/README.md)，拖动时间轴检查装配连接、风驱运动和湿度材质，支持灰模切换。
+
 运行 [岩石标本示例](examples/stone-study/README.md) 可查看规格和 IR、导出灰模与材质 PNG，并用随包工具验帧。示例使用 Three.js 0.160.1。具备包外案例库时，可用 `node tools/verify.mjs --level smoke --case-lib <path>` 复跑案例，详见 [验证通路](spec/verification-pipeline.md)。
 
 状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，完整场景 GPU 帧时间 UNVERIFIED（独立泡沫 pass 计时只覆盖该项），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；当前版本 0.1.0（首发 tag 待定）；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。

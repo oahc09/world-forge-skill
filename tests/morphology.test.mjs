@@ -116,6 +116,14 @@ try {
 } catch { threw = true; }
 ok('missing parent throws', threw);
 
+// 修改投影骨架后重新测根部，旧 attachError 未变也须报偏差。
+const shifted = structuredClone(plan);
+shifted.budget = { tertiary: audit.counts.tertiary - 1 };
+shifted.nodes.find(n => n.level === 'tertiary').spine[0][0] += 0.25;
+const shiftedAudit = morphologyAudit(shifted);
+ok('current spine drift', Math.abs(shiftedAudit.attachmentErrorMax - 0.25) < 1e-9);
+ok('budget after pruning', shiftedAudit.overBudget.tertiary === 1);
+
 console.log(`morphology: ${pass} pass, ${fail} fail`);
 console.log('audit', JSON.stringify({
   counts: audit.counts, pruned: audit.prunedCount,

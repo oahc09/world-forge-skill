@@ -85,6 +85,15 @@ test('accessor:字节数/stride 交错/normalized/sparse', () => {
   const sparse = { componentType: 5126, count: 10, type: 'VEC3', sparse: { count: 2, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 1 } } };
   const bvs = [{ buffer: 0, byteLength: 4 }, { buffer: 0, byteLength: 24 }];
   assert.equal(g.accessorAudit(sparse, { bufferViews: bvs }).pass, true);
+  assert.equal(g.accessorAudit(sparse, { bufferViews: bvs.slice(0, 1) }).pass, false);
+  // 两个 MAT3/UBYTE 各跨 12 字节，最后一列末尾允许省去 1 字节。
+  const mat = { type: 'MAT3', componentType: 5121, count: 2, bufferView: 0 };
+  assert.equal(g.accessorElementBytes(mat), 12);
+  const audit = byteLength => g.accessorAudit(mat, { bufferViews: [{ byteLength }] });
+  assert.equal(audit(23).pass, true);
+  assert.equal(audit(22).pass, false);
+  const sparseMat = { ...sparse, type: 'MAT3', componentType: 5121 };
+  assert.equal(g.accessorAudit(sparseMat, { bufferViews: [bvs[0], { byteLength: 22 }] }).pass, false);
   assert.equal(g.accessorAudit({ ...sparse, sparse: { ...sparse.sparse, count: 11 } }, { bufferViews: bvs }).pass, false);
   assert.equal(g.accessorAudit({ componentType: 5124, count: 1, type: 'SCALAR' }).pass, false); // INT 不是合法 componentType
 });
@@ -141,7 +150,10 @@ test('asset:版本与未知必需扩展 fail-closed', () => {
   assert.equal(g.assetAudit({ asset: { version: '2.0' } }).pass, true);
   assert.equal(g.assetAudit({ asset: { version: '1.0' } }).pass, false);
   assert.equal(g.assetAudit({ asset: { version: '2.0' }, extensionsRequired: ['KHR_draco_mesh_compression'] }).pass, false);
-  assert.equal(g.assetAudit({ asset: { version: '2.0' }, extensionsRequired: ['KHR_draco_mesh_compression'] }, { supportedExtensions: ['KHR_draco_mesh_compression'] }).pass, true);
+  const required = { asset: { version: '2.0' }, extensionsRequired: ['KHR_draco_mesh_compression'] };
+  const host = { supportedExtensions: required.extensionsRequired };
+  assert.equal(g.assetAudit(required, host).pass, false);
+  assert.equal(g.assetAudit({ ...required, extensionsUsed: required.extensionsRequired }, host).pass, true);
 });
 
 test('texture/image/sampler 审计与默认值', () => {

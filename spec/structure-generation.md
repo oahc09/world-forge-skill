@@ -61,6 +61,47 @@ hero 主体补 morphology 块：三级逐件列 id/父级/数量级/
 十位数、tertiary 百位数是起始量级（estimated），
 超量先查是不是把 tertiary 当 secondary 在堆。
 
+### 刚性装配与逐帧审计
+
+刚性部件用 [assembly-frames](../adapters/threejs/detail/assembly-frames.js)
+的 `buildAssembly(parts, {budget})`。输入为可复制的纯数据，父子可乱序，
+每件有唯一 `id`，非根件通过 `parentId` 指向唯一父件。允许多根，缺父、
+重复、循环和非正尺寸报错。按组织角色显式写 `level`，省略时才按深度
+0、1、≥2 依次推断 primary、secondary、tertiary。
+
+- 根件的 `position` 是世界中心，默认原点。`size` 是局部三轴全长。
+  子件可改用 `sizeRatio` 逐轴乘父尺寸，沿自身轴定尺寸，保持正交。
+- 子件的 `at` 指父件局部锚点，`anchor` 指子件局部锚点，均默认中心。
+  方向名如 `+Y`、`-X+Z`，或从中心起算的全长比例三元组，
+  如 `[0.5,0,0]` 对应 `+X`。沿用 bboxAnchor 的 top=+Z。
+- 在父坐标系绕 `axis`（默认 +Z）转 `angle` 弧度，越出可选闭区间
+  `limits` 报错。子中心等于父锚点世界位置减去旋转后的子锚点偏移。
+  `node.frame` 已是世界基和中心，投影时避免再乘一次父变换。
+
+```js
+const rest = buildAssembly([
+  { id: 'body', size: [4, 2, 2] },
+  { id: 'arm', parentId: 'body', at: '+Y', anchor: '-X', sizeRatio: [.5, .1, .1] },
+  { id: 'tip', parentId: 'arm', at: '+X', anchor: '-X', size: [.2, .2, .2] }
+], { budget: { primary: 1, secondary: 1, tertiary: 1 } });
+for (const angle of [0, Math.PI / 4, Math.PI / 2]) {
+  const pose = updateAssembly(rest, [{ id: 'arm', angle }]);
+  const audit = auditAssembly(pose);
+  if (!audit.ok) throw Error(JSON.stringify(audit));
+}
+```
+
+`updateAssembly` 按 id 覆盖位置、尺寸、锚点或关节参数，返回新计划。
+仅重算改件及后代，列于 `updated`，未变分支共享只读节点。
+改变父子关系时重新构建。每帧 `auditAssembly(plan, tolerance)` 从当前
+世界基复算两端距离，逐边列 `connections` 和最大值 `attachmentErrorMax`。
+容差默认 1e-6 世界单位，可按跨度传入。连接误差只验证采样帧的锚点重合，
+仍需另查实体穿插、连续扫掠和渲染结果。
+
+刚性装配和柔性骨架共用可选的分级件数上限 `budget`。
+`counts` 统计存活件，`overBudget` 仅列超出件数，空对象表示未超。
+超量时刚性装配审计的 `ok` 为 false。预算不自动删件，按 §4 决定取舍。
+
 ## 2. Relationships 五类（可测定义）
 
 关系不是形容词，每类给可测定义与审计量；生成件

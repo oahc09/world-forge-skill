@@ -30,6 +30,10 @@ field.sample(x, z); // {height,slope,distWater,tau,shade,
 ```
   纯核不依赖 THREE;大面积采样先 bakeEnvironmentGrid。
   field.heightFn 暴露供地面位移同源采样。
+  烘焙后用 `environmentGridField(grid)` 作为同一份 field 传给
+  makeGroundMesh、contactPlan 和 scatterLayout。网格外夹到边界，
+  散布 bounds 应落在烘焙范围内。坡向来自双线性高度的梯度，
+  距水阈值附近需要准确轮廓时优先直采。
 - 验证:单测 tests/ground-contact.test.mjs(衰减/水内零苔藓/
   网格≈直采/审计一致性/势工厂方向性/通道负对照)。PARTIAL:
   公式为起始档;跨题复测与表达面修复定数见规格 §6;

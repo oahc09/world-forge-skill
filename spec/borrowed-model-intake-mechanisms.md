@@ -30,7 +30,7 @@ Poly Haven 公开 API 当日可达（只查目录/元数据，未下载资产）
 
 ## 3. glTF 真模型入场审计（`gltfIntakeAudit`）
 
-下载后、进场景前对 glTF JSON 层审计（不解码 GLB 二进制与图片，边界明说）：面数（indices/POSITION count 推导）、POSITION accessor 包围盒（节点带 scale/rotation 时标 approx，占幅对齐前先 apply 世界变换复量）、占幅对齐量（`alignOccupancy`：均匀缩放+地面中心平移，非均匀拉伸禁止）、材质槽映射（baseColor/metalRough/normal/occlusion/emissive 缺槽清单、alphaMode、doubleSided；全缺 normal 声明照片感上限，BLEND 不冒充 transmission）、扩展准入（extensionsRequired 不支持即拒载不静默降级，压缩类须解码器，与 §159 口径一致）、外部文件清单（.bin/贴图缺一即白模，加载完才许截图）、骨骼静态化计划（`skeletonStaticizePlan`：选姿态时刻→apply 骨骼变换→删 skin/animation→复量对照；蒙皮节点非单位 scale 与带动画是两个具名风险）、LOD 档位面数预算表。
+下载后、进场景前对 glTF JSON 层审计（不解码 GLB 二进制与图片，边界明说）：面数（优先 indices，否则 POSITION。三角列表按 count/3 取整，三角带与三角扇按 max(0,count−2) 计，含退化三角形）、POSITION accessor 包围盒（节点带 scale/rotation 时标 approx，占幅对齐前先 apply 世界变换复量）、占幅对齐量（`alignOccupancy`：均匀缩放+地面中心平移，非均匀拉伸禁止）、材质槽映射（baseColor/metalRough/normal/occlusion/emissive 缺槽清单、alphaMode、doubleSided；全缺 normal 声明照片感上限，BLEND 不冒充 transmission）、扩展准入（extensionsRequired 不支持即拒载不静默降级，压缩类须解码器，与 §159 口径一致）、外部文件清单（.bin/贴图缺一即白模，加载完才许截图）、骨骼静态化计划（`skeletonStaticizePlan`：选姿态时刻→apply 骨骼变换→删 skin/animation→复量对照；蒙皮节点非单位 scale 与带动画是两个具名风险）、LOD 档位面数预算表。
 
 ## 4. 形体选路梯（`shapeRouteLadder`）
 

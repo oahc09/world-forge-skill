@@ -21,7 +21,7 @@ emissive 贴图配默认 factor [0,0,0] 直接黑。审计先于渲染。
 - 所有跨对象引用是数组下标(整数 ≥0),不是名字;名字只给人看。
 - 未知字段 fail-closed:纯核每个审计把不认识的键报进 issues。
   `extensions`/`extras`/`name` 是规范允许的透传位,不报但也不解释。
-- `extensionsRequired` 里有宿主不支持的扩展必须拒绝渲染,不许装作核心渲染;
+- `extensionsRequired` 未列入 `extensionsUsed` 或有宿主不支持的扩展必须拒绝渲染,不许装作核心渲染;
   `extensionsUsed` 未知扩展可忽略,但核心回退值必须本身像样(assetAudit)。
 - 坐标:右手系、+Y 上、+Z 朝向观察者(资产前向)、单位米、角度弧度。
   宿主若是左手系/厘米制,转换在导入层一次做完并声明(降级)。
@@ -90,7 +90,7 @@ primitive 是真正的绘制单元。
 | bufferView.target | 34962 顶点/34963 索引,可选 | GPU 绑定提示 | 当成必填或写错值 | 枚举审计;绑定归宿主(降级) |
 | accessor.componentType | 5120 BYTE/5121 UBYTE/5122 SHORT/5123 USHORT/5125 UINT/5126 FLOAT | 分量类型(注意没有有符号 INT 5124) | 写 5124 | 枚举+字节数表 |
 | accessor.type | SCALAR/VEC2/VEC3/VEC4/MAT2/MAT3/MAT4 | 每元素分量数 1/2/3/4/4/9/16 | MAT 列主序且可能带填充 | 分量数表 |
-| accessor.count | 正整数 | 元素个数 | 与 bufferView 容量对不上 | span= stride·(count-1)+元素字节,越界判死 |
+| accessor.count | 正整数 | 元素个数 | 与 bufferView 容量对不上 | 矩阵各列起点 4 字节对齐，普通与稀疏值均计列填充。span=stride·(count−1)+元素字节−末列尾填充，越界判死 |
 | accessor.byteOffset | 默认 0,须对齐分量大小 | view 内偏移 | 未对齐 | 对齐审计 |
 | accessor.normalized | 默认 false;整数类型(除 UINT)可开 | 整数映射 [0,1] 或有符号 [-1,1](-max 钳 -1) | float 开 normalized | normalizedDecode 求值+合法性审计 |
 | accessor.min/max | 与 type 同长;POSITION 与动画 input 必填 | 包围盒/时间范围,已是解码后值 | 写归一化前的值;min>max | 长度+序审计 |

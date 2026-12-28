@@ -12,7 +12,7 @@ morphology 三级层级+五类 relationships+非均匀剂量+删结构，
 ## API
 | 入口 | 用途 |
 |---|---|
-| `buildMorphology({seed,groups,variation,flow,prune,separation,thicknessRatioMax})` | 层级节点计划（骨架/锚点/相位为事实源）；groups 父组在前，缺父报错 |
+| `buildMorphology({seed,groups,variation,flow,prune,separation,thicknessRatioMax,budget})` | 层级节点计划（骨架/锚点/相位为事实源）；groups 父组在前，缺父报错 |
 | `morphologyAudit(plan)` | 五关系量（attachmentErrorMax/thicknessRatioMax/tangentAngleMaxDeg/separationViolations/flowPhaseResidualMax）+逐组 CV 达成值+层级计数+删除账 |
 | `morphologyStart({span})` | 起始档剂量（spacing .32/width .28/length .22/curvature .4、删 tertiary 18%） |
 | `uniformBaseline(opts)` | 规则解析基元版（CV 全零/不删/无流场），before/bypass 对照 |
@@ -47,6 +47,11 @@ width,thickness,curl,tangentBlend,phase,variationScale,color}`。
    plan.pruned/audit，不静默删。
 
 ## 复用标注（不重复造）
+- 与 `detail/assembly-frames` 共用三级件数预算 `levelBudget`。
+  可选 `budget: { tertiary: 30 }` 按删结构后的存活件计数，
+  `morphologyAudit(plan).overBudget` 只列超出的级和件数。
+  审计按当前父骨架采样点分别复测子锚点和子骨架起点，取最大偏差。
+  依赖局部轴旋转和刚性锚点的部件见 [刚性装配](../../../spec/structure-generation.md#刚性装配与逐帧审计)。
 - 种子 RNG：forms/kit `rng`（直接 import）。
 - 薄膜/褶皱/周期形变正式离散化：systems/organic-surface；
   本件 ribbon 只是结构关参考投影。

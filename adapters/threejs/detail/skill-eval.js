@@ -111,6 +111,55 @@ export function liftAccount(pairs) {
     meanDelta: complete ? +(deltaSum / complete).toFixed(3) : null, rows };
 }
 
+// §11.1 仅核对已冻结的未见题清单与首稿账。历史完整性和盲评独立性另审。
+export function transferAudit(plan, results) {
+  const errors = [];
+  const fail = () => ({ ok: false, verdict: 'FAIL', errors });
+  const key = v => isStr(v) ? v.trim().normalize('NFC') : '';
+  if (!Array.isArray(plan?.history) || !Array.isArray(plan?.heldOut)
+      || !plan.heldOut.length || !Array.isArray(results)) {
+    errors.push('expected history[], nonempty heldOut[], results[]');
+    return fail();
+  }
+  const seen = new Set(), families = new Set(), ids = new Set();
+  // family 是同一原题的变体组。历史中允许多个变体，新题每组只取一次。
+  for (const group of ['history', 'heldOut']) {
+    for (const row of plan[group]) {
+      const id = key(row?.id), family = key(row?.family);
+      if (!id || !family) { errors.push(group + ': id and family required'); continue; }
+      if (group === 'heldOut') {
+        if (seen.has(id) || families.has(family)) errors.push(id + ': reused id or family');
+        ids.add(id);
+      }
+      seen.add(id);
+      families.add(family);
+    }
+  }
+  const reuse = { direct: 0, parameters: 0, code: 0, timeout: 0 };
+  const scored = new Map();
+  const validScore = x => Number.isFinite(x) && x >= 1 && x <= 5;
+  for (const row of results) {
+    const id = key(row?.id);
+    if (!ids.has(id) || scored.has(id)) {
+      errors.push(id + ': unexpected or duplicate result');
+      continue;
+    }
+    if (row.status === 'timeout' && row.candidate == null && validScore(row.baseline)) {
+      reuse.timeout++;
+      scored.set(id, { id, status: 'timeout' });
+    } else if (row.status === 'scored' && ['direct', 'parameters', 'code'].includes(row.reuse)
+        && validScore(row.baseline) && validScore(row.candidate)) {
+      reuse[row.reuse]++;
+      scored.set(id, { id, withoutSkill: row.baseline, withSkill: row.candidate });
+    } else errors.push(id + ': invalid first-draft result');
+  }
+  for (const id of ids) if (!scored.has(id)) errors.push(id + ': missing valid result');
+  if (errors.length) return fail();
+  const paired = liftAccount([...scored.values()]);
+  return { ok: true, verdict: 'PASS', scope: 'ledger-only', reuse,
+    reuseRate: (reuse.direct + reuse.parameters) / ids.size, paired };
+}
+
 // 4. 合成题集可用性: 逐字 prompt + 判据 + held-out 显式标记, 缺一整集拒绝。
 export function evalDatasetAudit(cases) {
   if (!Array.isArray(cases) || cases.length === 0)

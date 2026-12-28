@@ -60,7 +60,7 @@ export function parseGLB(bytes){
   chunks.push({type:name,length:clen,offset:off});
   if(name==='JSON'){
    if(chunks.length!==1)issues.push('JSON chunk 不是第一个');
-   try{json=JSON.parse(new TextDecoder().decode(data))}
+   try{json=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data))}
    catch(e){issues.push('JSON chunk 解析失败: '+e.message)}}
   if(name==='BIN'){
    if(bin)issues.push('多个 BIN chunk');
@@ -90,14 +90,21 @@ export function buildGLB(jsonObj,binBytes){
 // ---------- 2) extensionsUsed / extensionsRequired 准入 ----------
 // required 缺支持必须拒载; used 里非 required 缺支持只能降级并声明丢了什么
 export function admitExtensions(gltf,supported){
- const used=gltf.extensionsUsed||[],req=gltf.extensionsRequired||[];
  const sup=new Set(supported||[]),issues=[];
+ const names=key=>{
+  const list=gltf[key];
+  if(list===undefined)return [];
+  if(!Array.isArray(list)||list.some(v=>typeof v!=='string'||!v.trim())||new Set(list).size!==list.length){
+   issues.push(key+' 必须是不重复的扩展名数组');return []}
+  return list};
+ const used=names('extensionsUsed'),req=names('extensionsRequired');
  for(const r of req)if(!used.includes(r))
   issues.push('extensionsRequired 含 '+r+' 但 extensionsUsed 未列 (规范要求 required ⊆ used)');
  const reject=req.filter(r=>!sup.has(r));
  const degrade=used.filter(u=>!req.includes(u)&&!sup.has(u));
- return{ok:reject.length===0,reject,degrade,issues,
+ return{ok:!reject.length&&!issues.length,reject,degrade,issues,
   verdict:reject.length?'REJECT: required 缺失 '+reject.join(',')
+    :issues.length?'REJECT: '+issues.join('; ')
     :degrade.length?'LOAD-DEGRADED: 忽略 '+degrade.join(',')
     :'LOAD: 全部支持'}}
 

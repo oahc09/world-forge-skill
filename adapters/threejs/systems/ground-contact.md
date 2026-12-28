@@ -49,6 +49,28 @@ scene.add(makeScatterGroup(THREE, scatterPlan(field, {
   实验与负对照共用。纯核 groundSurfaceAt/contactPlan/
   wetBandGeometry/pathBandGeometry/scatterPlan/
   auditGroundContact 不依赖 THREE。
+### 约束布局
+
+需要逐类核对数量时用 `scatterLayout`。可直接传原场，或让地面与散布都用
+`environmentGridField(grid)`。下面只放花和草丛，`counts: {}` 关闭默认三类。
+
+```js
+const { scatterLayout } = await import(A + 'systems/ground-contact.js');
+const { items, diagnostics } = scatterLayout(field, {
+  seed: 17, counts: {}, minDistance: 0.35, exclude: [{ x: 0, z: 0, radius: 1 }],
+  kinds: {
+    flower: { count: 24, distribution: { mode: 'path', path: [[-6, 0], [6, 0]], width: 0.8 } },
+    tuft: { count: 20, distribution: { mode: 'cluster', centers: [[-3, 3], [3, 3]], radius: 2 } },
+  },
+});
+scene.add(makeScatterGroup(THREE, items));
+console.table(diagnostics.filter(d => d.shortfall > 0));
+```
+
+全域分层用 `distribution: { mode: 'stratified' }`。禁区和间距约束实例中心，
+几何外缘留白需计入半径。低势、可用面积不足或互斥会导致缺量，查看
+`rejected` 再调整参数。只要数组可沿用 `scatterPlan`，见规格 §3。
+
 - 成本:B 零几何增长;C 鳍每树约 24 三角+环 60 三角/锚+接触
   影贴片合并全组一 draw(mergePatches:false 回逐锚一 draw
   负对照;stats.patchDraws 可审计);D 条带约 12 三角/路径点;
@@ -56,7 +78,7 @@ scene.add(makeScatterGroup(THREE, scatterPlan(field, {
   110 tri/个是三角大头,降段/贴地圆片待办;litter 大面积
   用 geometry:'leafFlat' 2 tri/片,折 V leaf 6 tri 且小尺度
   读三角碎片,2026-12-19 银杏复测)。
-- 验证:单测 tests/ground-contact.test.mjs 72 断言含负对照;
+- 验证:单测 tests/ground-contact.test.mjs 78 断言含负对照;
   视觉定数见规格 §6(主实验/跨题复测/表达面修复后废墟+
   极地复渲,均 PARTIAL 自盲)。真实 GPU 帧时间
   UNVERIFIED(SwiftShader)。

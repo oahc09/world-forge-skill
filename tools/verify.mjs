@@ -20,6 +20,7 @@
  *   node tools/verify.mjs separation <shot.png> [--subject x0,y0,x1,y1]
  *       [--declare <file>] [--waive <reason>] [--json]
  *   node tools/verify.mjs binding <entry.html> <shot.png> [--query q] [--json]
+ *   node tools/verify.mjs transfer <plan.json> <results.json>  # 陌生题首稿配对账，见 validation-protocol §11.1
  *   node tools/verify.mjs ledger <ledger.json> [--json]
  *   node tools/verify.mjs budget <budget.json> [--json]
  *   node tools/verify.mjs assembly <declare.json> [entry.html] [--json]
@@ -159,6 +160,38 @@ const separationStatus = v => v === 'PASS' ? 'PASS' : v === 'FAIL' ? 'FAIL'
   : v === 'BLOCKED' ? 'BLOCKED' : v === 'WARN' || v === 'WAIVED' ? 'WARN'
   : 'UNVERIFIED';
 
+// lighting4 只映射有像素判据的字段，其余四维证据留给人工审计。
+function lightingArgs(light, missing) {
+  if (!light || typeof light !== 'object' || Array.isArray(light)) {
+    missing.push('lighting4-invalid(object)');
+    return [];
+  }
+  const { sceneClass, groundRoi, expectReflection, contacts } = light;
+  const args = [];
+  if (sceneClass === 'night' || sceneClass === 'bright')
+    args.push('--scene', sceneClass);
+  else if (sceneClass !== undefined && sceneClass !== 'day')
+    missing.push('lighting4.sceneClass-invalid(night|bright|day)');
+  if (groundRoi !== undefined) {
+    if (isSubjectBox(groundRoi)) args.push('--ground-roi', groundRoi.join(','));
+    else missing.push('lighting4.groundRoi-invalid([x0,y0,x1,y1])');
+  }
+  if (expectReflection === true && isSubjectBox(groundRoi))
+    args.push('--expect-reflection');
+  else if (expectReflection !== undefined && expectReflection !== false)
+    missing.push('lighting4.expectReflection-invalid(boolean, true requires groundRoi)');
+  if (contacts !== undefined && !Array.isArray(contacts))
+    missing.push('lighting4.contacts-invalid(array)');
+  else (contacts ?? []).forEach((c, i) => {
+    if (!isSubjectBox(c?.box) || !Number.isFinite(c.groundY) ||
+        c.groundY < 0 || c.groundY > 1 ||
+        (c.shadow !== undefined && typeof c.shadow !== 'boolean'))
+      missing.push(`lighting4.contacts[${i}]-invalid(box, groundY 0-1, shadow boolean)`);
+    else args.push('--contact', `${c.box.join(',')}:${c.groundY}${c.shadow ? ':shadow' : ''}`);
+  });
+  return args;
+}
+
 /* ---------- declare 解析器: 靶值/预算/hero 色机器可读校验 ---------- */
 // 接受 declare.md (散文+数值带) 与 declare.json (结构化, 优先).
 // 必填: heroColor 或 noHero 理由, 性能预算档, 至少 3 个数值靶.
@@ -177,6 +210,8 @@ export function parseDeclare(text, isJson) {
     d.budgetTier = j.budgetTier || j.budget?.tier || null;
     d.budgetTris = j.budgetTris || j.budget?.tris || null;
     d.budgetDraw = j.budgetDraw || j.budget?.drawCalls || null;
+    if (j.lighting4 !== undefined)
+      d.lightingArgs = lightingArgs(j.lighting4, d.missing);
     d.ambient = j.ambient ?? null;
     d.shadowWall = j.shadowWall ?? null;
     // 方向三字段 (1.5 段视觉设计, spec/visual-design.md §4)
@@ -1470,6 +1505,20 @@ function negativeControls() {
 
 /* ---------- 子命令 ---------- */
 const cmd = argv[0];
+if (cmd === 'transfer') {
+  const { transferAudit } = await import('../adapters/threejs/detail/skill-eval.js');
+  let plan, rows;
+  try {
+    plan = JSON.parse(readFileSync(argv[1], 'utf8'));
+    rows = JSON.parse(readFileSync(argv[2], 'utf8'));
+  } catch (e) {
+    console.error('usage: verify.mjs transfer <plan.json> <results.json> — ' + e.message);
+    process.exit(2);
+  }
+  const report = transferAudit(plan, rows);
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(report.ok ? 0 : 1);
+}
 if (cmd === 'declare' || cmd === 'stats' || cmd === 'binding'
     || cmd === 'density' || cmd === 'separation' || cmd === 'self-test'
     || cmd === 'ledger' || cmd === 'budget' || cmd === 'assembly'
@@ -1888,10 +1937,25 @@ if (!skip.has('L1')) {
     if (!existsSync(shotPath)) {
       push('L1', 'shot-gates', 'BLOCKED', `--shot 文件不存在: ${shotPath}`);
     } else {
-      const fr = runNode([join(TOOLS, 'frame-gate.mjs'), shotPath], 60000);
-      push('L1', 'frame-gate:shot',
-        fr.code === 0 ? 'PASS' : /WAIVED/.test(fr.out) ? 'WARN' : 'FAIL',
-        tail(fr.out), { ms: fr.ms, evidence: resolve(shotPath) });
+      const flags = declareParsed?.lightingArgs ?? [];
+      const fr = runNode([join(TOOLS, 'frame-gate.mjs'), shotPath, '--json', ...flags], 60000);
+      let frame;
+      try { [frame] = JSON.parse(fr.out); } catch { /* 解码失败保留原始诊断 */ }
+      const invalid = declareParsed?.missing.filter(k => k.startsWith('lighting4')) ?? [];
+      const status = invalid.length || fr.code !== 0 || !frame ? 'FAIL' : frame.verdict;
+      if (frame && !flags.includes('--expect-reflection')) {
+        // 未声明反光预期时，ROI 只测量。
+        for (const row of frame.lint)
+          if (row.name === 'ground-reflection') row.verdict = 'METRICS';
+      }
+      const detail = frame ? [
+        ...invalid, ...frame.fails, ...frame.warns,
+        ...frame.lint.map(row => `${row.name}=${row.verdict}`),
+        `mean=${frame.metrics.meanLum} dark=${frame.metrics.darkShare}`,
+        '未测项不判，四维须人工复核',
+      ].join(' | ') : tail(fr.out);
+      push('L1', 'frame-gate:shot', status, detail,
+        { ms: fr.ms, evidence: resolve(shotPath), value: frame });
       const pxArgs = [join(TOOLS, 'pixel-assert.mjs'), shotPath, '--json'];
       if (has('--night')) pxArgs.push('--night');
       if (has('--mono')) pxArgs.push('--mono');

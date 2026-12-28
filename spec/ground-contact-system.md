@@ -77,6 +77,33 @@ makePathPotential（路径带）/makeLeewardPotential（背风
   count/geometry/minDistWater，自定义种类名亦可（冰块=
   rock 形制+冰色+背风势）。均匀撒是反例，不是剂量问题。
 
+### 约束散布与缺量
+
+`scatterLayout(field, opts)` 返回 `{ items, diagnostics }`。优先用同一个
+`field.sample(x,z)` 取高度、距水、势和自定义通道。可用
+`environmentGridField(grid)` 包装烘焙数据，坡向由双线性高度求导，
+无水网格即使采到角点也保留距水正无穷。网格外夹到边界。
+
+`distribution` 指定全局候选分布，各 `kinds[k].distribution` 可独立覆盖。
+坐标为水平面 [x,z]，距离单位为米。
+
+- `uniform` 在矩形内均匀提议，默认仍按环境势筛选。
+- `stratified` 依长宽比切成目标数量的等面积格，每格至多一件，
+  每轮只重试空格。禁区完全覆盖的格会留空。
+- `path` 按折线 `path` 的累计长度抽取位置，跳过零长段，
+  再沿局部法线在 ±`width` 内均匀偏移，半宽默认 0。
+- `cluster` 等概率选 `centers` 中的圆心，用半径 `radius × √U`
+  均匀采样圆盘。区域外拒绝，不把越界点挤在边线上。
+
+依次检查 bounds、圆形禁区 `exclude: [{x,z,radius}]`（含边界）、距水、
+势、accept、跨类中心间距 `minDistance`。按内置三类再按新增类声明顺序
+占位，间距等于阈值可放。命名流 `scatter/<kind>/{position,accept,appearance}`
+隔离随机消耗，启用跨类间距时先占位的种类仍会影响后续可用空间。
+每类预算为目标数 × maxAttemptsPerItem（默认 24），耗尽时保留已放置项；
+`diagnostics` 逐类给出 kind、stream、requested、placed、shortfall、
+attempts 和 rejected（按首次拒绝原因计数）。旧 `scatterPlan` 返回数组，
+仅传 distribution、minDistance 或 exclude 时启用新流，否则保留旧序列。
+
 每机制 dose=0 即 bypass（地面回 base 色、其余空计划），
 单变量实验与负对照共用此开关；新增元素走独立 rng 流，
 不扰动基线布局序列。
@@ -94,7 +121,7 @@ makePathPotential（路径带）/makeLeewardPotential（背风
 
 ## 5. 验收
 
-单测 tests/ground-contact.test.mjs（72 断言）：场通道
+单测 tests/ground-contact.test.mjs（78 断言，含网格边界、分层、路径、聚类、间距、禁区、命名流与缺量）：场通道
 范围/衰减/水内零苔藓、网格≈直采、B bypass 严格等于
 base 且剂量线性、C 鳍只在树且根盘宽于干、D alpha 外
 渐隐且泡沫打碎、E 不入水/苔藓湿于落叶/碎石最近水/

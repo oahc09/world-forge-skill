@@ -202,7 +202,15 @@ export function bakeEnvironmentGrid(field, { minX, maxX, minZ, maxZ, nx = 65, nz
     const s = field.sample(x, z);
     for (const ch of channels) data[ch][j * nx + i] = s[ch];
   }
-  return { minX, maxX, minZ, maxZ, nx, nz, data, channels };
+  return { minX, maxX, minZ, maxZ, nx, nz, data, channels, waterLevel: field.waterLevel };
+}
+// 保留纯数据网格可传输；包装后供地面、接触和散布共用 field.sample。
+export function environmentGridField(grid) {
+  return {
+    waterLevel: grid.waterLevel ?? 0,
+    channelNames: grid.channels.filter(name => !BUILTIN_KEYS.has(name)),
+    sample: (x, z) => sampleEnvironmentGrid(grid, x, z),
+  };
 }
 export function sampleEnvironmentGrid(grid, x, z) {
   const { minX, maxX, minZ, maxZ, nx, nz, data } = grid;
@@ -210,11 +218,18 @@ export function sampleEnvironmentGrid(grid, x, z) {
   const fz = clamp((z - minZ) / (maxZ - minZ), 0, 1) * (nz - 1);
   const i = Math.min(nx - 2, Math.floor(fx)), j = Math.min(nz - 2, Math.floor(fz));
   const tx = fx - i, tz = fz - j, out = { x, z };
+  // 端点只读有效样本，避免无水场 Infinity × 0 产生 NaN。
+  const mix = (a, b, t) => t === 0 ? a : t === 1 ? b : a * (1 - t) + b * t;
   for (const ch of (grid.channels || ENV_CHANNELS)) {
     const d = data[ch];
-    out[ch] = (d[j * nx + i] * (1 - tx) + d[j * nx + i + 1] * tx) * (1 - tz)
-      + (d[(j + 1) * nx + i] * (1 - tx) + d[(j + 1) * nx + i + 1] * tx) * tz;
+    const k = j * nx + i;
+    out[ch] = mix(mix(d[k], d[k + 1], tx), mix(d[k + nx], d[k + nx + 1], tx), tz);
   }
+  out.aboveWater = out.height - (grid.waterLevel ?? 0);
+  const k = j * nx + i, h = data.height;
+  const dx = mix(h[k + 1] - h[k], h[k + nx + 1] - h[k + nx], tz) * (nx - 1) / (maxX - minX);
+  const dz = mix(h[k + nx] - h[k], h[k + nx + 1] - h[k + 1], tx) * (nz - 1) / (maxZ - minZ);
+  out.aspect = Math.atan2(dz, dx);
   out.shade = 1 - out.tau;
   out.light = out.tau;
   return out;

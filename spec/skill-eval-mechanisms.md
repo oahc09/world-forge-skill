@@ -45,6 +45,8 @@ entry+spec 是否超限，超限判 `degraded` 并点名（截断/分页/读不�
 `pass=false`，不许拿完整子集宣称增益。真跑 Tier3（合成题集+
 沙箱配对执行）仍需密钥/Docker，登记未做，不冒充。
 
+比较两个冻结版本的陌生题首稿时，先用 `transferAudit(plan, results)` 核对题单、历史变体、首次结果和复用方式，合格后复用上述配对计分。命令与输入格式见 [验证协议 §11.1](validation-protocol.md#111-搜索重设计与迁移的独立验收)。它只审计账目，不负责生成、去除语义近重复或评审。
+
 ## 4. evalDatasetAudit：合成题集可用性门
 
 `evalDatasetAudit(cases)`：每题须带逐字 prompt（promptVerbatim
