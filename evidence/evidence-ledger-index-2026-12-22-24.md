@@ -1,0 +1,61 @@
+# 证据台账逐轮索引全文 §55–§110（含 §80b）
+
+本文件收 `spec/evidence-ledger.md` §55–§110 的逐轮索引原文，按节号顺序排列。主台账同节保留一行短结论；旧结论被后续轮次推翻或收窄处，以主台账短索引的标注为准，本文件保留当时口径（含当时的「未 push/未打包」与规格/测试/索引计数，当前态以 README 与 git 为准）。数字口径警告见主台账 §5，引用本文件任何定数前先读。证据图与逐题原始分在包外研究目录，不随包分发；真实 GPU 帧时间全程 UNVERIFIED（SwiftShader 软件渲染）。
+
+- **§55** 12-22 vfx-gameplay/post 深挖 PARTIAL：修真 bug（spin 当速率乘绝对 t 使黑洞坍缩期角速度 13–17 倍、雾 shader 死代码、光束宽度轴错位、多处跳变、极端参数 NaN 类全钳制、未知 shape/mode 抛错）；bypass 像素差 fog 4.42%/lens 23.13%/impact 99.98%；verify smoke 超时当时未确认（根因 §68）。
+- **§56** 12-22 impact1 PARTIAL：新版 0/21 双过 3.5，对锚 14 胜 3 平 4 负、地板均 2.74 vs 2.24；分离门 1 PASS/16 WARN/4 FAIL 未调阈值；未过门不冒充成品级。
+- **§57** 12-22 impact2 PARTIAL：地面剂量、噪声剂量两轮双盲证伪回滚（呈现剂量盲评不可见）；弱主体凝聚核心 10 胜 11 平 0 负、地板 +0.27，成立保留；残余核心白球过曝+碎片同质化。
+- **§58** 12-22 detail-polish PARTIAL：10 例单变量，审计下限 6 例全达、4 例主判据达子判据未达；自盲新 18/旧 2/平 0（个别理由 confabulation 打折）；992 旧帧相位不可复现，用同 t bypass 对照。
+- **§59** 12-22 impact3 PARTIAL：语义核心变体、接触层两轮地板各 +0.012，假设在盲评地板尺度证伪——细节同质化裁切可见、修掉后地板不涨，地板约束在主体内部精致度/形态先验；变体保留为细节沉淀，不宣称过门。
+- **§60** 12-22 OpenPBR PARTIAL：补 EON/F82/coat 吸收等真缺口，EON 白炉积分 1.000（规范转录式差 pi 因子以实测锁）；fuzz LTC 未吸收、目录参数未标定、实渲与联合白炉未做、GGX 多重散射补偿仍缺；Filament 仍为 BRDF 基准，OpenPBR 作互操作+补瓣层。
+- **§61** 12-22 LinearCasting PARTIAL：真缺口在交互施法工程层；刻意不同于源（状态纯函数可 scrub、读数诚实外唇、invalid 非颜色单编码）；指示器件未实渲，GPU 粒子池/decal 池/distortion/prewarm 未落地。
+- **§62** 12-22 awesome-opus-5.6 22 例 PARTIAL：分母 22（3D 5/Web 3/动画 7/纯视频 7），归属耗时作者自述无失败分母，许可证多无声明只学抽象机制；理论两轴乐谱即世界模型、身份守恒变换；新核未实渲盲评。
+- **§63** 12-22 Opus 5.6 六仓 PARTIAL：毛数 857 仓间大量同作转载不报合并唯一数，归属/耗时作者自述、对照帖无盲评禁止读作模型优劣；理论补验收即玩法、制造过程即叙事、强度梯度只加验证深度；Blender DCC 定位冲突待裁决。
+- **§64** 12-22 vfx-forge PARTIAL：题材已有，只补引擎层四组纯核；GPU 流体编排等登记未做，未实渲盲评。
+- **§65** 12-22 sunset_evm timing PARTIAL：真缺口 timing 文件契约与导出门；未实渲短片盲评，BT.709 只验声明值未验编码器写出与播放器读回，四角色漂移率未测。
+- **§66** 12-22 三链接 PARTIAL：pixel-worlds/poolroom/FireyJS 只补真缺口原创实现；poolroom 目标站只能抓到空壳、引擎画面未证实，不声称复刻；三核未实渲，阈值/参数起始带未标定。
+- **§67** 12-22 至 12-23 Opus56 五例/十例 PARTIAL：盲评全选技能版但图底栏 arm 标签泄盲、只作弱证据；差异主因机位类型错位（远景沙盘 vs 贴身视角，R32）、媒介错位与密度账（R33/R34）；五例打磨后赢 3 输 2，十例打磨后16胜/打磨前4胜（标签已清、翻转一致），沙鲸输如实记；保真门 FAIL 与材质 PARTIAL 未凑绿。
+- **§68** 12-23 R35+verify smoke PARTIAL：输/平三例补丰富度后盲评 6/6 选打磨后（左右互换同选）；资产层差距调参数补不了；smoke 超时根因非卡死（全程 128s 超调用方 110s 上限），syntax-smoke 批量 parse 17.2s→0.23s 后 smoke PASS 47/47、SKIPPED 7 同分母；下一杠杆 negativeControls spawn 批量化未做。
+- **§69** 12-23 RayEngine PARTIAL：12 项机制已有 5/补 5/登记未做 2；源帧数与驱动宣称作者自述不作定数；未实渲，真光追/降噪/真值收敛 UNVERIFIED。
+- **§70** 12-23 fluid PARTIAL：SPH/FLIP/APIC 纯核补齐 §45 登记缺口，源缺陷修正后吸收（逐对守动量等）；GPU 编排/PCG/真表面张力登记未做，未实渲、参数未标定。
+- **§71** 12-23 彩绘玻璃 PARTIAL：补 6 组机制，光束/地面色块/投彩同源同一染色账；动物资产不吸收；未实渲、参数未标定。
+- **§72** 12-23 GameDev-AI 全站 PARTIAL：以数据包条目表为准（精选 40），补 6 组；未实渲，白平衡近似、网格 LOS 非多边形可见性。
+- **§73** 12-23 《ひとつぶ》宝石研磨 PARTIAL：玩法以公开介绍文为准、原站手感未亲验；补 gem-polish 纯核，未实渲、参数起始带未标定。
+- **§74** 12-23 Blue Velocity PARTIAL：玩法以公开介绍文为准，模型归属未核实、prompt 未公开；补 watercraft 纯核，未实渲、原站手感未亲验。
+- **§75** 12-23 3DGS PARTIAL：当时资产未取得、内容/格式/许可证全未证实（后 §76 更新）；补提取协议与解析投影纯核；SPZ/SOG/KSPLAT 解码等登记未做。
+- **§76** 12-23 Pipeline 冲浪+splat PARTIAL：浏览器实测证实资产为 .spz 且 look 切换换资产本身；文件未下载，逐 look 字节/高斯数/许可证仍未证实；SPZ 解码与真 GPU UNVERIFIED。
+- **§77** Opus56 榜单 PARTIAL：作者自述数字不作定数，补 era-genre 纯核。
+- **§78** Opus56 榜单深挖 PARTIAL：只学与技能有关九项，定价/跑分/耗时作者自述不作定数，未实渲。
+- **§79** sand3d PARTIAL：与沙模拟无关，是 LLM 程序化建模库架 bpy（GPL 依赖不引入，Blender adapter 仍待裁决）；token 倍数厂商自测不作定数，未实渲。
+- **§80** Charge 素材库 PARTIAL：资产不下载不进包，只学接入账，许可逐件判定未知 block；未真下载核逐件许可与单位。
+- **§80b** aquarium_tank PARTIAL：物种坐标转录不搬，原作缺陷（假刚性头/alpha 阴影分界不一致/绝对时间不可 seek）不吸收；未实渲。
+- **§81** 12-23 五链接 PARTIAL：tiny-wild/MengTo 增量/fragile-excavation/tsubunova 增量入核；**Nocturne 原页空壳、玩法画面全部未证实，不吸收不立项，待 live browser 实测**；未实渲。
+- **§82** 12-23 六链接 PARTIAL：terrarium/宝石研磨職人/kitesurf/主题包/GameDev-AI 增量入核，studioziver 无新材料维持现状；未实渲。
+- **§83** 12-23 丝与影+Motion Factory PARTIAL：fabric-contact 与 motion-factory 入核；未实渲、未亲验手感、未接 Blender/Tripo。
+- **§84** 12-23 One Square Metre PARTIAL：玩法据介绍页核、未实机、许可未证实；tactile-patch 入核，未实渲。
+- **§85** 12-24 koukaniFX PARTIAL：20 型作画风特效不逐种搬，cel-fx 入核；未实渲未试玩。
+- **§86** 12-24 world-taste+Neon River PARTIAL：品味技能与本包流程同构，参考图不入包、作者自述不作定数；两核入包，未实渲未试玩。
+- **§87** 12-24 SculptForge PARTIAL：GPL-3.0 代码/资产不吸收，性能数字作者自测不作定数；sculpt-forge 入核，未实渲未试玩。
+- **§88** 12-24 pixel-art-surface-effects-lab PARTIAL：pixel-phase 入核（内在几何反推/亲和到达场等）；未实渲。
+- **§89** 12-24 Animating Worlds PARTIAL：官方文章只读、影片画面未亲验，模拟规模数字官方自述不作定数；animating-worlds 入核，未实渲。
+- **§90** 12-24 VRRT PARTIAL：FPS/加速比作者自述且着色与对照不同，不作定数，仓内 NVIDIA 源码不吸收；vrrt 入核，未实渲无真机。
+- **§91** 12-24 PrismForge PARTIAL：厂商介绍文，材质/饮品/形状数为厂商自述，未购买未试用、无代码资产吸收；prism-forge 入核，未实渲。
+- **§92** 12-24 AnyHair PARTIAL：样本/引导线/导出数为作者自述不作定数，站本体 WebGPU 空壳；any-hair 入核，未实渲。
+- **§93** 12-24 OP Nova PARTIAL：通关回合/剩余生命作者自述示例不作定数；op-nova 入核，未实渲未真机打包。
+- **§94** 12-24 Astra 6.3 图谱 439 例 PARTIAL：全站 1312 条、6.3 共 439 例，prompt not-found 345（78.6%）、repo+prompt 双齐仅 41；归因多作者自述未独立复现；弱证据项（BIM/打印/联机等）只登记，未实渲。
+- **§95** 12-24 Opus 5.6 图谱 72 例 PARTIAL：已覆盖 27/部分 35/真新 10，prompt 未找到 53，证据全作者自述；esp32 制造配合登记不做只留范围门；部分例其余 28 例登记未落地，未实渲未独立评审。
+- **§96** 12-24 atlas5 打磨 PARTIAL：差距同族为表面细节密度与光色剂量；盲评去标签翻转自评 5/5 选打磨后（自盲弱证据）；winter/ton618 亮度均值接近原作、frame WARN→PASS；剩余资产层差距登记不冒充。
+- **§97** 12-24 Tinyplanet PARTIAL：仓库无许可证只学思想原创实现，数字作者自述不作定数；Worker/PWA/真大气/glTF 写出登记宿主工程，未实渲。
+- **§98** 12-24 Flexora/Battleworld/湖畔烟花 PARTIAL：烟花站本体空壳、玩法未亲验许可未证实，按题材通则原创不称复刻；NeDO 求解/真 API/真渲染登记宿主工程，未实渲。
+- **§99** 12-24 FoodsJS PARTIAL：菜数/桌数/帧时作者自述且口径不一不作定数；外观模型非食品安全声明保留；未实渲。
+- **§100** 12-24 slashfx PARTIAL：覆盖矩阵 72 项已有 25/真缺口 43/不适用 3/拒绝 1；七元素实渲亲眼、sweep 细线已修；液膜撕裂等真缺口登记，未独立盲评机制演示级。
+- **§101** 12-24 CA.unity PARTIAL：报道文本只读、视频未亲验，ms 数讲者自述不作定数；ca-unity 入核，未实渲。
+- **§102** 12-24 review 补测 PARTIAL：直引覆盖机械重导 220/220、无直引 0，全量 158 测试文件 fail=0；**pattern-texture fbm 归一标定 bug 登记未改实现，待视觉标定**；stub 非实渲。
+- **§103** 12-24 LoL VFX 指南 PARTIAL：非官方阅读站，原文/图/演示/色板数值不复制，七段演示未亲验；lol-vfx 入核，未实渲。
+- **§104** 12-24 Eteru VFX PARTIAL：419 号预设名未核实，预设数作者自述口径漂移不作定数；eteru-vfx 入核，未实渲。
+- **§105** 12-24 ProceduralMeshDemos PARTIAL：星数/版本说明不作定数；procedural-mesh 入核，未实渲。
+- **§106** 12-24 图谱十例打磨 PARTIAL：严格双齐 10 例 trigger 全 PASS 真组装，原作最后一列，盲评翻转自评 10/10 选打磨后弱证据；v8/cad 非严格降额外不进分母；无独立评审。
+- **§107** 12-24 案例跑批固化 PARTIAL：流程固化为独立技能 worldforge-case-runner（不随本包分发）；未用真实批次复跑全程，提速幅度未量测。
+- **§108** 12-24 Loop30 PARTIAL：统计接近分全集 33.78→49.89/100（train 39.19→52.57、held-out 28.37→47.21），前 10 轮占增益 72%；**指标是统计接近非视觉质量**，racing 例统计博弈实证；无独立评审。
+- **§109** 12-25 nanolize PARTIAL：token 降幅/检查数/影片成本官方自述不作定数，rally 页画面未亲验；nanolize 入核，未实渲。
+- **§110** 12-25 Loop10 密度迭代 PARTIAL：统计接近分 49.15（存盘重测，与 §108 内存 49.89 分账）→49.59，keep 6/10；边缘密度已饱和，剩余差距是语义资产形体摆放，图像空间密度补不了；无独立评审。

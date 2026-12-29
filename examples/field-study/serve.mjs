@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const files = new Map([['/', './index.html'], ['/scene.js','./scene.js'], ['/model.js','./model.js']]);
-for (const name of ['detail/assembly-frames','systems/environment-field','systems/ground-contact',
+for (const name of ['detail/assembly-frames','detail/scene-gpu-account',
+  'detail/distribution-runtime','detail/material-light-runtime',
+  'detail/generation-quality','systems/specular-aa','systems/environment-field','systems/ground-contact',
   'systems/contact-patch','systems/motion-system','systems/pbr-texture','materials/material-router',
   'materials/built','materials/organic','materials/extended','materials/nature']) {
   const path = '/adapters/threejs/' + name + '.js';
@@ -22,4 +24,5 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'Content-Type':path === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8'}).end(body);
   } catch { res.writeHead(500).end('Asset unavailable'); }
 });
-server.listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port+'/'));
+// PORT 可固定端口, 供 gpu-verify --scene URL 直接引用。
+server.listen(Number(process.env.PORT)||0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port+'/'));

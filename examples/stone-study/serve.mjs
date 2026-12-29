@@ -8,6 +8,12 @@ const assets = new Map([
   ...['stone-piece', 'kit', 'rock'].map(name => [
     `/adapters/threejs/forms/${name}.js`, `../../adapters/threejs/forms/${name}.js`,
   ]),
+  ['/adapters/threejs/detail/scene-gpu-account.js',
+    '../../adapters/threejs/detail/scene-gpu-account.js'],
+  ...['structure-runtime', 'generation-quality', 'engine-kernels'].map(name => [
+    `/adapters/threejs/detail/${name}.js`,
+    `../../adapters/threejs/detail/${name}.js`,
+  ]),
 ]);
 const localThree = process.argv[2];
 const threeURL = 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
@@ -38,6 +44,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(0, '127.0.0.1', () => {
+// PORT 可固定端口, 供 gpu-verify --scene URL 直接引用。
+server.listen(Number(process.env.PORT) || 0, '127.0.0.1', () => {
   console.log(`http://127.0.0.1:${server.address().port}/`);
 });

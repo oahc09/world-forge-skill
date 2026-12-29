@@ -1,0 +1,46 @@
+# 粒子、VFX 与运动（asset-index 详情分册）
+
+粒子、事件特效、玩法向 VFX、流体与火焰纯核、运动、导航、音频、相机与风格化的逐件详情。机制以各行所指 spec/ 为准；PARTIAL 三格、计数与同步口径见 catalog/asset-index-detail.md。
+
+- systems/particle-system @approx — 氛围粒子/花粉花瓣/萤火雪火星/画面没空气感：GPU 解析运动六预设+三层视差+软粒子淡出；事件特效 particle-fx
+- systems/particle-fx @approx PARTIAL — 事件特效/爆炸喷泉旋涡闪电碎片烟雾团/粒子碰撞拖尾/特效时序链：解析运动十二族+力场重积分+碰撞+拖尾+PIC-lite 气体+事件链+桶排序/LOD+预算+Unity 画面层（ramp/随龄曲线/侵蚀 sprite/拉伸/curl/软粒子，spec/particles-and-post §1.9-1.10）；测:particle-fx/实渲 check/bypass/held-out+四道盲评（证据未随包）/已盲评，网格碰撞/flipbook/逐粒子生子 PARTIAL，GPU UNVERIFIED
+- systems/vfx-recipes @approx PARTIAL — 十二道配方(爆炸/传送门/闪电/治愈+expand1八道)+expand2形态语言形状库/拖尾连续+成形体(喷口/冰刺/护盾内芯/护盾泡fresnel半球)+点光节拍（同上 §1.10）；测:particle-fx配方段/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
+- systems/impact-kit @approx PARTIAL — 冲击力通用件:五拍包络(蓄力内吸-过冲1.12-1.25-沉降-余韵)/trauma²震屏+FOV punch纯函数/三值色板/选择性bloom纪律/占幅靶 + 次级层(暗背衬盘/地面光池裂纹/双冲击环/碎屑弹道/前景火花/峰值速度线,六mode)（§1.12）；测:impact-kit/实渲盲评见研究 impact1,GPU UNVERIFIED
+- systems/vfx-gameplay @approx PARTIAL — 玩法向九族:预警指示器(circle/sector/rect,填色面积=倒数进度,判定-视觉同几何)/定向光束(蓄力-过冲-持续-消散)/斩击弧(扫掠尾迹衰减)/投射物全生命周期(飞行-命中-残留)/冲击帧(hit-stop 时间弯折+速度线包络,反相/色差已接 post-system 实渲 §54)/互动贴地雾(解析尾迹密度凹陷)/黑洞(判定-视觉同几何+透镜偏折纯核,RT 扭曲已接 post-system 实渲 §54)/法阵喷发(蓄力-过冲-残留)/齐射调度(fan/ring/wave/homing),状态 t 纯函数（§1.11）；测:vfx-gameplay 138/实渲见研究原件,未独立盲评,GPU UNVERIFIED
+- systems/slash-fx @approx PARTIAL — 斩击 trait 派生层:七性状派生层剂量(主导压制/涌现燃烧放电烟)/刀姿关键帧扫掠面/定向破碎波/解析飞行/双背景 alpha+flipbook 契约/帧故障检查,七元素预设自标定（§1.13）；测:slash-fx 260/实渲七元素对照见研究 slashfx-20261224,未盲评,GPU UNVERIFIED
+- systems/aim-casting @approx PARTIAL — 玩家瞄准/技能指示器/skillshot 瞄准箭头/落点圈/射程环:米制 SDF 箭头(物理宽度不随射程缩放)+zone 落点圈(外唇=真半径)+条带射程环,invalid 斜纹非颜色单编码;纯核 detail/linear-casting(瞄准解算/状态机/front 解析时钟/无量纲记录/snap/beam 三层/kink/角色分区/灯池冷却发射器/live 合并防护,spec/linear-casting-mechanisms,LinearAbiltyCastingThreeJS MIT 只读原创实现);测:linear-casting 71项/未实渲未独立评审,GPU UNVERIFIED
+- detail/linear-casting @bound PARTIAL — 瞄准解算/施法前锋/无量纲记录/snap 过冲/beam 三层/kink 折线/灯池预算纯核（spec/linear-casting-mechanisms，systems/aim-casting 绘制件配套）；测:linear-casting 71项
+- detail/fluid-kernels @bound PARTIAL — 欧拉气体纯核(MacCormack/静止坐标/燃烧/涡量/压力对角/图集/黑体,spec/vfx-forge-mechanisms,vfx-forge MIT只读原创);测:vfx-forge 23项/GPU编排未做
+- detail/volume-kernels @bound PARTIAL — 体积纯核(空跳/光照步长/段积分/质心光源/侵蚀/上采样/streak/线段剖面/弯曲拖尾,spec/vfx-forge-mechanisms);测:vfx-forge 23项
+- detail/scar-reveal @bound PARTIAL — 持久损伤场/逐片显形/晶格级联纯核(spec/vfx-forge-mechanisms);测:vfx-forge 23项
+- detail/spectral-air @bound PARTIAL — 光谱大气/alpha覆盖率保持纯核(spec/vfx-forge-mechanisms);测:vfx-forge 23项
+- detail/film-timing @exact PARTIAL — 短片音画对不齐/多导一帧/弹簧scrub不一致/导出颜色被播放器猜:timing.json单一时钟校验+四角色交接账(读旧版FAIL)+导出帧计划(终点不导)+弹簧过冲闭式三档+导出硬检查一票否决+BT.709三标签成套+盲评AB翻转一致性(spec/film-timing-mechanisms,X帖sunset_evm要点原创实现);测:film-timing 13项/未实渲未独立评审
+- detail/pixel-world-kernels @bound PARTIAL — 像素画放大糊/缩小出新色/批量小世界骨架雷同/动画闪烁定位不到:EPX上采样+投票下采样mip链+整像素纪律+动态部件合并账(part-id+矩阵调色板,scene-merge只管静态)+多方位剪影IoU防重+逐像素颤动翻转计数与held对照(spec/pixel-world-mechanisms,aimrdy/pixel-worlds MIT只读原创);测:pixel-world-kernels 12项/未实渲未独立评审
+- detail/poolroom-kernels @bound PARTIAL — 泳池后室:模数房间图生成(连通/回路/门洞对齐审计)+静水一体化契约(平面反射Fresnel+Beer吸收+焦散分账不超支)+瓷砖世界网格(转角缝对齐+远距摩尔纹衰减)+第一人称涉水漫游(碰撞滑动/水深减速/帧率无关解析积分)(spec/poolroom-mechanisms,题材通则原创,poolrooms-next站未证实);测:poolroom-kernels 12项/未实渲未独立评审
+- detail/ray-measure @bound PARTIAL — 实时光追拿显示图对账高光裁剪骗过/单帧捕获看不见闪烁/降噪未稳就拍照/镜面降噪糊/选光不带pdf曝光漂移/缺硬件静默换画:线性HDR relMSE+bias对账+往返相机路径逐位落点+flicker/swim指数+capture settle审计+镜面替换权重门+按功率选光pdf/topk截断账+能力探针声明审计(spec/rayengine-mechanisms,rayengine Apache-2.0介绍文+README只读原创);测:ray-measure 8项/未实渲未独立评审,真GPU UNVERIFIED
+- detail/particle-fluid @bound PARTIAL — 真粒子流体缺口:SPH双密度松弛核归一+Monaghan对称压力守动量+粘度归一化双缓冲/MAC tent+PIC-FLIP混合+APIC仿射钳制/外推含真零速/红黑GS泊松残差/漂移单侧/白水三态发射势动力学/屏幕空间弦长厚度+双边+Beer/等值面插值/前缀和+哈希相邻碰撞审计/CFL子步超预算声明/视觉物理半径解耦审计(spec/fluid-mechanisms,jeantimex/fluid MIT只读原创,源缺陷修正);测:particle-fluid 13项/未实渲GPU编排未做
+- detail/stained-glass @approx PARTIAL — 彩绘玻璃光传输:光视角双层染色shell×inside(bias/PCF/软度带/染色不增能)/Voronoi铅条片场F2-F1+逐片哈希倾斜色深/按铅条切体三角归片顶点分裂并查集/逐片装配鼻先序+熔铅热冷却/投彩球极投影幻灯衰减LOD/体积步进u^1.5步界+HG相函数/静动光图缓存失效账(spec/stained-glass-mechanisms,iamtechartist/threejs-stained-glass-animals MIT只读原创);测:stained-glass 16项/未实渲GPU编排未做
+- detail/fire-kernels @bound PARTIAL — 解析火焰账:反应薄层段积分+质量归一体积积分(改胖瘦不改总量)+蔓延三通道网格(接触max/辐射环带/飞火哈希确定性,防火带断言)+带历史热材料体(指数精确解/炭化结壳单调/回火计数/大步细步一致)+风历史积分年龄回溯+在途燃料关阀尖端延迟(spec/fire-mechanisms,maxliebscher/FireyJS MIT只读原创,源自调值不抄);测:fire-kernels 16项/未实渲未独立评审
+- detail/film-score @bound PARTIAL — 音画对不齐/切点不落拍/音乐画面各写一份/cue手摆/响度不达标:整数帧节拍网格+乐谱查询层(last/next/env)+音阶网格量化+track绑定账+画面事件账本+BS.1770门控响度/真峰/KS拨弦/linger借时(spec/opus56-mechanisms,awesome-opus-5.6只读原创实现);测:film-score 47项/未实渲未独立评审,听感UNVERIFIED
+- detail/identity-morph @bound PARTIAL — 变形换模穿帮/爆炸图编排/元素重排丢身份/stale buffer/单帧闪错:元素池一维key身份匹配+alt翻面+刚性件审计+爆炸装配stagger+pass门一致+守恒单调审计+flash/luma-pop帧审计+精确EDT等距铺装(spec/opus56-mechanisms,只读原创实现);测:identity-morph 39项/未实渲未独立评审,GPU UNVERIFIED
+- detail/attract-contract @bound PARTIAL — attract自玩卡死/demo偷改难度验收失效/接管重置/bot分档分不开:自玩相位闲置归还+watchdog卡死审计+接管干净度+demo同规则审计(未声明参数差=作弊嫌疑)+机制覆盖窗+bot分离验收+多种子失败账(spec/opus56-6repos-mechanisms,Opus5.6六仓只读原创实现);测:attract-contract 22项/未实渲未独立评审
+- detail/gesture-recognize @bound PARTIAL — 笔势出招识别/采样率手速干扰/模板太像硬选:等弧长重采样+保形归一化+相对特征(闭合/窗口拐角/方向直方图/曲率)+模板匹配排名margin拒识(spec/opus56-6repos-mechanisms,只读原创实现);测:gesture-recognize 17项/未实渲未独立评审
+- detail/voxel-mesh @bound PARTIAL — 体素世界面数爆炸/类型边界误合并/chunk超预算:occupancy暴露面+贪心合并quad(类型不跨)+逐顶点AO+chunk预算审计(spec/opus56-6repos-mechanisms,只读原创实现);测:voxel-mesh 21项/未实渲未独立评审,GPU UNVERIFIED
+- detail/thread-craft @bound PARTIAL — 针织线长穿帮/抽线过头/浇铸乱序/标签文字印反:针织行列线长账+线长守恒+抽线单调+阶段序审计+UV行列式朝向门(spec/opus56-6repos-mechanisms,只读原创实现);测:thread-craft 20项/未实渲未独立评审
+- systems/vfx-forms @approx PARTIAL — VFX 实体形态：爆炸侵蚀壳/传送门隧道/闪电芯晕管/治愈花芽，组装 organic/branch/thickness/sdf 计划（同上 §1.10）；测:vfx-forms/实渲候选对照与盲评见研究原件/已盲评，GPU UNVERIFIED
+- systems/vfx-stage @approx PARTIAL — VFX 舞台：三概念案程序化 PBR+五层纵深+远山空气透视+暗舞台纪律（舞台亮度≤主体芯 40%，同上 §1.10）；测:vfx-stage/实渲盲评见 spec/evidence-ledger/已盲评，GPU UNVERIFIED
+- systems/asset-detail @approx PARTIAL — 资产精细度：高分辨率 PBR 四图同源（裂纹/苔/磨损）+侵蚀 sprite 图集+主体纹理+真几何细节+四档 assetPlan；测:asset-detail/实渲候选对照见研究原件/未独立盲评，GPU UNVERIFIED
+- systems/locomotion-system @approx PARTIAL — 载具/赛车/漂移/跳跃缓冲/角色控制/轨道制/平衡：跳跃缓冲/土狼时间/松键截断/着陆判分/倒立摆/自行车漂移/多圆盘车体/弧长赛车/载具模式/钢丝垂度/游泳/飞盘进动（spec/astra-gallery-mechanisms §2）；测:locomotion-system/未实渲/未独立评审
+- systems/nav-system @approx PARTIAL — 寻路/流场/刷怪/波次/AI听觉/车队流/间隙场：距离场/流场/视线抄近路/车道流/刷怪表/波次缩放/噪声感知/纯追踪/视野外回收（同上 §3）；测:nav-system/未实渲/未独立评审
+- systems/audio-scape @approx PARTIAL — 环境音/脚步/引擎音/合成混响/双耳/音景预设/记谱：噪声/biquad 环境床/钟声/嗓音/引擎音/材质脚步/街谷混响/双耳/遮挡/混音表/记谱（同上 §4）；测:audio-scape/未实渲（仅信号统计）/未独立评审，听感 UNVERIFIED；近岸冲流专用 swash-audio
+- systems/quality-governor @approx PARTIAL — 掉帧/自适应分辨率/低配机/空闲停渲：像素预算/非对称调速+驻留/低配判定/省流不预载/空闲跳帧（同上 §5）；测:quality-governor/未实渲/未独立评审，阈值起始带无真机数据；静态预算档 detail/perf-budget
+- systems/camera-feel @approx PARTIAL — 跟随镜头/相机穿地/被山挡/UI挡主体/竖屏视野：三通道跟随/路样条前瞻/防穿地/地形前馈/宽高比 FOV/负空间/OBB 净空（同上 §6）；测:camera-feel/取景子集（chaseStep+aspectFov）已实渲、运动手感未验/未独立评审；机位表 helpers/camera-table，漂移手持 motion-system
+- helpers/camera-table @bound — 镜头/跑酷机位表
+- systems/motion-system @approx — 循环相位/弹簧/风场/视差/镜头路径/涟漪/帧序列指标
+- systems/exact-loop @approx — 螺旋/自相似/年龄生命周期/烘焙容差/onset 场/焦散解析（spec/codevember-mechanisms）
+- systems/lod-system @approx — 屏占比/距离 LOD+迟滞+分档 apply；只救实例型场景，合并型切不动 draw
+- systems/scene-merge @approx — 静态合并降 draw：材质分桶+bake 顶点色跨栋合并，特殊语义分桶/跳过审计，restore 可逆；2026-12-18 盲评摘未盲评（合并前后不可辨）
+- systems/stylize-system @approx PARTIAL — 卡通/赛璐珞/描边/色阶化/插画化/月光阴影：Oklab 往返/明度色度量化+抖动/高度色带/toon/阴影色偏/深度边缘/笔触/边光（spec/astra-gallery-mechanisms §7）；测:stylize-system/已实渲标定（软件渲染 held-out，非真 GPU）/未独立评审；风格语言一致仍 detail/style-unity
+- detail/portal-render @approx PARTIAL — 离轴 portal 纯核：虚拟相机/斜切近平面/双面剔除/穿越迟滞/递归预算（spec/vitrine-mechanisms）；测:vitrine-kernels/held-out 示意（包外 validation/vitrine-20261219）/未独立评审，真 GPU UNVERIFIED
+- detail/flight-dynamics @approx PARTIAL — 飞行辅助：协调转弯/滚转限幅阻尼/authority ramp/襟翼包线/失速/自动驾驶；测:vitrine-kernels/held-out 示意（包外 validation/vitrine-20261219）/未独立评审，真 GPU UNVERIFIED
+- detail/gameplay-kernels @approx PARTIAL — 玩法数值/Boss爆发/合作充能/时机条/光影解谜：反爆发软装甲/双环充能/时机条+误差评级/稀有度门/AoE 紧迫度/太阳阴影多边形/输入位掩码（spec/astra-gallery-mechanisms §9）；测:gameplay-kernels/未实渲/未独立评审；战斗动作契约仍 spec/game-systems

@@ -1,0 +1,55 @@
+# 吸收型 detail 纯核（asset-index 详情分册）
+
+从外部项目、图谱与案例吸收的 detail 纯核逐件详情：研磨、水上摩托、3DGS、资产库、雕刻、像素、图谱机制、打磨审计、镜头元素与管线契约等。机制以各行所指 spec/ 为准；PARTIAL 三格、计数与同步口径见 catalog/asset-index-detail.md。
+
+- detail/gem-polish @exact PARTIAL — 原石研磨:物体空间四账场+粗/细双工具门控+过磨heat预警永久云双账鉴定+引导质心转位+星光/猫眼/变彩/条纹光学核+图鉴宝石箱锁定账(spec/gem-polish-mechanisms,frontiergamesひとつぶ介绍文只读原创);测:gem-polish 10项/未实渲
+- detail/watercraft @approx PARTIAL — 水上摩托:喷射转向(无油门不转向)+滑行抬升吃水+波面腾空弹道+特技账(整圈对齐才计分)+点按跳长按加速消歧+水花发射账+三模式检查点计圈漂浮物散布(spec/blue-velocity-mechanisms,bluevelocity介绍文只读原创);测:watercraft 10项/未实渲
+- detail/gaussian-splat @exact PARTIAL — 3DGS资产提取与渲染核:格式嗅探(magic优先,gzip/zip只算候选)+PLY头审计(激活前值账)+.splat32B解析编码往返+资产审计(bbox/退化/不可见)+协方差RSS^T+EWA投影J W Sigma W^T J^T+0.3低通+深度排序并列下标裁决+tile排序键+前到后合成早停+look切换判定/.spz资产族账/原子切换计划(spec/gaussian-splat-mechanisms,公开规范原创;浏览器实测look换.spz资产);测:gaussian-splat 13项/未实渲
+- detail/era-genre @exact PARTIAL — checkpoint进化/年代×类型/嵌套材质/活城市/过度自检(spec/opus56-list-mechanisms);测:era-genre 5项
+- detail/opus56-skill @bound PARTIAL — 环境能力清单/效果驱动仿真派生/动效范例锚定/品牌规格审计/体感倾斜输入+降级链/风格即玩法领地账/MCP管线账/提示词溯源分级/子智能体分工契约(spec/opus56-list-mechanisms,boss_leo榜单长文只学机制原创);测:opus56-skill 11项/未实渲
+- detail/asset-library @exact PARTIAL — 外部资产库接入:许可逐件判定CC0/BY/NC/ND/SA未知block+清单审计hash版本依赖闭包仿真缓存帧账+预组装展开叶子三角预算+材质配额最大余数+入场归一尺度疑错(spec/asset-library-mechanisms,Charge库CC0介绍文只读原创,不下载资产);测:asset-library 10项/未实渲
+- detail/aquarium-kernels @bound PARTIAL — 鳍条场/膜退缩/厚度+鳞片叠瓦重叠影+剖面S积分+对角鳍步态+shelter派生+玻璃污垢四通道+烘焙tile账(spec/aquarium-mechanisms,ft-lab/aquarium_tank MIT只读原创);测:aquarium-kernels 9项/未实渲
+- detail/assembly-frames @exact PARTIAL — 命名坐标系Frame/bbox方向名/at保留+可执行关节限位耦合扫掠+构造标签u存活丢弃+lay/snap/fill就座+step预算契约/介质可观察声明(spec/sand3d-mechanisms,Sandflow-ai/sand3d Apache-2.0只读学机制原创,不依赖bpy);测:assembly-frames 9项/未实渲
+- detail/insect-escort @exact PARTIAL — 异种护送+昆虫运动:三足步态/鞘翅状态机/扑翼滑翔/移动域高度带槽位追赶卡住补救/到家账本/分层通行(spec/tiny-wild-mechanisms,mindblown介绍页只读原创);测:insect-escort 8项/未实渲
+- detail/mengto-increment @exact PARTIAL — 地牢连通环数+净空腐蚀审计+种子流/反应表面传导同tick结算/蒙皮审计握把(spec/mengto-increment-mechanisms,MengTo/Skills MIT只读原创);测:mengto-increment 9项/未实渲
+- detail/fragile-excavation @exact PARTIAL — 脆弱内嵌物挖掘:冰厚衰减分级损伤/安全力度/断开脱落/露出完成/鉴定价/手势消歧(spec/fragile-excavation-mechanisms,Studio Ziver玩法说明只读原创);测:fragile-excavation 7项/未实渲
+- detail/tsubunova-increment @exact PARTIAL — 技能信号路由/武器拖尾历史环/Cast拦截/聚集螺旋(spec/tsubunova-increment-mechanisms,tsubunova MIT只读原创);测:tsubunova-increment 6项/未实渲
+- detail/nested-transmission @bound PARTIAL — 嵌套透射盒阵列:变体均衡/壳模糊/三遍序overdraw/软硬对比(spec/terrarium-mechanisms);测:nested-transmission 4项/未实渲
+- detail/kite-rider @approx PARTIAL — 风筝耦合:表观风/风窗/升力/绳垂度/蓄力跳/斜坡落地(spec/kitesurf-mechanisms);测:kite-rider 4项/未实渲
+- detail/gem-shaping @bound PARTIAL — 目标形塑形:模板贴合欠过削/引导线/四工具/划痕方向(spec/gem-shaping-mechanisms);测:gem-shaping 4项/未实渲
+- detail/theme-pack @exact PARTIAL — 双模式主题包:对比矩阵/壁纸分区/SVG安全/桌宠表(spec/theme-pack-mechanisms);测:theme-pack 4项/未实渲
+- detail/snow-trail @bound PARTIAL — 雪轨压痕体积守恒+封面保真门(spec/gamedev-increment2-mechanisms);测:snow-trail 3项/未实渲
+- detail/fabric-contact @bound PARTIAL — 穿着织物:局部接触投影/撕裂双门/破口种子轮廓/材料-穿着坐标/时步缓存账/表面润湿(spec/silk-shade-mechanisms);测:fabric-contact 7项/未实渲
+- detail/motion-factory @bound PARTIAL — 代码与生成模型分工路由/三视图门/入场审计/清理序密度预算/评审环防涨分/跳步声明(spec/motion-factory-mechanisms);测:motion-factory 7项/未实渲
+- detail/tactile-patch @approx PARTIAL — 一平方米触感:扫风/拽布/融霜开花/种子涡/面积预算/风声跟手(spec/one-square-metre-mechanisms);测:tactile-patch 6项/未实渲
+- detail/cel-fx @approx PARTIAL — 作画风2D特效:コマ打ちツメ/絵去重hold账/洋葱皮相邻絵/时间warp/冲击帧锚定/运动三轴代数/転換覆盖场有界位移保证/セル重ね段取り角色配色(spec/koukani-fx-mechanisms,852wa/koukaniFX Apache-2.0只读原创);测:cel-fx 9项/未实渲
+- detail/sculpt-forge @approx PARTIAL — 雕刻:笔刷配方/dab弧长/影响钩子/属性命运账/quad审计/雕刻层/LOD/重拓扑选型/预测笔画/生成器入场(spec/sculpt-forge-mechanisms,islandmed/SculptForge GPL只读原创);测:sculpt-forge 11项/未实渲
+- detail/pixel-phase @approx PARTIAL — 像素画表面效果糊/出中间色/雪苔落点不对:内在几何反推+亲和到达场(符号权重)+风遮蔽/足迹投影+描边抬升/悬垂/防直切+调色板守恒+PhaseMap(spec/pixel-phase-mechanisms,kumi0708 MIT只读原创);测:pixel-phase 12项/未实渲
+- detail/animating-worlds @approx PARTIAL — 改一处冲掉保留细节/接触靠keyframe/拉镜尺度跳:元素编辑keep哈希+力编排涌现+双时网格+光学相机+对数拉镜+双面折射+纤维/脱离/局部性/复用审计(spec/animating-worlds-mechanisms,OpenAI官方只读原创);测:animating-worlds 10项/未实渲
+- detail/vrrt @approx PARTIAL — 光追预算分配/去遮挡滞后/高斯不能重光照:恒定预算整数分配+梯度预检+历史累积+方向分组+高斯代理配对+缓存资格+降噪输入审计(spec/vrrt-mechanisms,uns1k1s MIT只读原创);测:vrrt 10项/未实渲
+- detail/any-hair @approx PARTIAL — 发块转groom:引导子发分配/头皮生根清除/发束剖面/束发喉口/卡片预算/XPBD烘焙属性/导出偏差/发旋流向(spec/any-hair-mechanisms,baitouwuya/any-hair Apache-2.0只读原创);测:any-hair 12项/未实渲
+- detail/op-nova @approx PARTIAL — AI原生引擎生产账:战斗可解性图/草稿应用门/按类调度失败分级/队列纪律/导出闭包/导入损失/性能对比(spec/op-nova-mechanisms,ZSeven-W/op-nova MIT只读原创);测:op-nova 13项/未实渲
+- detail/astra63-atlas @approx PARTIAL — 图谱439例机制:时间状态scrub/溯源账/仿真审计/群集队形/联动选择/投影歧义/充气压溃/参数扫描(spec/astra63-atlas-mechanisms,只读元数据原创);测:astra63-atlas 11项/未实渲
+- detail/opus56-atlas @approx PARTIAL — 图谱72例机制:路亚抛投线账咬口公平/镜头甩出主体检测修复/盲盒力矩反推不可辨识/对数尺度梯/观察者感官/物理时间参数化/多米诺事件音乐/莫比乌斯行走/三维标注锚定+人群取暖分级群集/驾驶舱框景/舱段图一致/雪崩前锋/声音导航(spec/opus56-atlas-mechanisms,只读元数据原创;esp32制造登记不做);测:opus56-atlas 20项/未实渲
+- detail/tiny-planet @approx PARTIAL — 小行星组装账:参数分账/icosphere计数/气候场/群系覆盖序/相对尺度/道具锚定预算/村庄朝向/晨昏耦合/导出声明/球面飞行(spec/tiny-planet-mechanisms,lasseastrup/Tinyplanet无许可证只读原创);测:tiny-planet 12项/未实渲
+- detail/flexora @approx PARTIAL — 针织撕裂:逐列承重/剂量阈值/蠕变脱落/开口保留/股线级联/双层传载/表示选型/弱区/烘焙携带(spec/flexora-mechanisms,recode2025/Flexora只读原创);测:flexora 9项/未实渲
+- detail/battleworld @exact PARTIAL — 补丁工坊治理:认领租约/复现门/精确锚定补丁/双轨刷新/能力边界/范围护栏限流/陪玩同意(spec/battleworld-mechanisms,battleworld.io只读原创);测:battleworld 10项
+- detail/ca-unity @approx PARTIAL — CA.unity三讲:粒子选型/instancing门/盈亏平衡/法线只烘焙净内存/动画焦散二阶调迟滞(spec/ca-unity-mechanisms,gamemakers.jp报道只读原创);测:ca-unity 9项/未实渲
+- detail/lol-vfx @approx PARTIAL — LoL VFX指南:主次分离/判定对齐/重要性分级/明度饱和预算/互补色主导/时间节奏残留/形状噪声拖影(spec/lol-vfx-mechanisms,阅读站只读原创);测:lol-vfx 12项/未实渲
+- detail/procedural-mesh @approx PARTIAL — 程序化网格账:属性审计绕序/切线UV/接缝焊接/法线选型/分形预算钳制/空间殖民管道/弯头防翻/参数再生/动画更新路径(spec/procedural-mesh-mechanisms,SiggiG/ProceduralMeshDemos MIT只读原创);测:procedural-mesh 13项/未实渲
+- detail/eteru-vfx @approx PARTIAL — Eteru预设目录治理:ID锁/种子回放/三级文档/引用闭包/表面反应矩阵/反应雾双波/导出保真/分母纪律LOD迟滞(spec/eteru-vfx-mechanisms,Apache-2.0只读原创);测:eteru-vfx 8项/未实渲
+- detail/foods @approx PARTIAL — 程序化食物状态账:plan/build分离/年代错置门/cook绝对量厚滞后湿法不褐变/age绝对量易腐率/状态向量最未熟部件/pantry共享一菜一draw/挂货环高/空闲纪律(spec/foods-mechanisms,maxliebscher/FoodsJS MIT只读原创);测:foods 9项/未实渲
+- detail/lakeside-fireworks @approx PARTIAL — 湖畔像素烟花:像素量化/调色板守恒/弹体生命周期/波场倒影/爆光耦合/小镇分层/终幕预算(spec/lakeside-fireworks-mechanisms,原站空壳题材通则原创);测:lakeside-fireworks 7项/未实渲
+- detail/atlas5-polish @approx PARTIAL — 图谱五例三轮打磨审计:贴坡符号/亮面积剂量/post管线/表面约定/贴花排序/飞溅三群/噪声值域/streak轴/徽章化/色相跨度/体积三层/扇缘渐隐(spec/atlas5-polish-mechanisms);测:atlas5-polish 12项/案例实渲亲眼,无独立评审
+- detail/nano-code2video @approx PARTIAL — 深挖与评审闭环:深挖分母审计/票据验真同图平票/评审校准禁用/没看三态/发现账本+变差扣噪声/QC计划解释/保护值解锁+保留守卫/等待状态机/省票穷举+密度门选举/估算缩放+用量分账/brief契约/关时逐字节+具名豁免+窄放行(spec/nano-code2video-mechanisms,NVlabs/nanolize Apache-2.0只读深挖原创);测:nano-code2video 12项/未实渲
+- detail/nanolize @approx PARTIAL — 重写防火墙与影片验收:四角色防火墙/敲除验证冻结检查/未跑记缺口/通过绑定确切文件/修复有界功能先于压缩/product=video visual-exact-tolerance三档/trace need-set/隐藏值空间/双版本同步拖杆mesh-final/瘦身复用序永不砍(spec/nanolize-mechanisms,NVlabs/nanolize Apache-2.0只读原创);测:nanolize 12项/未实渲
+- detail/loop30-polish @approx PARTIAL — 30轮循环打磨:目标锁序/剂量阶梯/keep回滚/逐例地板护栏/统计接近分(spec/loop30-polish-mechanisms);测:loop30-polish 9项/atlas10实跑30轮,无独立评审
+- detail/loop10-density @approx PARTIAL — 密度/形体10轮:目标锁序/边缘饱和判定路由form/回滚记账(spec/loop10-density-mechanisms);测:loop10-density 6项/atlas10实跑10轮,无独立评审
+- detail/prism-forge @approx PARTIAL — 杯具组装:液体量液面反解/倾斜溢出/预设可比性/焦散预算/标签畸变/依赖烘焙(spec/prism-forge-mechanisms,CGbox介绍文原创);测:prism-forge 10项/未实渲
+- detail/world-taste @approx PARTIAL — 品味流程:三旋钮/单方向审计/逐机位参考/固定机位检查分账/slop六类/两轮规则/运动账/交付证明(spec/world-taste-mechanisms,StarKnightt/world-taste MIT只读原创);测:world-taste 9项/未实渲
+- detail/neon-river @approx PARTIAL — 无尽夜河:环弯折wrap/解析雾积分/涌光前锋/滑动波片/镜面竖条/路径跟随体/可见性摆放/淡出换位/滴事件耦合(spec/neon-river-mechanisms,iamtechartist/threejs-neon-river MIT只读原创);测:neon-river 9项/未实渲
+- detail/surf-tube @approx PARTIAL — Pipeline冲浪:管深倍率二次/危险率指数超线性+落唇追速+期望入账内点最优dwell*=1/hazard+出管才兑现整趟账+尺度压迫指数四档/骑手可读地板+菜单即演示六项审计(spec/pipeline-surf-mechanisms,浏览器实测原创);测:surf-tube 7项/未实渲
+- detail/gamedev-catalog @exact PARTIAL — 战争迷雾/纹理绘制/Panini/调色/SDF碰撞:网格LOS+记忆只增敌方不吃记忆/UV笔刷接缝环绕+texel密度/Panini往返恒等/通道混合保中灰+单调曲线+LUT三线性+LGG+白平衡+锐化核审计/SDF球盒环反弹/网格粒子出生+视差闪卡(spec/gamedev-catalog-mechanisms,csdjk/GameDev-AI MIT只读原创);测:gamedev-catalog 6项/未实渲
+- detail/shot-elements @bound PARTIAL — 光晕鬼影贴同侧/参数曲面翻转/构建无排程/嵌套介质无色散账/液滴形错/VAT无预算/体积降级无账/转场权重塌/SDF文字糊：光晕轴线鬼影+横条/环结管面平行标架/裁剪扫过错峰/Cauchy+Snell链+Beer+降级阶梯/球冠+Bond+弯月面/VAT布局量化插值/体积透射与TAA预算/转场权重守恒/SDF覆盖+MSDF中值+declare审计（spec/shot-element-mechanisms，用户分镜头对照表原创实现）；测:shot-elements/实渲 validation/shot-elements-20261221/未独立评审
+- detail/perceptual-kernels @bound PARTIAL — hero远景打架/循环跳变/虹彩贴渐变/视听不同步：交接权重+预乘合成+weather四通道/单相位时钟+分潮+闭合门/光谱错位+等值带+对数揭示/感知波包+步态逆解+分层快门（spec/perceptual-world-mechanisms，四链接只学机制原创实现）；测:perceptual-kernels/实渲 validation/perceptual-20261221/未独立评审
+- detail/pipeline-contracts @bound PARTIAL — 坐标镜像法线全反/诊断散图缺帧无账/优化快而坏/合片单位漂移：基行列式手性+declare审计/拼接板布局完整性+关键帧覆盖/SSIM+双门+瓶颈树/镜头元数据+音画对齐（spec/pipeline-contracts，六技能框架只补真缺口原创实现）；测:pipeline-contracts/实渲 validation/pipeline-contracts-20261221/未独立评审

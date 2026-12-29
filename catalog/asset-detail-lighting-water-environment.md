@@ -1,0 +1,41 @@
+# 光照、水与环境（asset-index 详情分册）
+
+光照、阴影、后期、天空，海洋与冲流，植被、地面与环境的逐件详情。机制以各行所指 spec/ 为准；PARTIAL 三格、计数与同步口径见 catalog/asset-index-detail.md。
+
+- systems/lighting @bound — 布光/光色/主体剪影化/阴影糊飘/金属纯黑/曝光随手：三点+accent+fitShadow+makeEnvIBL（环境光主推，sunDir 同源+PMREM）+EV+预算；接触影 contact-patch，本件版 deprecated 转发
+- systems/skybox @bound — 天空/黄昏/夜空/背景单调/天空空/无云无星主推：渐变+日月盘+fbm 云+星空银河+预设
+- helpers/gradient-sky @bound — 降格极简档：纯渐变+太阳盘，低预算/背景大半被遮；主推 skybox
+- helpers/emissive-ladder @bound — 灯/窗/发光核心
+- systems/ambient-system @approx — 环境光洗白/草地荧光平色/阴影侧同亮：半球梯度+逐材质 env 标定+邻近遮蔽烘焙+预算分账+AO 进深衰减
+- systems/gi-system @approx — 阴影侧均匀灰/彩墙不染色/无全局光照：SH 探针网格+AABB 漏光治理+逐顶点采样+一次反弹+自动曝光，HDR 捕获
+- systems/post-system @bound — 反射为空/接触发飘/锯齿/溢光/画面太锐太干：cubemap IBL+接触 AO+SSAO+DOF+bloom+暗角颗粒+FXAA+可选黑洞透镜扭曲/冲击帧反相色差（opt-in 默认关，§1.11/§54）；测:particle-post 79
+- systems/specular-aa @approx — 高光闪烁/低粗糙法线细节跳/远处材质发平：法线方差→粗糙度，onBeforeCompile 串联注入
+- systems/taa-system @approx — 时域闪烁/边缘爬行/细杆虚线/运动锯齿：Halton jitter+深度重投影+方差钳制，HDR 累积替代 RenderPass；FXAA/MSAA 二选一
+- systems/shadow-system @bound — 阴影硬边/接触影无方向/penumbra：PCSS 变半径软影+半径标定；接触贴片转发 contact-patch
+- systems/contact-patch @bound — 方向接触影唯一主实现（shadow/lighting 两版合并，后者 deprecated 转发）：投影扫掠+penumbra+头浓尾淡，合并 N 件 1 draw
+- systems/csm-system @approx — 大场景阴影糊/远景无影/影边游泳/近景影台阶：CSM 级联+texel snapping+稳定包围球+逐级 bias，半径>60m 或 texel>2cm 启用；与 PCSS 二选一
+- systems/ltc-system @approx — 窗光高光圆点/灯带形态假/室内反射窗错位：RectAreaLight 窗/灯带/柔光箱+强度分账+探针盒投影；无阴影，仅 Standard/Physical
+- systems/gtao-system @approx — 墙根檐下均匀灰/AO无方向/彩墙不染色：地平线遮蔽+bent normal+多反弹染色，半分辨率上采样，post ao:'gtao' 替代 SSAO
+- systems/ssr-system @approx — 湿地面无倒影/抛光桌面反射缺席/反射边缘拉伸：深度步进+粗糙掩码+mip 模糊+IBL 回退，post ssr 默认关
+- systems/ssgi-system @approx — 近场反弹缺席/红墙旁地面不染色/间接光洗白：地平线切片反弹+能量重分配+探针分账，半分辨率累积，post ssgi 默认关
+- systems/lighting2d @bound — 2D光照/sprite法线/alpha浮雕/金币按钮立体感/面积光半影/RC·HRC：纯 JS CPU oracle（剖面法线三核+RNM+EDT/JFA+直接光分账+解析可见率+fluence 合并+RC/HRC 估算，spec/lighting-2d）；测:lighting2d/held-out 移动光帧（包外）/未独立盲评；GPU/真机 PARTIAL/BLOCKED
+- systems/weather-system @approx PARTIAL — 天气/下雨/下雪/起雾/暴风雨/闪电/昼夜交替/四季/地面湿了/积雪：单一状态源八预设六通道+历史通道+太阳几何+降水/雾团/闪电五层各 1 draw+锋面场+云影/高度雾（spec/weather-system）；测:weather-system/已实渲标定 2026-12-17/未独立盲评；天空外观仍 skybox，氛围粒子仍 particle-system
+- systems/volumetric-cloud @approx PARTIAL — 体积云/积云/层云/穿云/云体自阴影：单层 slab raymarch（coverage remap+侵蚀/Beer-Lambert+多重散射+双瓣 HG+powder/时序重投影，CPU-GLSL 同公式）；测:volumetric-cloud/已实渲标定 2026-12-18/未独立盲评；天气状态与云影仍 weather-system，天空 skybox 勿叠双天，slab 雾 thickness-volume
+- systems/water-system @approx — 水面/池/湖/河/水下主推：四场+光学（Fresnel/Beer/焦散+色散/泡沫三源/岸线软边/HG/波峰透光/Snell 窗/水下光场）；真平面倒影改 reflector，降格近似 presets/water
+- systems/ocean-system @approx PARTIAL — 海洋/海面/涌浪/白浪/波峰透光/海平线：FFT 谱三级联+双列海况+choppiness/lean+泡沫 Monahan 标定+Jerlov 透光+径向地平线（spec/water-rendering §19）；测:ocean-system/已实渲标定 2026-12-17/未独立盲评，CPU 参考非 GPU 实时；池塘岸线仍 water-system，真倒影 reflector
+- systems/ocean-gpu @approx PARTIAL — 海洋GPU实时/开阔海面帧率：WebGL2 蝶形 IFFT 移植 ocean-system 谱/级联/泡沫/Jerlov，泡沫自动标定（同上 §19）；测:ocean-gpu/已实渲标定 2026-12-18/未独立盲评；CPU 参考与径向地平线仍 ocean-system，池塘岸线 water-system
+- systems/swash-system @approx PARTIAL — 近岸冲流/爬滩退水/湿沙痕/沙滑塌侵蚀/挖倒塑形：浅水面干湿+松弛带双涌浪+泡沫输运+沙 Culmann 滑塌+MPM 输沙+体积工具（spec/swash-system）；测:swash-system/实渲（包外 validation/swash-20261218）/未独立盲评，CPU 参考非 GPU 实时；开阔海面仍 ocean-system，池塘解析仍 water-system
+- systems/swash-detail @approx PARTIAL — 冲流深入：前锋重建/detail bank/transit 账本/石周冲刷/rills（同上 §10）；测:swash-detail/实渲（包外 validation/swash-deep-20261218/detail）/未独立盲评
+- systems/swash-foam-sea @approx PARTIAL — 冲流泡沫 lace 气泡光学+缓坡远海场（同上 §11）；测:swash-foam-sea/实渲（包外 validation/swash-deep-20261218/foam-sea）/未独立盲评，512m 全域未实测
+- systems/swash-audio @approx PARTIAL — 冲流模拟音频：8 扇区探针+六频带双耳合成（同上 §9）；测:swash-audio/量测（包外 validation/swash-deep-20261218/audio）/未独立盲评，听感 UNVERIFIED；通用音景 audio-scape
+- detail/caustic-grid @approx PARTIAL — 焦散能量网格：deposit/高斯核守恒/失效键/直射焦散分账；测:camellia-kernels/held-out 实渲（包外 validation/camellia-20261219）/未独立评审，真 GPU UNVERIFIED
+- detail/planar-reflection @approx PARTIAL — 平面反射纯核：反射矩阵/湿润 mip/坡度扰动 UV/Fresnel/RT 预算；测:vitrine-kernels/held-out 示意（包外 validation/vitrine-20261219）/未独立评审，真 GPU UNVERIFIED；真倒影原语仍 reflector
+- systems/vegetation-system @approx — 竹林/叶/树冠/植被：花/灌木/阔叶/针叶/垂柳/睡莲/芦苇+密度散布，bambooGeo 竹节；叶材质 material-router
+- systems/canopy @approx PARTIAL — 叶幕成墙/森林林隙/天空窗口/逆光透叶/林下光斑光束：六级层级+空隙四类+canopyMetrics+tau 场三用（光斑/干光/光束）+LOD 子集（spec/canopy-system）；测:canopy/实渲对照/未独立盲评；单株 forms/tree，层塔 forms/pine，低模 vegetation-system
+- systems/grass-system @approx — 草/草原/草簇/草地尖刺：Bezier 叶+相机锚定实例网格+风/SSS/根 AO；近景簇 forms/grass-clump
+- systems/environment-field @approx PARTIAL — 环境场单一事实源：高度/坡度/距水/tau/湿度/散布势+channels/墙脚·路径·背风势工厂（spec/ground-contact-system）；测:ground-contact/实渲自盲（包外 validation/ground6-20261218）/非真独立评审，GPU UNVERIFIED
+- systems/ground-contact @approx PARTIAL — 地面单色平/树岩插地/水岸硬切/落叶苔藓碎石散布：多尺度地表+heightFn 位移+板根接触+水位湿带/pathBand+环境散布（kinds 可注入），dose=0 bypass（同上）；测:ground-contact/实渲自盲（同上）/非真独立评审，GPU UNVERIFIED；方向接触影仍 contact-patch，剖面地形 detail/section-terrain
+- detail/instance-gradient @bound — 散布均匀/复制感：焦点密远疏
+- detail/vegetation-audit @bound — 植被复制锥/同绿/果冻风：簇密度+色差+投影 LOD+风去相关
+- detail/section-terrain @bound — diorama地形/浮岛块：草顶+地层剖面
+- systems/dune-dust @approx PARTIAL — 沙丘/沙漠脊线/沙尘暴/尘墙：非对称剖面迎风缓背风陡+蜿蜒脊线+尘墙粒子/slab（spec/coverage-gaps §3）；测:coverage-gaps/已实渲标定 2026-12-17/盲评不摘（天空竖直硬缝待修，spec/evidence-ledger §9）

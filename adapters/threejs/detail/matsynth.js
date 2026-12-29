@@ -157,3 +157,170 @@ export function seamHideAudit({idGrid,darkness,knotsAcross=0}){
  return{leadCells:lead,leadInDarkShare:lead?leadDark/lead:0,
   detailTier:knotsAcross>=200?'full':knotsAcross>=80?'reduced':'coarse',
   pass:lead>0};}
+
+// --- 2026-12-28 Mapsynth increment (renamed upstream, micro/holo layer) ---
+// 11. Micro-stat fingerprint: slope moments (kurtosis separates flat facets
+// + sharp edges from uniform undulation at equal mean slope), azimuth/tilt
+// histograms, height quantiles, octave slope-variance cascade, Minkowski
+// triple (area/perimeter/Euler) per threshold. Height normalised before
+// quantiles/Minkowski: absolute relief is NOT in the fingerprint and must
+// be carried separately. No albedo/metal/glint: geometry statistics only.
+export function microStatFingerprint({heights,size,roughness=null}={}){
+ if(!Array.isArray(heights)||!Number.isInteger(size)||size<4||heights.length!==size*size)bad('heights grid');
+ heights.forEach((v,i)=>fin(v,'height'+i));
+ const at=(x,y)=>heights[((y+size)%size)*size+((x+size)%size)];
+ const sx=[],sy=[],mag=[];
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const gx=(at(x+1,y)-at(x-1,y))/2,gy=(at(x,y+1)-at(x,y-1))/2;
+  sx.push(gx);sy.push(gy);mag.push(Math.hypot(gx,gy));}
+ const moments=a=>{const m=mean(a),v=mean(a.map(t=>(t-m)**2)),sd=Math.sqrt(v);
+  const sk=sd>0?mean(a.map(t=>((t-m)/sd)**3)):0,ku=sd>0?mean(a.map(t=>((t-m)/sd)**4)):0;
+  return{mean:m,sd,skew:sk,kurtosis:ku}};
+ const az=new Array(16).fill(0),tilt=new Array(8).fill(0);let wsum=0;
+ for(let i=0;i<mag.length;i++){const w=mag[i];wsum+=w;
+  if(w>0){const a=Math.atan2(sy[i],sx[i]);az[Math.floor(((a+Math.PI)/(2*Math.PI))*16)%16]+=w;}
+  tilt[Math.min(7,Math.floor(Math.atan(mag[i])/(Math.PI/2)*8))]++;}
+ if(wsum>0)for(let i=0;i<16;i++)az[i]/=wsum;
+ for(let i=0;i<8;i++)tilt[i]/=mag.length;
+ const lo=Math.min(...heights),hi=Math.max(...heights),span=hi-lo||1;
+ const norm=heights.map(v=>(v-lo)/span);
+ const quantiles=[0,.125,.25,.375,.5,.625,.75,.875,1].map(q=>pct(norm,q));
+ const minkowski=[.2,.35,.5,.65,.8].map(t=>{
+  let area=0,perim=0,euler=0;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const c=norm[y*size+x]>=t?1:0;area+=c;
+   if(c!==(norm[y*size+(x+1)%size]>=t?1:0))perim++;
+   if(c!==(norm[((y+1)%size)*size+x]>=t?1:0))perim++;
+   // Euler via 2x2 toroidal patterns: +1 convex corner, -1 saddle pair
+   const p=[c,norm[y*size+(x+1)%size]>=t?1:0,norm[((y+1)%size)*size+(x+1)%size]>=t?1:0,norm[((y+1)%size)*size+x]>=t?1:0];
+   const k=p.reduce((s,v)=>s+v,0);
+   if(k===1)euler+=0.25;else if(k===3)euler-=0.25;
+   else if(k===2&&(p[0]===p[2]))euler-=0.5;}
+  return{threshold:t,area:area/(size*size),perimeter:perim/(size*size),euler};});
+ // Octave cascade: slope variance after 2x box downsamples (toroidal).
+ const octaves=[];let grid=heights.slice(),n=size;
+ for(let o=0;o<4&&n>=4;o++){const s=[];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const g=(grid[y*n+(x+1)%n]-grid[y*n+(x-1+n)%n])/2;s.push(g);}
+  const m=mean(s);octaves.push(mean(s.map(v=>(v-m)**2)));
+  const half=n>>1,next=new Array(half*half);
+  for(let y=0;y<half;y++)for(let x=0;x<half;x++)
+   next[y*half+x]=(grid[2*y*n+2*x]+grid[2*y*n+2*x+1]+grid[(2*y+1)*n+2*x]+grid[(2*y+1)*n+2*x+1])/4;
+  grid=next;n=half;}
+ let rough=null;
+ if(roughness){roughness.forEach((v,i)=>fin(v,'rough'+i));
+  const m=mean(roughness);rough={mean:m,sd:Math.sqrt(mean(roughness.map(v=>(v-m)**2)))};}
+ return{slopeMag:moments(mag),slopeX:moments(sx),slopeY:moments(sy),
+  azimuth:az,tilt,quantiles,minkowski,octaves,roughness:rough,
+  reliefSpan:span,hasAlbedo:false,absoluteReliefInFingerprint:false};}
+// Distance: hand weights are a starting gear, not perceptual truth.
+// Any non-finite field => maximal distance, never a perfect match.
+export function microStatDistance(a,b){
+ const flat=f=>[f.slopeMag.mean,f.slopeMag.sd,f.slopeMag.kurtosis,
+  ...f.azimuth,...f.tilt,...f.quantiles,...f.octaves,
+  ...f.minkowski.flatMap(m=>[m.area,m.perimeter,m.euler])];
+ const fa=flat(a),fb=flat(b);
+ if(fa.some(v=>!Number.isFinite(v))||fb.some(v=>!Number.isFinite(v)))
+  return{distance:Number.MAX_VALUE,pass:false,reason:'non-finite field'};
+ const hist=(x,y)=>x.reduce((s,v,i)=>s+Math.abs(v-y[i]),0)/2;
+ const parts={
+  slope:Math.abs(a.slopeMag.mean-b.slopeMag.mean)+Math.abs(a.slopeMag.sd-b.slopeMag.sd)
+   +Math.abs(Math.log1p(a.slopeMag.kurtosis)-Math.log1p(b.slopeMag.kurtosis)),
+  azimuth:hist(a.azimuth,b.azimuth),tilt:hist(a.tilt,b.tilt),
+  quantiles:mean(a.quantiles.map((v,i)=>Math.abs(v-b.quantiles[i]))),
+  octaves:mean(a.octaves.map((v,i)=>Math.abs(Math.log((v+1e-12)/(b.octaves[i]+1e-12))))),
+  minkowski:mean(a.minkowski.map((m,i)=>Math.abs(m.area-b.minkowski[i].area)
+   +Math.abs(m.perimeter-b.minkowski[i].perimeter)/4
+   +Math.abs(Math.sign(m.euler)-Math.sign(b.minkowski[i].euler))))};
+ const distance=parts.slope+parts.azimuth+parts.tilt+parts.quantiles
+  +0.5*parts.octaves+parts.minkowski;
+ return{distance,parts,weightsAreStartingGear:true,provesLookAlike:false};}
+// 12. Band-limited detail: keep(w,px) smoothstep between 1px and 3px;
+// a layer contributes keep(fine)-keep(coarse); vanished slope variance
+// folds into roughness (r^4+var)^(1/4), never just disappears.
+// px must carry anisotropy (major/minor) at grazing angles; scalar px
+// is declared, not silently accepted as sufficient.
+export function keepBand(width,px){fin(width,'width');fin(px,'px');
+ if(width<=0||px<=0)bad('width/px positive');
+ const t=clamp01((width/px-1)/2);return t*t*(3-2*t);}
+export function bandLayerAudit({layers,px,pxMinor=null,roughBase=0.6}={}){
+ if(!Array.isArray(layers)||!layers.length)bad('layers');
+ fin(px,'px');let lostVar=0;const rows=layers.map(l=>{
+  fin(l.width,'layer width');fin(l.slopeVar??0,'slopeVar');
+  const keep=keepBand(l.width,px);
+  const coarse=l.coarseWidth?keepBand(l.coarseWidth,px):0;
+  lostVar+=(1-keep)*(l.slopeVar??0);
+  return{width:l.width,keep,band:keep-coarse,owner:l.owner??null};});
+ const rough=Math.min(1,(roughBase**4+lostVar)**0.25);
+ const unowned=rows.filter(r=>!r.owner).length;
+ return{rows,lostVar,roughness:rough,roughnessRose:rough>=roughBase,
+  anisotropicDeclared:pxMinor!==null,unownedLayers:unowned,
+  pass:unowned===0};}
+// 13. Point-sample contract audit: unified edge-distance sign convention
+// and glint semantics must be declared; undeclared = not cross-engine.
+export function holoSampleAudit(s={}){
+ const missing=[];
+ for(const k of['albedo','normal','roughness','metalness','heightM','edgeDist','openness','glint','layerId'])
+  if(s[k]===undefined)missing.push(k);
+ const finite=['roughness','metalness','heightM','edgeDist','openness','glint']
+  .every(k=>s[k]===undefined||Number.isFinite(s[k]));
+ const rangeOk=(s.roughness===undefined||(s.roughness>=0&&s.roughness<=1))
+  &&(s.metalness===undefined||(s.metalness>=0&&s.metalness<=1))
+  &&(s.openness===undefined||(s.openness>=0&&s.openness<=1));
+ return{missing,finite,rangeOk,
+  edgeSignDeclared:s.edgeSign==='inside-negative'||s.edgeSign==='inside-positive',
+  glintDeclared:s.glintKind==='density-proxy'||s.glintKind==='view-dependent',
+  pass:missing.length===0&&finite&&rangeOk
+   &&(s.edgeSign==='inside-negative'||s.edgeSign==='inside-positive')
+   &&(s.glintKind==='density-proxy'||s.glintKind==='view-dependent')};}
+// 14. Closed-loop fit skeleton: log-axis scale params, bounds scale with
+// tile size, monotone acceptance only, residual split reported. Colour
+// term required: geometry-only distance can shrink while look worsens.
+export function microFitAudit({steps=[],hasColourTerm=false,prototypeScanFirst=false}={}){
+ let monotone=true;
+ for(let i=1;i<steps.length;i++)if(steps[i].distance>steps[i-1].distance+1e-12)monotone=false;
+ const logAxis=steps.every(s=>s.scaleParamsOnLogAxis!==false);
+ return{monotone,logAxis,hasColourTerm,prototypeScanFirst,evals:steps.length,
+  pass:monotone&&logAxis&&hasColourTerm&&prototypeScanFirst&&steps.length>0};}
+// 15. Micromesh: tolerance is a knob, not an error guarantee (midpoint
+// criterion cannot bound interior error). Require measured max error,
+// boundary texel alignment, edge-band forced refinement, cluster caps.
+export function micromeshAudit({tolerance,measuredMaxError,boundaryAligned=false,
+ edgeBandRefined=false,clusterVerts=64,clusterTris=64}={}){
+ fin(tolerance,'tolerance');fin(measuredMaxError,'measuredMaxError');
+ return{tolerance,measuredMaxError,
+  errorRatio:tolerance>0?measuredMaxError/tolerance:Infinity,
+  withinTolerance:measuredMaxError<=tolerance,
+  boundaryAligned,edgeBandRefined,clusterVerts,clusterTris,
+  pass:measuredMaxError<=tolerance&&boundaryAligned&&edgeBandRefined
+   &&clusterVerts<=64&&clusterTris<=64};}
+// 16. Distill policy: reference scans become provenance-tagged statistics
+// only; licence whitelist; raw assets never enter the pack.
+export function distillPolicyAudit({licence,source,rawAssetIncluded=false,
+ warningsRecorded=false}={}){
+ const ok=['CC0','CC-BY','MIT','MPL-2.0','Apache-2.0'].includes(licence);
+ const academicOnly=licence==='academic-noncommercial';
+ return{licenceOk:ok,academicOnly,hasSource:!!source,rawAssetIncluded,
+  warningsRecorded,
+  pass:ok&&!!source&&!rawAssetIncluded&&warningsRecorded};}
+// 17. Preset honesty: scores expose template/scale mismatch; a preset
+// without engine version + parameter hash silently changes meaning when
+// defaults move. Storage bytes and degrees of freedom reported apart.
+export function presetHonestyAudit({lumaDb,slopeDb,engineVersion=null,
+ paramHash=null,storedNumbers=0,degreesOfFreedom=0}={}){
+ fin(lumaDb,'lumaDb');fin(slopeDb,'slopeDb');
+ const mismatch=lumaDb>6||slopeDb>6;
+ return{mismatch,versioned:!!engineVersion&&!!paramHash,
+  storedNumbers,degreesOfFreedom,
+  pass:!mismatch&&!!engineVersion&&!!paramHash};}
+// 18. CPU/GPU twin audit: outlier rate, not mean; tolerance must be
+// derivable from quantisation step. Software renderer proves agreement,
+// never speed.
+export function gpuTwinAudit({diffs,tolerance,quantStep=null,renderer='hardware'}={}){
+ if(!Array.isArray(diffs)||!diffs.length)bad('diffs');
+ fin(tolerance,'tolerance');
+ const outliers=diffs.filter(d=>Math.abs(d)>tolerance).length;
+ return{outlierRate:outliers/diffs.length,samples:diffs.length,
+  toleranceDerivable:quantStep!==null&&tolerance>=quantStep/2,
+  provesSpeed:renderer==='hardware',
+  pass:outliers/diffs.length<=0.01&&quantStep!==null};}

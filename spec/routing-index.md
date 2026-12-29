@@ -37,7 +37,7 @@
 | 植物器官 ID/语义纹理/生态分布 | spec/plant-semantic-assets.md | systems/vegetation-system |
 | 风格锁/水墨/绘本/低多边形/风格实例 | spec/artistic-assets.md、spec/style-recipes.md | detail/style-unity |
 | PCB/面板刻字/线缆/散热/科技密度 | spec/tech-detail.md | systems/tech-detail-system |
-| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R107） | detail/density-budget + tools/density-gate.mjs |
+| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R111） | detail/density-budget + tools/density-gate.mjs |
 | 形体团块/交界生硬/UV 扭曲/LOD/散布均匀/变形 | spec/geometry-theory.md | detail/geometry-kernels、detail/sparse-solver、forms/sdf-form、forms/* |
 | 材质闪烁/掠射不亮/远处发平/白炉/大场景阴影 | spec/graphics-foundations.md | detail/render-kernels、systems/specular-aa、systems/taa-system、systems/csm-system、systems/ltc-system、systems/gtao-system、systems/ssr-system、systems/ssgi-system |
 | draw 凑不下/剔除/透明穿插/滑步/帧账 | spec/engine-architecture.md、spec/perf-tiers.md §3/§7 | systems/scene-merge（先分档后冻结）、systems/lod-system、detail/engine-kernels、detail/pipeline-kernels、detail/perf-budget |
@@ -134,7 +134,7 @@
 | 可变速率光追预算账/历史累积/可重光照高斯配对 | spec/vrrt-mechanisms.md | detail/vrrt |
 | 风格化水九look/焦散变泡沫网格裂缝/浮盖/像素水/熔岩冰沼泽水 | spec/stylized-water-mechanisms.md | detail/stylized-water |
 | 舒适水/解析碎浪上涌/携带泡沫/蕾丝泡沫/风区强制/尾流预算/多水体 | spec/cozywater-mechanisms.md | detail/cozywater |
-| 形成过程材质/树皮开裂沉积节理/语义副产品/贴图栈oracle/参考拟合/整块切面/足迹平均/sun-time/描摹压缩/事件地面/面板制造构图 | spec/matsynth-mechanisms.md | detail/matsynth |
+| 形成过程材质/树皮开裂沉积节理/语义副产品/贴图栈oracle/参考拟合/整块切面/足迹平均/sun-time/描摹压缩/事件地面/面板制造构图/微观统计指纹/带限细节/蒸馏政策 | spec/matsynth-mechanisms.md | detail/matsynth |
 | 水实验室分层开关 DAG/拆解巡游/双求解器同源/泡沫含气历史†（只读 README） | spec/water-lab-mechanisms.md | detail/water-lab |
 | 品味流程三旋钮/单方向纪律/逐机位参考/固定机位检查/slop 清单 | spec/world-taste-mechanisms.md | detail/world-taste |
 
@@ -163,6 +163,9 @@
 | 上游增量判定/步态滑步/参考帧预算/切面称重同场/空壳证据升级 | spec/absorb-parallel-upstream-mechanisms.md（PARTIAL） | detail/absorb-parallel-upstream |
 | 路由误触发/资产裸名/花纹斑纹占比失控/机制写了走不到 | spec/detail-polish.md R2+R81 | detail/base-parallel-wiring（routePlan/patternRGBAFixed/wiringAudit）、detail/routing-precision、detail/pattern-texture（本体移植待用户点头） |
 | 评测能不能真跑/评审独立性/盲评翻转/指标防刷分/结论封顶 | spec/eval-parallel-mechanisms.md（PARTIAL） | detail/eval-parallel-gates |
+| 多尺度形体/结构拓扑支撑连接/几何交界穿插悬浮/材质距离响应/环境耦合湿尘磨氧/透射薄膜次表面各向异性/光照层次/自然分布聚集竞争 | spec/generation-quality-mechanisms.md（PARTIAL） | detail/generation-quality、detail/structure-runtime、detail/material-light-runtime、detail/distribution-runtime |
+| 评审意见定位到对象区域/多视角结构诊断/材质灯光曝光根因判别/修复策略单变量/局部修复保护焦点构图/候选选优校准 | spec/visual-diagnosis-loop-mechanisms.md（PARTIAL） | detail/visual-diagnosis-loop、detail/diagnosis-executor |
+| 独立测试集冻结防泄漏/等预算四组对照/完整场景GPU帧时测量 | spec/eval-freeze-four-arm-mechanisms.md（PARTIAL） | detail/eval-freeze、detail/four-arm-eval、detail/eval-runner、detail/scene-gpu-account |
 
 | 灯/窗/发光核心层级/呼吸光 | spec/color-and-light.md | helpers/emissive-ladder |
 | 弹性杆/绳索扭转/发丝弹簧/螺旋缠绕 | spec/codevember-mechanisms.md | systems/der-rod |
@@ -214,7 +217,7 @@
 
 ## 参考文件
 
-逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R107）。
+逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R111）。
 
 目录与工具（开工常用；systems/contact-patch、detail/motion-beat、detail/final-audit 单测 tests/final-audit-motion-contact.test.mjs）：
 

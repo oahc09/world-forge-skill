@@ -1,0 +1,52 @@
+# 材质、表面与同段 detail 纯核（asset-index 详情分册）
+
+材质路由、四组材质类、透明/厚度/建筑/科技/组织等材质系统，表面与水体样式纯核，反射与水预设，以及原「材质与表面」段尾的剪影、导演、技能评估、体积与材质标定等 detail 纯核，逐件详情。机制以各行所指 spec/ 为准；PARTIAL 三格、计数与同步口径见 catalog/asset-index-detail.md。
+
+- materials/material-router @approx — 材质不匹配/平色块面/不知用什么材质/金属青铜铬铜/木屏风长椅/配角太饱和抢hero：44类匹配（matchMaterial+makeMaterial+tileMeters 标定+visibilityAudit）；染色发暗 opts.targetColor（旧 color 是乘子）/desaturate/saturationAudit；金属反射配 filament-system/lighting makeEnvIBL
+- materials/nature @approx — 自然10类（天空/草/冰/雪/水/叶/沙/泥/石/木）程序化场，同源派生三图+AO
+- materials/built @approx — 建筑12类（墙/砖/瓦/混凝土/沥青/大理石/金属/锈/玻璃/塑料/橡胶/陶瓷）同上，含 tile variant 与 metal F0 色表
+- materials/organic @approx — 有机10类（织物/皮肤/毛发/兽毛/皮革/纸/羽毛/骨/贝壳/蜡玉）同上，含 tent 面板缝 variant 与饱和保护
+- materials/extended @approx — 宝石/碳纤维/车漆/眼睛/牙齿/指甲/果皮/油膜/肥皂泡/丝绸/天鹅绒/牛仔扩展 12 类+SSS五预设+分层风化 layeredWeathering+背光透射 translucencyTerm（2026-12-22 PBR全覆盖，Filament参数口径）；测:material-extended
+- detail/filament-brdf @bound — BRDF能量账/白炉超能/扩展瓣分账(sheen/clearcoat方向反照率LUT双程衰减)：Filament模型族纯核（GGX/Smith相关/Kelemen清漆/Charlie绒面/aniso GGX/wrap SSS/薄膜Airy/Cauchy色散/Beer/Burley剖面/毛发双带）+evaluateFilamentBRDF+furnaceIntegral方向反照率积分（spec/material-extensions §9）；测:filament-brdf
+- detail/openpbr @bound PARTIAL — 材质跨引擎对不上/粉体掠射平/金属边缘过亮/有色清漆不染色/清漆下变暗/薄壁纸叶透光：OpenPBR 补瓣纯核（EON 粗糙漫反射/F82 金属边缘/coat 吸收+变暗+粗糙化+TIR 修正/specular_weight IOR 调制/SSS·透射体积系数/Abbe 色散/薄壁/层权重树/Filament 双向转换带 lossy 清单，spec/openpbr-mechanisms，ASWF 规范只读原创实现）；测:openpbr 22项/未实渲未独立评审
+- systems/pbr-texture @bound — 法线/粗糙度/AO贴图/材质发平：高度场→三图，替 bumpMap=彩色 map
+- systems/filament-system @bound — 材质发暗/漏光/曝光随手/金属色假：f0 查表+specAO/horizon+EV 标定+白炉
+- systems/transparent-system @approx — 玻璃/穹顶/瓶/杯/棱镜/宝石/冰/透镜/透明：真透射 16 预设+壁厚器皿/液体多层+棱镜光谱扇+焦散光池+条光
+- systems/material-identity @approx — 冰墙/雪/月材质身份+嵌套器皿真透射：三图同源身份场+嵌套透射纪律+亮度守卫（spec/transparent-media 末节）；盲评 ice 平/glass 输，不叠终版
+- systems/thickness-volume @approx — 玉石/树脂/冰片/蜡/蜂蜜厚度透射（厚度场+Beer+亮度守卫；玻璃器皿仍 transparent-system）；森林冠层/云雾/舞台光雾体积介质 volume（密度场+slab 层叠，单层 alpha≤0.22；离散粒子仍 particle-system）
+- systems/building-material-system @approx — 建筑材质：挂板/灰泥/砖/瓦/木构/石基/窗棂 glassWindow/金属/墙根积尘/树冠，tile 标定；形体 forms/building
+- systems/tech-detail-system @approx — PCB/主板/走线/芯片/机箱/面板刻字/线缆/散热鳍片/科技细节：布线/引脚/刻字/线缆/鳍片五链审计，densityPlan
+- systems/tissue-system @approx — 皮肤塑料/耳不透光/无血色/毛发钢丝刷/羽毛不变色/鳞片瓷砖：SSS+背光透射/黑色素×血红蛋白/毛流场/羽序+iridescence/叠瓦鳞片（spec/biological-assets §13）
+- detail/pattern-texture @bound — 锦鲤斑纹/鱼鳞/樱瓣/羽纹：baseColor 花纹层；测:pattern-texture（直引锁定 fbm 归一已知缺陷现状，黑占 67–91% 未修，见 spec/detail-polish R2）
+- detail/uv-pole @bound — 球面贴图极点挤压/接缝：藏面/立方体 UV/三平面
+- detail/material-effects @bound PARTIAL — 敌人消失无边/轮廓不亮/快速外观预览/水流条纹跳变/岩石 UV 拉伸/油膜无彩：溶解切除+存活侧边/菲涅尔边光/MatCap 程序捕获/流向双相位/三平面采样/薄膜干涉六纯核+declare 审计（spec/gamedev-material-mechanisms，csdjk/GameDev-AI MIT 只学机制原创实现）；测:material-effects 16项/实渲 validation/gamedev-material-20261221/未独立评审;2026-12-22深挖:NaN fail-closed+薄膜改Airy物理反射率(旧sin²归一通道和峰值2.89违能量账)+溶解t=1端点+rim补depthTest
+- detail/smooth-normals @bound — 刻面感/硬边发软：角度加权+折痕角
+- detail/surface-relief @bound — 法线无感/塑料面/texel不一：起伏分档+频率三带+密度统一
+- detail/detail-audit @bound PARTIAL — 机制齐画面平/平涂大面/接触发飘/色彩硬切：像素审计纯核（边缘密度/微纹理中位/平涂块占比/过渡:硬边比/接触压暗比，主体裁框防负空间误判，spec/detail-polish R31）；测:detail-audit 5项/10例基线 validation/detail-polish-20261222/未独立评审
+- detail/water-body @bound — 水面平涂蓝/泡沫牛奶：菲涅尔+Beer 深度+色散波谱（与 water-system 光学核分工）
+- detail/water-style @bound PARTIAL — 风格化水无量化/湿边压暗/雨环无定量：色带量化+行进泡沫线+湿面三态+雨环密度+Cox-Munk闪光+water declare门（spec/water-rendering §20）；测:scale-water-color/未独立评审;2026-12-22深挖:色带value越界修+湿面数值连续化+Cox-Munk双分量+declare全字段表
+- detail/water-heightfield @bound PARTIAL — 解析波无耦合状态/焦散不同步：波动方程高度场(h/v状态+CFL+边界声明)+冲量/排开体积耦合+微分面积焦散C2.5+Snell/TIR解析折射（spec/water-rendering §21，evanw/webgl-water 机制提炼原创实现）；测:water-heightfield 19项/未独立评审;2026-12-22深挖:边界三态全实现+零均值冲量防净动量漂移+离散能量账+边缘法线斜率修+参数fail-closed
+- detail/water-lab @approx PARTIAL — 分层拆解与双求解器账:开关DAG记忆/巡游一步一层/模拟视图分离/双求解器同源镜像/溅水体积/折射偏移/焦散近似声明/泡沫含气/喷雾片到滴/尺度分离/机位对照(spec/water-lab-mechanisms,dxu/water-shader-lab MIT只读原创);测:water-lab 10项/未实渲
+- detail/cloth-lab @approx PARTIAL — 垂坠参考工作室账:XPBD子步不变/系带释放/裁切拓扑撤销/透肤denier-Fresnel/morph-SDF同步/多pass对齐/本地导入隐私/棚光隔离(spec/cloth-lab-mechanisms,aronhy/clothlab-3d专有只读README原创);测:cloth-lab 8项/未实渲
+- detail/silhouette-anchor @bound PARTIAL — 主体团块/等距齿/散布充数:六类主体各5比例锚点(estimated只记比例)+剪影门(占幅/三级起伏/等距齿/负空间)+语义预算(10语义件散布<=20%)(spec/silhouette-anchor-mechanisms,原创);测:silhouette-anchor 7项/未实渲,held-out剪影盲评未真跑
+- detail/stunning-pipeline @approx PARTIAL — 程序化材质平/构图无锚:参考构图+CC0真实PBR/HDRI+盲选判定纯核(blindVerdict/pipelineAudit)(spec/stunning-pipeline-mechanisms,blind3用户盲选3/3);测:stunning-pipeline 5项/样本小单评审非真GPU
+- detail/world-director @bound PARTIAL — Ada/Opus机制在包里生成时查不到:六导演意图路由(编辑保全/导演力/乐谱卡点/身份守恒/世界复用/惊艳默认)→必读规格/必组装纯核/declare必填+计划审计fail-closed,复用film-score/stunning-pipeline本体判定(spec/world-director-mechanisms);测:world-director 12项/未实渲
+- detail/astra-studio @bound PARTIAL — 规则膨胀/档位乱选/上下文爆/长跑烧钱/静帧骗人:规则审计KEEP/TEST/CUT安全单列+effort阶段路由+上下文悬崖交接+缓存前缀冻结+看片QA五查第二遍停机+persistent准入转向+brief七问(spec/astra-studio-mechanisms,@imryven长文提炼原创);测:astra-studio 9项/未真跑
+- detail/skill-eval @bound PARTIAL — 技能自评:规格重复孤儿审计/装载预算对宿主上限/配对增益账/合成题集门/目录分母快照(spec/skill-eval-mechanisms,NVIDIA SkillEvaluator方法原创,Tier2/3未跑);测:skill-eval/未实渲/未独立评审
+- detail/frost-shatter @bound PARTIAL — 冰封人物破冰:覆盖序脸最后/壳厚剪影/胸口裂源传播/裂纹分级/碎片守恒/揭示同步/残霜半衰/四态重置(spec/frost-shatter-mechanisms,原站空壳源码未逐行深读按公开描述原创);测:frost-shatter 8项/未实渲
+- detail/cozywater @approx PARTIAL — 舒适水:解析碎浪列/携带泡沫图/蕾丝秩场/calm派生/涟漪色散重组/风区强制/CPU-GPU孪生/多水体所有权/岸线一图三用/尾流预算轨迹/偶极patch(spec/cozywater-mechanisms,LeanEntropy/cozywater MIT只读原创;strata/quartz两站BLOCKED登记);测:cozywater 11项/未实渲
+- detail/matsynth @approx PARTIAL — 形成过程材质:年龄开裂/沉积层序/节理T交点/语义副产品/栈一致性oracle/谱距分位校准拟合分阶段/整块切面burn-wet/足迹平均近远恒定/雪光学/sun-time间隔/描摹双网/事件脏矩形体积守恒/面板相切填充整数收口/接缝藏暗结分辨率(spec/matsynth-mechanisms,xirtus/Matsynth MPL-2.0只读原创);测:matsynth 16项/未实渲
+- detail/stylized-water @approx PARTIAL — 风格化水:look稀疏差分/焦散语义重映射/像素足迹守卫/浮盖清盖/九点波/16tile patch上传/冲击配对/水片应变破裂/深度描边/滑动打断/镜像回退(spec/stylized-water-mechanisms,dxu/wobble-fx MIT只读原创);测:stylized-water 13项/未实渲
+- detail/browser-code-evidence @bound PARTIAL — 浏览器加载代码证据:五档越档/分母先行/运行态标记/未授权镜像禁用/分母冲突并列/能力门/变体分母/目标URL(spec/browser-code-evidence-mechanisms);测:browser-code-evidence 8项/未实渲
+- detail/residen3d @bound PARTIAL — GPU常驻命令包/workgroup聚合剔除/两阶段HiZ/compute光栅三档/状态拆分/ring回退/计时失效/单源双目标/烟花16分型/sprite导出(spec/residen3d-mechanisms);测:residen3d 10项/未实渲
+- detail/vols-gs @approx PARTIAL — 体积SSS有限体积扩散求解/非局部判据/绕数占用归一/面电导/首散射/单散射/菲涅耳透射/传输基/OLAT/分阶段/伴随账(spec/vols-gs-mechanisms);测:vols-gs 11项/未实渲
+- detail/clearwater-fish @bound PARTIAL — 鱼类图鉴:分母/三态/分件/出没/分账/重复/可读(spec/clearwater-fish-mechanisms,空壳只核36种7巨型);测:clearwater-fish 7项/未实渲
+- detail/night-pool @bound PARTIAL — 夜泳池:暗预算/单源耦合/静水/唇高/反射焦散/加载/夜色(spec/night-pool-mechanisms,空壳只核标题);测:night-pool 7项/未实渲
+- detail/filament-lab @bound PARTIAL — 织物实验室:张力同源/破口阈值/复原/消歧/回弹/隔离/环境/反馈(spec/filament-lab-mechanisms,空壳+公开介绍);测:filament-lab 7项/未实渲
+- detail/material-calibration @approx PARTIAL — 材质全开满没重点/高光到处抢戏:六招牌材质(雪/车漆/毛发/皮肤/金属/玻璃)hero/support剂量区间(estimated未对真实照片标定)+招牌规则(每例一极致其余降档)+高光预算(最亮1%质心落主体框)(spec/material-calibration-mechanisms,惊艳计划第3步原创);测:material-calibration 7项/未实渲未独立评审
+- detail/caustics @approx — 水底平涂/无焦散：voronoi 亮网+深度衰减
+- detail/sat-lum @bound — 饱和回收过暗/hiSat差量级/饱和住暗带：饱和×亮度联动（gain 反解+min crush 同轮，satLumVerdict 三判，spec/color-and-light §12）；数值 COUPLED 但盲评 glass 输/pelican 平，不叠终版
+- helpers/reflector @exact — 真平面倒影主推原语，自叠 tint/扰动；一般水面 water-system
+- helpers/envmap-darkband @bound — 降格棚拍窗条档；环境反射主推 lighting makeEnvIBL
+- materials/presets/water @bound — 降格开箱近似（远景/原型）；主推 water-system/reflector
+- materials/presets/water-curtain @approx — 瀑布/水帘
