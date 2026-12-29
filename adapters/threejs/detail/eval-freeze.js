@@ -185,7 +185,16 @@ export function planHashOf(plan) {
   const items = [...(plan?.items ?? [])]
     .map(it => ({ id: it.id, promptHash: it.promptHash,
       stratum: it.stratum, family: it.family ?? null,
-      constraints: it.constraints ?? null }))
+      constraints: it.constraints ?? null,
+      // 指纹/分层细项只在清单带了才进承诺: 旧清单哈希不变,
+      // 新构建器清单改指纹藏近重复同样会让总哈希对不上。
+      ...(Array.isArray(it.shingles)
+        ? { shingles: [...it.shingles].sort() } : {}),
+      ...(Array.isArray(it.keywordHashes)
+        ? { keywordHashes: [...it.keywordHashes].sort() } : {}),
+      ...(it.complexity !== undefined
+        ? { complexity: it.complexity } : {}),
+      ...(it.genre !== undefined ? { genre: it.genre } : {}) }))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return hashCanonical({ items, quotas: plan?.quotas ?? null,
     rubric: plan?.rubric ?? null, thresholds: plan?.thresholds ?? null,
@@ -369,4 +378,302 @@ export function frozenSetAudit(plan, { expectedPlanHash = null,
     planHash: hash.actual, parts, issues, warnings,
     claimCeiling: '只证明清单/承诺/污染账自洽; 题集真独立、真未被看过, '
       + '仍靠包外保管与揭题纪律, 本门无从证明' };
+}
+
+// ---------- 10. 独立题集构建器 (任务 25) ----------
+// 构建器只收包外候选的哈希/分层/约束/指纹; 候选若临时带 prompt
+// 文本, 只在内存里算哈希与指纹, 产物永不回存题面。没有真实独立
+// 题面来源时构建器如实报缺口 (quotaGaps/missingTotal), 绝不编造
+// 题目充数: 凑不齐配额就不发 planHash 承诺, ready=false。
+export const COMPLEXITY_LEVELS = ['simple', 'medium', 'complex'];
+export const GENRE_GROUPS = ['nature-scene', 'architecture-space',
+  'character-creature', 'vehicle-machine', 'vfx-abstract'];
+export const stratumKey = (complexity, genre) => `${complexity}:${genre}`;
+// 目标 100 题配额 (estimated 起始带, 未经真实题源标定): 每题材 20,
+// 简单 25 / 中等 45 / 复杂 30。改配额须在冻结前声明并进 planHash,
+// 不许跑完按已有题倒推配额。
+export const TARGET_100_QUOTAS = Object.freeze(Object.fromEntries(
+  COMPLEXITY_LEVELS.flatMap(c => GENRE_GROUPS.map(g =>
+    [stratumKey(c, g),
+      c === 'simple' ? 5 : c === 'medium' ? 9 : 6]))));
+export function quotaTable100() {
+  const byComplexity = {}, byGenre = {};
+  for (const [s, q] of Object.entries(TARGET_100_QUOTAS)) {
+    const [c, g] = s.split(':');
+    byComplexity[c] = (byComplexity[c] ?? 0) + q;
+    byGenre[g] = (byGenre[g] ?? 0) + q;
+  }
+  return { quotas: { ...TARGET_100_QUOTAS }, byComplexity, byGenre,
+    total: Object.values(TARGET_100_QUOTAS).reduce((a, b) => a + b, 0),
+    note: '配额是冻结前声明的目标构成, 不是已有题数; 无真实独立题源时缺口如实报, 不编题' };
+}
+
+const KW_STOP = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in',
+  'with', 'on', 'at', 'for', 'is', 'are', 'be', 'by', 'as', 'it']);
+export function keywordHashesOf(keywords) {
+  const words = [...new Set((keywords ?? [])
+    .map(k => String(k).trim().toLowerCase()).filter(k => k.length > 0))];
+  return words.map(k => sha256Hex('worldforge-keyword:' + k)).sort();
+}
+// 题面指纹 (包外/内存计算): promptHash + 8 字分片哈希 + 关键词哈希。
+// 关键词取拉丁词 (>=3 字母, 去停用词) 与中文二元组; 只存哈希,
+// 关键词明文同样不进包 (关键词本身就会泄题材细节)。
+export function promptFingerprint(text) {
+  const raw = String(text ?? '');
+  const norm = normalize(raw);
+  const shingles = new Set();
+  for (let i = 0; i + 8 <= norm.length; i++)
+    shingles.add(sha256Hex(norm.slice(i, i + 8)));
+  const keywords = new Set();
+  for (const m of raw.toLowerCase().matchAll(/[a-z][a-z0-9-]{2,}/g))
+    if (!KW_STOP.has(m[0])) keywords.add(m[0]);
+  const cjk = raw.replace(/[^一-鿿]/g, '');
+  for (let i = 0; i + 1 < cjk.length; i++) keywords.add(cjk.slice(i, i + 2));
+  return { promptHash: sha256Hex(raw), shingles: [...shingles].sort(),
+    keywordHashes: keywordHashesOf([...keywords]) };
+}
+
+const jaccard = (a, b) => {
+  if (!a.size || !b.size) return null;
+  let inter = 0;
+  for (const h of a) if (b.has(h)) inter++;
+  return inter / (a.size + b.size - inter);
+};
+// 近重复筛查 (构建期): 题面哈希全等 = 同题硬拒; 同 family 硬标记;
+// 分片 Jaccard 与关键词 Jaccard 加权 (0.6/0.4) 超阈值、或任一单项
+// >=0.8 且同分层, 判"疑似近重复需人工确认", 未确认不许冻结。
+// confirmations: [{a, b, decision:'distinct'|'duplicate', by}]——
+// distinct 须有人署名才清行, duplicate 确认后后题被拒。无指纹
+// 的题判未查清。阈值 estimated 起始带, 未经人工标注样本标定。
+export function nearDuplicateScreen(items,
+  { threshold = 0.6, confirmations = [] } = {}) {
+  const list = items ?? [], pairs = [], unverified = [];
+  const conf = new Map();
+  for (const c of confirmations ?? []) {
+    if (!isStr(c?.a) || !isStr(c?.b)) continue;
+    conf.set([c.a, c.b].sort().join('|'), c);
+  }
+  const fp = list.map(it => {
+    const sh = new Set((it?.shingles ?? []).filter(h => HASH_RE.test(h ?? '')));
+    const kw = new Set((it?.keywordHashes ?? [])
+      .filter(h => HASH_RE.test(h ?? '')));
+    if (sh.size === 0 && kw.size === 0) unverified.push(it?.id ?? '(no-id)');
+    return { sh, kw };
+  });
+  for (let i = 0; i < list.length; i++)
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      const shSim = jaccard(fp[i].sh, fp[j].sh);
+      const kwSim = jaccard(fp[i].kw, fp[j].kw);
+      const combined = shSim === null && kwSim === null ? null
+        : 0.6 * (shSim ?? 0) + 0.4 * (kwSim ?? 0);
+      const exactHash = HASH_RE.test(a?.promptHash ?? '')
+        && a.promptHash === b?.promptHash;
+      const sameFamily = isStr(a?.family) && a.family === b?.family;
+      const sameStratum = isStr(a?.stratum) && a.stratum === b?.stratum;
+      const flagged = exactHash || sameFamily
+        || (combined !== null && combined >= threshold)
+        || (sameStratum && ((shSim ?? 0) >= 0.8 || (kwSim ?? 0) >= 0.8));
+      if (!flagged) continue;
+      const c = conf.get([a.id, b.id].sort().join('|'));
+      const confirmed = exactHash ? 'duplicate'
+        : c?.decision === 'duplicate' ? 'duplicate'
+        : c?.decision === 'distinct' && isStr(c.by) ? 'distinct' : null;
+      pairs.push({ a: a.id, b: b.id,
+        reason: exactHash ? 'exact-prompt-hash'
+          : sameFamily ? 'same-family' : 'fingerprint-similarity',
+        shingleSimilarity: shSim === null ? null : +shSim.toFixed(3),
+        keywordSimilarity: kwSim === null ? null : +kwSim.toFixed(3),
+        combinedSimilarity: combined === null ? null : +combined.toFixed(3),
+        sameStratum, status: confirmed ?? 'needs-human-confirmation',
+        ...(confirmed === 'distinct' ? { confirmedBy: c.by } : {}) });
+    }
+  const pending = pairs.filter(p => p.status === 'needs-human-confirmation');
+  const issues = [];
+  if (pending.length)
+    issues.push(`${pending.length} 对疑似近重复未人工确认: 未确认不许冻结`);
+  if (unverified.length)
+    issues.push(`${unverified.length} 题无分片/关键词指纹: 近重复未查清 (${unverified.join(', ')})`);
+  return { pass: issues.length === 0, pairs, pending, unverified,
+    threshold, issues };
+}
+
+// 构建冻结集。candidates: 包外候选 [{id, complexity, genre,
+// constraints, family?, promptHash?+shingles?+keywordHashes? 或
+// prompt(仅内存算指纹) 或 keywords(仅内存算哈希)}]。
+// 返回 ready 仅当: 题数=targetTotal、配额逐格对齐、排除清单已查
+// 且无重叠、近重复筛查全过、量表/阈值/预算齐全。污染/同题/已确认
+// 重复的候选进 rejected 并报因, 不静默丢弃也不进题单; 超配额
+// 不挑题删减, 判未就绪由出题方在冻结前处置。
+export function buildFrozenSet({ candidates = [], quotas = null,
+  rubric = null, thresholds = null, budget = null,
+  exclusionHashes = null, targetTotal = 100,
+  nearDupThreshold = 0.6, confirmations = [] } = {}) {
+  const useQuotas = quotas ?? (targetTotal === 100
+    ? { ...TARGET_100_QUOTAS } : null);
+  const issues = [], rejected = [], items = [];
+  if (!isObj(useQuotas) || Object.keys(useQuotas).length === 0)
+    issues.push('配额未声明: 非 100 题目标须显式给 quotas, 不许事后倒推');
+  if (!isObj(rubric)) issues.push('量表 rubric 未声明: 冻结须含量表');
+  if (!isObj(thresholds)) issues.push('阈值 thresholds 未声明: 冻结须含阈值');
+  if (!isObj(budget)) issues.push('预算 budget 未声明: 冻结须含预算');
+  const exclusion = exclusionOverlapAudit(
+    (candidates ?? []).map(c => ({ id: c?.id,
+      promptHash: c?.promptHash
+        ?? (isStr(c?.prompt) ? sha256Hex(c.prompt) : null) })),
+    exclusionHashes);
+  const contaminated = new Set(exclusion.contaminated);
+  const seenIds = new Set(), seenHashes = new Set();
+  for (const c of candidates ?? []) {
+    const id = isStr(c?.id) ? c.id : '(no-id)';
+    const reject = reason => rejected.push({ id, reason });
+    if (!isStr(c?.id)) { reject('缺 id'); continue; }
+    if (seenIds.has(id)) { reject('id 重复'); continue; }
+    seenIds.add(id);
+    if (!COMPLEXITY_LEVELS.includes(c.complexity)
+        || !GENRE_GROUPS.includes(c.genre)) {
+      reject(`复杂度/题材非法 (${c.complexity}/${c.genre}), 须在配额分层内`);
+      continue;
+    }
+    const stratum = stratumKey(c.complexity, c.genre);
+    if (c.stratum !== undefined && c.stratum !== stratum) {
+      reject(`stratum ${c.stratum} 与复杂度×题材 ${stratum} 不符`); continue;
+    }
+    if (!isObj(c.constraints)) {
+      reject('constraints 须显式对象 (无约束写 {})'); continue;
+    }
+    if (c.state !== undefined && c.state !== 'sealed') {
+      reject(`新题状态须 sealed, 实为 ${c.state}: 已揭/已用题不进独立集`);
+      continue;
+    }
+    let promptHash = c.promptHash, shingles = c.shingles,
+      keywordHashes = c.keywordHashes;
+    if (isStr(c.prompt)) {
+      const fp = promptFingerprint(c.prompt);
+      promptHash = fp.promptHash;
+      shingles = shingles ?? fp.shingles;
+      keywordHashes = keywordHashes ?? fp.keywordHashes;
+    }
+    if (Array.isArray(c.keywords) && keywordHashes === undefined)
+      keywordHashes = keywordHashesOf(c.keywords);
+    if (!HASH_RE.test(promptHash ?? '')) {
+      reject('promptHash 缺失/非法 (题面本体不进包, 只收哈希)'); continue;
+    }
+    if (seenHashes.has(promptHash)) {
+      reject('promptHash 与先到候选全等: 同题两号'); continue;
+    }
+    seenHashes.add(promptHash);
+    if (contaminated.has(id)) {
+      reject('与历史开发集/已用题排除清单重叠: 判污染'); continue;
+    }
+    items.push({ id, promptHash, stratum, complexity: c.complexity,
+      genre: c.genre, family: c.family ?? ('fam-' + id),
+      constraints: c.constraints, state: 'sealed', history: ['sealed'],
+      ...(Array.isArray(shingles) ? { shingles: [...shingles].sort() } : {}),
+      ...(Array.isArray(keywordHashes)
+        ? { keywordHashes: [...keywordHashes].sort() } : {}) });
+  }
+  if (!exclusion.checked) issues.push(...exclusion.issues);
+  else if (exclusion.issues.some(s => s.includes('非法哈希')))
+    issues.push(...exclusion.issues);
+  // 已确认重复: 后到题剔除并报因; 未确认对留作冻结阻断项。
+  const screen = nearDuplicateScreen(items,
+    { threshold: nearDupThreshold, confirmations });
+  const dupDrop = new Set(screen.pairs
+    .filter(p => p.status === 'duplicate' && p.reason !== 'exact-prompt-hash')
+    .map(p => p.b));
+  const kept = items.filter(it => {
+    if (!dupDrop.has(it.id)) return true;
+    rejected.push({ id: it.id, reason: '人工确认近重复: 剔除' });
+    return false;
+  });
+  const finalScreen = dupDrop.size
+    ? nearDuplicateScreen(kept, { threshold: nearDupThreshold, confirmations })
+    : screen;
+  issues.push(...finalScreen.issues);
+  const strata = {};
+  for (const it of kept) strata[it.stratum] = (strata[it.stratum] ?? 0) + 1;
+  const quotaGaps = isObj(useQuotas)
+    ? Object.entries(useQuotas).map(([stratum, quota]) => ({
+      stratum, quota, have: strata[stratum] ?? 0,
+      missing: Math.max(0, quota - (strata[stratum] ?? 0)),
+      excess: Math.max(0, (strata[stratum] ?? 0) - quota) }))
+    : [];
+  for (const s of Object.keys(strata))
+    if (isObj(useQuotas) && !(s in useQuotas))
+      issues.push(`分层 ${s} 不在配额内 (实有 ${strata[s]})`);
+  const missingTotal = quotaGaps.reduce((a, g) => a + g.missing, 0);
+  const excessTotal = quotaGaps.reduce((a, g) => a + g.excess, 0);
+  if (missingTotal > 0)
+    issues.push(`配额缺口 ${missingTotal} 题: 无真实独立题面来源时如实报缺, 不编题充数`);
+  if (excessTotal > 0)
+    issues.push(`超配额 ${excessTotal} 题: 构建器不挑题删减, 冻结前由出题方处置`);
+  if (kept.length !== targetTotal)
+    issues.push(`可用题数 ${kept.length} != 目标 ${targetTotal}`);
+  const ready = issues.length === 0 && kept.length === targetTotal;
+  let plan = null;
+  if (ready) {
+    plan = { role: 'validation', targetTotal, items: kept,
+      quotas: useQuotas, rubric, thresholds, budget };
+    plan.planHash = planHashOf(plan);
+  }
+  return { ready, verdict: ready ? 'READY' : 'NOT_READY', plan,
+    accepted: kept.length, candidateCount: (candidates ?? []).length,
+    rejected, quotaGaps, missingTotal, excessTotal,
+    contaminated: [...contaminated], nearDuplicate: finalScreen,
+    exclusionChecked: exclusion.checked, issues,
+    claimCeiling: ready
+      ? '题单/配额/量表/阈值/预算已哈希承诺; 题集真独立仍靠包外保管与揭题纪律'
+      : '未就绪: 缺口如实列出, 不发冻结承诺, 不许称独立题集已建成' };
+}
+
+// ---------- 11. 状态流转执行与验收集转开发集标记 ----------
+// transitionItemState: 纯函数单向流转, 非法流转返回 ok:false 不改原题。
+export function transitionItemState(item, to, { at = null, reason = null } = {}) {
+  if (!canTransition(item?.state, to))
+    return { ok: false, item,
+      issues: [`${item?.id ?? '(no-id)'}: 非法流转 ${item?.state} -> ${to} (单向, 不许回头/跳级)`] };
+  return { ok: true, issues: [], item: { ...item, state: to,
+    history: [...(item.history ?? [item.state]), to],
+    ...(at || reason ? { lastTransition: { to, at, reason } } : {}) } };
+}
+// 验收集一旦用于调参即转开发集: 角色单向翻转 + 全部在役题按合法
+// 路径推进到 consumed + 调参标记带哈希 (绑定 planHash/时间/事由/
+// 操作者)。标记可查、删标记也瞒不住: consumed 题本身即证据,
+// validationRoleAudit 任一命中即判不可再作验证集。
+export function markValidationUsedForTuning(plan,
+  { at = null, reason = null, by = null } = {}) {
+  if (!isStr(reason) || !isStr(by))
+    return { ok: false, plan,
+      issues: ['转开发集须声明事由 reason 与操作者 by: 无声调参不许'] };
+  const items = (plan?.items ?? []).map(it => {
+    let cur = it;
+    if (cur.state === 'sealed')
+      cur = transitionItemState(cur, 'revealed', { at, reason }).item;
+    if (cur.state === 'revealed')
+      cur = transitionItemState(cur, 'consumed', { at, reason }).item;
+    return cur;
+  });
+  const tuningMark = { at, reason, by, fromRole: plan?.role ?? null,
+    planHash: plan?.planHash ?? planHashOf(plan ?? {}) };
+  tuningMark.markHash = hashCanonical(tuningMark);
+  return { ok: true, issues: [], plan: { ...plan, role: 'development',
+    tuningMark, items } };
+}
+export function validationRoleAudit(plan) {
+  const issues = [];
+  if (plan?.role === 'development' || plan?.tuningMark)
+    issues.push('该集已标记转开发集 (用于调参): 不可再作独立验证集');
+  else if (plan?.role !== 'validation')
+    issues.push(`计划角色未声明为 validation (实为 ${plan?.role ?? '未声明'}): fail-closed 不作验证集`);
+  const consumed = (plan?.items ?? []).filter(it => it.state === 'consumed');
+  if (consumed.length)
+    issues.push(`${consumed.length} 题已 consumed: 已消耗题不回流验证集`);
+  if (plan?.tuningMark) {
+    const { markHash, ...rest } = plan.tuningMark;
+    if (markHash !== hashCanonical(rest))
+      issues.push('调参标记哈希不符: 标记被事后改动');
+  }
+  return { pass: issues.length === 0, role: plan?.role ?? null,
+    consumedCount: consumed.length, issues };
 }

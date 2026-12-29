@@ -233,7 +233,8 @@ export function fourArmAudit(plan, results,
   issues.push(...budget.issues);
 
   const N = frozenIds.length;
-  let firstWins = 0, firstTies = 0, optWins = 0, optTies = 0;
+  let firstWins = 0, firstTies = 0, firstLosses = 0, firstNone = 0;
+  let optWins = 0, optTies = 0, optLosses = 0, optNone = 0;
   let reachOriginal = 0, severe = 0, singleJudgeCases = 0;
   let mmSum = 0, mmCount = 0, mmComplete = true;
   const rows = [];
@@ -268,8 +269,10 @@ export function fourArmAudit(plan, results,
     if (judged.some(s => !s.enoughJudges)) singleJudgeCases++;
     const first = pairOutcome(scores.skillFirst, scores.bareFirst);
     if (first === 'x') firstWins++; else if (first === 'tie') firstTies++;
+    else if (first === 'y') firstLosses++; else firstNone++;
     const opt = pairOutcome(scores.skillOptimized, scores.bareOptimized);
     if (opt === 'x') optWins++; else if (opt === 'tie') optTies++;
+    else if (opt === 'y') optLosses++; else optNone++;
     // 达到或超过原版: 以技能优化稿 C 对原版同轮盲评分判, 平局算
     // 达到; 原版缺评/超时不推断, 该题不计达到且分母不动。
     if (scores.skillOptimized.state === 'scored'
@@ -320,10 +323,12 @@ export function fourArmAudit(plan, results,
       ? num / N >= target : num / N <= target) });
   const metrics = {
     firstDraftWinRate: { ...rateMetric(firstWins,
-      thresholds.firstDraftWinRate), ties: firstTies,
+      thresholds.firstDraftWinRate), wins: firstWins, ties: firstTies,
+      losses: firstLosses, undecided: firstNone,
       note: 'B 技能首稿胜 A 无技能首稿; 平局不计胜, 超时计负, 缺臂不缩分母' },
     optimizedWinRate: { ...rateMetric(optWins,
-      thresholds.optimizedWinRate), ties: optTies,
+      thresholds.optimizedWinRate), wins: optWins, ties: optTies,
+      losses: optLosses, undecided: optNone,
       note: 'C 技能优化胜 D 无技能等预算优化' },
     reachOriginalRate: { ...rateMetric(reachOriginal,
       thresholds.reachOriginalRate),
@@ -354,4 +359,166 @@ export function fourArmAudit(plan, results,
     claimCeiling: verdict === 'PASS'
       ? '账目与指标均过冻结线; 仍须带分母与 Wilson 区间报, 点估计不等于真值'
       : '未达冻结线或账目有硬伤: 只许报分子/分母与根因, 不许挑子集宣称达标' };
+}
+
+// ---------- 跨题材迁移账 (任务 27) ----------
+// 在 mechanismReuseAudit 总账之上按机制、按题材/分层拆账: 每个
+// 机制×题实例登记复用方式 (direct 直接复用 / parameters 仅改参数 /
+// code-change 需改代码 / failed 没用成), 分子口径与总账一致
+// (前两种且文件哈希与冻结 registry 一致才计)。题材来历: 实例自带
+// genre/stratum, 或由 caseStrata[caseId] 查冻结题单; 查不到归
+// unknown 并记 issue——题材不明不许宣称跨题材迁移。
+const REUSE_MODES = ['direct', 'parameters', 'code-change', 'failed'];
+function reuseNumeratorHit(inst, registry) {
+  return (inst.mode === 'direct' || inst.mode === 'parameters')
+    && HASH_RE.test(inst.fileHash ?? '')
+    && registry?.[inst.mechanismId] === inst.fileHash;
+}
+export function transferLedgerAudit(instances, registry,
+  { caseStrata = {} } = {}) {
+  const overall = mechanismReuseAudit(instances, registry);
+  const issues = [...overall.issues];
+  const group = () => ({ numerator: 0, denominator: 0,
+    byMode: { direct: 0, parameters: 0, 'code-change': 0, failed: 0 } });
+  const byMechanism = {}, byGenre = {}, byStratum = {};
+  let unknownGenre = 0;
+  for (const inst of instances ?? []) {
+    if (!isStr(inst?.mechanismId) || !isStr(inst?.caseId)
+        || !REUSE_MODES.includes(inst.mode)) continue;
+    const stratum = inst.stratum ?? caseStrata[inst.caseId] ?? null;
+    const genre = inst.genre
+      ?? (isStr(stratum) && stratum.includes(':')
+        ? stratum.split(':')[1] : null);
+    if (!genre) unknownGenre++;
+    const hit = reuseNumeratorHit(inst, registry) ? 1 : 0;
+    for (const [table, key] of [[byMechanism, inst.mechanismId],
+      [byGenre, genre ?? 'unknown'], [byStratum, stratum ?? 'unknown']]) {
+      const g = table[key] ?? (table[key] = group());
+      g.denominator++; g.numerator += hit; g.byMode[inst.mode]++;
+    }
+  }
+  const finish = table => Object.fromEntries(Object.entries(table)
+    .map(([k, g]) => [k, { ...g,
+      rate: g.denominator ? round3(g.numerator / g.denominator) : null,
+      wilson95: wilsonInterval(g.numerator, g.denominator) }]));
+  if (unknownGenre)
+    issues.push(`${unknownGenre} 个机制实例题材不明 (实例未带 genre 且题单查不到分层): 跨题材结论不完整`);
+  const genresCovered = Object.keys(byGenre).filter(g => g !== 'unknown');
+  return { pass: issues.length === 0, overall,
+    byMechanism: finish(byMechanism), byGenre: finish(byGenre),
+    byStratum: finish(byStratum), genresCovered,
+    issues,
+    claimCeiling: '复用率只证机制文件未改代码地被用上, 不证画面因此变好; '
+      + '单题材高复用不等于跨题材迁移, 须看 byGenre 分母' };
+}
+
+// ---------- 消融实验账 (任务 28) ----------
+// 逐机制开关对照: 每机制每题一对 (开 on / 关 off), 等预算 caps,
+// 贡献量 = 配对差 (on-off) 均值 + 95% 区间 (正态近似, 小样本
+// 只作方向证据并明说)。缺对照/缺题/超时/预算不等额/开关未声明,
+// 该机制判不可归因: 完整配对的差照报但带分母, 不许称机制贡献。
+export function pairedDifferenceStats(diffs) {
+  const xs = (diffs ?? []).filter(isNum);
+  const n = xs.length;
+  if (n === 0) return { n: 0, mean: null, sd: null, ci95: null,
+    wins: 0, ties: 0, losses: 0 };
+  const mean = xs.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1
+    ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1))
+    : 0;
+  const half = n > 1 ? 1.96 * sd / Math.sqrt(n) : null;
+  return { n, mean: round3(mean), sd: round3(sd),
+    ci95: half === null ? null
+      : { lower: round3(mean - half), upper: round3(mean + half),
+        method: 'normal-approx-1.96se', note: '小样本区间偏窄, 只作方向证据' },
+    wins: xs.filter(d => d > 0).length,
+    ties: xs.filter(d => d === 0).length,
+    losses: xs.filter(d => d < 0).length };
+}
+
+// entries: [{mechanismId, caseId, onEnabled:true, offEnabled:false,
+//   onStatus/offStatus:'scored'|'timeout'|'missing',
+//   onScore/offScore (逐评审原始分均值, 由执行器算), onCaps, offCaps,
+//   onSpent?, offSpent?}]
+// mechanisms/caseIds 给期望矩阵; 不给则以 entries 出现过的为准,
+// 但此时"缺对照"只能查已出现机制的缺题, 报告会明说矩阵未冻结。
+export function ablationLedgerAudit(entries,
+  { mechanisms = null, caseIds = null, caps = null } = {}) {
+  const issues = [];
+  const list = Array.isArray(entries) ? entries : [];
+  const mechIds = mechanisms ?? [...new Set(list.map(e => e?.mechanismId)
+    .filter(isStr))];
+  const cases = caseIds ?? [...new Set(list.map(e => e?.caseId)
+    .filter(isStr))];
+  if (!mechanisms || !caseIds)
+    issues.push('消融期望矩阵 (mechanisms×caseIds) 未冻结声明: 缺对照只能查已出现项, 结论封顶');
+  if (mechIds.length === 0 || cases.length === 0)
+    issues.push('消融账为空: 无机制或无题, 不可归因');
+  const byKey = new Map();
+  for (const e of list) {
+    const key = `${e?.mechanismId}|${e?.caseId}`;
+    if (!isStr(e?.mechanismId) || !isStr(e?.caseId)) {
+      issues.push('消融条目缺 mechanismId/caseId'); continue;
+    }
+    if (byKey.has(key)) issues.push(`${key}: 消融条目重复`);
+    else byKey.set(key, e);
+    if (!mechIds.includes(e.mechanismId) || !cases.includes(e.caseId))
+      issues.push(`${key}: 不在冻结消融矩阵内`);
+  }
+  const perMechanism = {};
+  for (const mech of mechIds) {
+    const diffs = [], mechIssues = [];
+    let timeouts = 0, missingPairs = 0;
+    for (const caseId of cases) {
+      const e = byKey.get(`${mech}|${caseId}`);
+      const label = `${mech}@${caseId}`;
+      if (!e) {
+        missingPairs++;
+        mechIssues.push(`${label}: 缺对照条目, 不可归因`);
+        continue;
+      }
+      if (e.onEnabled !== true || e.offEnabled !== false)
+        mechIssues.push(`${label}: 开关未显式声明 (onEnabled 须 true, offEnabled 须 false)`);
+      const onCaps = e.onCaps ?? caps, offCaps = e.offCaps ?? caps;
+      if (!isObj(onCaps) || !isObj(offCaps))
+        mechIssues.push(`${label}: 等预算 caps 未声明, 等预算不可证`);
+      else for (const f of BUDGET_FIELDS)
+        if (onCaps[f] !== offCaps[f])
+          mechIssues.push(`${label}: 开/关预算不等额 ${f}: ${onCaps[f]} vs ${offCaps[f]}`);
+      for (const [side, spent, sideCaps] of [['on', e.onSpent, onCaps],
+        ['off', e.offSpent, offCaps]])
+        if (isObj(spent) && isObj(sideCaps))
+          for (const f of BUDGET_FIELDS)
+            if (isNum(spent[f]) && isNum(sideCaps[f])
+                && spent[f] > sideCaps[f])
+              mechIssues.push(`${label}: ${side} 实耗 ${f}=${spent[f]} 超 caps ${sideCaps[f]}`);
+      const onOk = e.onStatus === 'scored' && isNum(e.onScore);
+      const offOk = e.offStatus === 'scored' && isNum(e.offScore);
+      if (e.onStatus === 'timeout' || e.offStatus === 'timeout') timeouts++;
+      if (!onOk || !offOk) {
+        missingPairs++;
+        mechIssues.push(`${label}: 配对不完整 (on=${e.onStatus}/${e.onScore}, `
+          + `off=${e.offStatus}/${e.offScore}), 该题差不可算`);
+        continue;
+      }
+      diffs.push(e.onScore - e.offScore);
+    }
+    const stats = pairedDifferenceStats(diffs);
+    const attributable = mechIssues.length === 0
+      && stats.n === cases.length && cases.length > 0;
+    perMechanism[mech] = { attributable,
+      verdict: attributable ? 'ATTRIBUTABLE' : 'NOT_ATTRIBUTABLE',
+      denominator: cases.length, completePairs: stats.n,
+      missingPairs, timeouts, contribution: stats,
+      issues: mechIssues };
+    issues.push(...mechIssues);
+  }
+  const allAttributable = mechIds.length > 0
+    && Object.values(perMechanism).every(m => m.attributable);
+  return { pass: allAttributable && issues.length === 0,
+    verdict: allAttributable ? 'ATTRIBUTABLE' : 'NOT_ATTRIBUTABLE',
+    mechanisms: mechIds, caseCount: cases.length,
+    perMechanism, issues,
+    claimCeiling: '贡献量是同题开/关配对差, 只在等预算且对照齐全时可归因; '
+      + '区间为正态近似, 小样本不作显著性宣称' };
 }

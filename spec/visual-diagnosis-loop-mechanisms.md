@@ -8,7 +8,11 @@
 选回较早版）。纯核在 adapters/threejs/detail/visual-diagnosis-loop.js
 （@approx，零依赖纯函数），单测 tests/visual-diagnosis-loop.test.mjs。
 本核只判证据账是否自洽，不判画面好不好；阈值均为 estimated 起始
-带，未经独立评审样本标定；真 GPU 未验。
+带，未经独立评审样本标定；真 GPU 未验。执行层在
+adapters/threejs/detail/diagnosis-executor.js（§10），单测
+tests/diagnosis-executor.test.mjs：它 import 复用本纯核，把六段
+从审计框架深化为可执行闭环——真的改参数、重渲染、评价、保留
+或回退——但仍不依赖真实浏览器，渲染与评价由调用方注入。
 
 ## 0. 已有基础与本文件新增（深化，不重复）
 
@@ -254,3 +258,138 @@ diagnosis_loop:
   detail/visual-diagnosis-loop，重算直引覆盖与计数。
 - evidence-ledger：登记本机制为 PARTIAL（纯核单测已验，
   独立评审样本标定与真 GPU 未验），阈值 estimated。
+- 执行层 detail/diagnosis-executor 与 tests/diagnosis-executor
+  同样待协调者登记 asset-index 与 test-coverage（§10）。
+
+## 10. 执行闭环（diagnosis-executor，09–14 可执行版）
+
+纯核判账，执行层干活。执行层是纯核加注入式接口：渲染和评价
+都由调用方注入，本件不依赖真实浏览器、不碰 THREE、不判画面
+好不好。场景形状固定为对象表加全局参数加参数注册表：
+
+```js
+scene = {
+  objects: { [objectId]: { id, params: {...},
+             position: {x,y,z}, region } },
+  globals: {...},                       // scene.exposureEV 等
+  parameterRegistry: [ { path: 'cup.roughness', min, max, step,
+                         nominalValue, rootCause, dimension } ],
+}
+```
+
+参数路径形如 `cup.roughness`、`vase.position.y`、
+`scene.exposureEV`（scene/globals 前缀指全局参数）。驱动器
+`runDiagnosisLoop({render, evaluate, scene, opinions, budget})`
+按渲染、采集、定位映射、结构判别、根因判别、多方案生成、
+逐案实际修改、重渲染、评价、保留或回退的顺序跑完整环，
+返回修复后的场景、全账 ledger、结论与封顶声明。输入场景不
+被改动；每案修改前留深拷贝快照，回退就是恢复快照。预算
+budget 含 maxOpinions、maxPlansPerOpinion、maxRenders、
+maxProbeRounds，超预算停下并在账里写明，不悄悄截断。
+
+注入契约：`render(scene, context)` 返回产物引用 artifactRef、
+多视角统计摘要 diagnosticViews、探针结果 probes（或按对象
+probesByObject）、可选机械指标 mechanical；`evaluate({scene,
+artifact, opinion, plan, phase})` 返回目标分 targetScore 与
+保护指标 protection。evaluate 缺席时用 render 的机械指标作
+客观诊断。机械指标只作诊断与回退判据，明确不冒充独立视觉
+评分；没有独立评审（evaluate 未声明 independent、也没有
+independentJudge 回调）时，结论封顶方向证据，账里写明。
+
+### 10.1 09 映射表：意见落到参数路径
+
+参数注册表是「能改什么」的唯一事实源：每条登记对象.参数、
+可调范围、步长，可选名义值 nominalValue（已知好值，修复
+剂量朝它走）、根因归属、维度。重复路径、坏范围、坏步长、
+名义值越界在建表时直接抛错。`mapOpinionToParameter` 把每条
+意见映射成对象 ID、画面区域、参数路径三件套：定位部分复用
+纯核 findingLocalization，参数部分显式 paramPath 优先，其次
+parameter 名，其次同对象同维度唯一登记项。未登记、映射歧义、
+参数属于别的对象、缺定位，一律机械降级不可执行并写明缺
+什么，不许猜着修；声明了结构操作 structuralOp 的意见可走
+结构映射。执行器按路径改参数时查不到登记直接抛错。
+
+### 10.2 10 多视角统计判别
+
+输入是每视角的统计摘要而不是像素：深度（覆盖率、均值、采样
+数）、法线（离散度）、轮廓（可见比例、长宽比、质心、支撑
+间隙 contactGap）。`discriminateStructure` 区分五种情况：
+没观测（无视角或采样为零）判 UNOBSERVED，没看过绝不判不
+存在；多视角都无轮廓且无遮挡者判 MISSING；不可见且有遮挡
+者判 OCCLUDED；轮廓长宽比对目标比例偏差超容差判
+PROPORTION_OFF；支撑间隙或质心偏移超容差判 POSITION_OFF
+（悬浮是其中一种）。单视角不可见分不清缺失与遮挡，判
+MISSING_OR_OCCLUDED 要求补视角。结构判别结果可喂根因探针：
+结构异常时灰模、轮廓、深度探针记 abnormal，结构正常且观测
+过记 normal，没观测不产生探针——没看过不能当证据。
+
+### 10.3 11 五类根因探针判别
+
+材质、灯光、曝光、后处理四类签名复用纯核
+ROOT_CAUSE_SIGNATURES，执行层新增几何类（灰模、轮廓、深度
+异常，基础色正常，单件范围，支撑有间隙），并给四类补上
+轮廓与深度正常的预测。`discriminateRootCause` 用探针预测表
+打分，匹配减矛盾；定论门与纯核同口径：鉴别观测至少两项、
+头名匹配至少两项、头名零矛盾、与次名分差至少两分。证据
+不足判 INDETERMINATE 并给出下一探针——未观测且头两名预测
+不同的探针。驱动器在预算内真的跑探针案：以 probe 上下文
+重渲染采集下一探针，再重新判别；采集不到新证据就停在探针
+案，不修改场景。
+
+### 10.4 12 修复执行器与多方案
+
+通用参数修改 `applyParameterChange` 按注册路径改一个参数，
+校验范围与步长网格，返回新场景与 diff 全账（改前、改后、
+增量、步数）；越界、越步长、未登记、无操作全部 fail-closed
+抛错。结构修改 `applyStructuralOperation` 是声明式操作：
+addObject 补件、removeObject 删件、moveObject 移件，同样
+返回新场景与 diff。`generateExecutablePlans` 按根因筛注册
+参数生成多案：朝建议值或名义值走全剂量，映射参数再加半
+剂量小步案，位置参数转成 moveObject 结构案，结构缺失且
+声明了替代件生成补件案，遮挡且声明了移位生成移遮挡者案。
+每案单变量，带预期增益、风险、排序分、回滚点、验证口径；
+增益与风险复用纯核模板先验，仍是 estimated 不是承诺。
+不知道朝哪改的参数（无名义值、无建议值、无声明方向）不
+生成方案，防乱试。根因未定论时只生成探针案，这是 11 与
+12 之间不靠自觉的机械闸。
+
+### 10.5 13 局部保护与自动回退
+
+`protectionCheck` 逐项查修改前后的焦点、构图、色彩、主体
+身份、已通过结构五类保护指标：任一退步超容差判 ROLLBACK，
+驱动器自动回退到快照并记录，目标涨多少不补偿保护退步。
+缺指标判 INDETERMINATE，同样回退，不默认守恒。已通过结构
+修后消失按退步到零计，不是缺数据。容差默认焦点 0.15、
+构图与色彩 0.2、主体身份 0.1、已通过结构 0.2（0–5 分
+口径，estimated 起始带）。一案被回退后驱动器试下一案，
+例如全剂量抢焦点被回退、半剂量守恒被保留。
+
+### 10.6 14 选优校准账
+
+`SelectionCalibrationLedger` 每组记录系统选择、独立评审
+选择、错选原因、回退结果。评审看过系统结果、作者本人、
+未声明盲评，该组作废，不进一致率与翻转一致性分母，但记录
+保留不删行。汇总给出一致率、翻转一致性（换序后是否还选
+同一身份）、错选清单、回退结果计数；可比组或独立评审太少
+封顶方向证据。驱动器把每条意见的系统选择（保留 after 或
+回退 before）与 independentJudge 的裁决记进账；系统选择
+不传给评审回调，防污染。
+
+### 10.7 bypass 负对照与证据边界
+
+驱动器接受 bypass 开关，只供负对照证明门不是摆设：关保护
+（bypass.protection）时保护退步照样被查出并记录、只是不
+回退，账里标记 KEPT_PROTECTION_BYPASSED；关根因判别
+（bypass.rootCauseDiscrimination）时按意见维度猜根因，
+修错层导致目标未改善、全部回退时，账里明确记录 wrongRepair
+与猜的根因，不许悄悄算「没修好」。
+
+端到端证据是合成场景单测：参数化假场景加确定性假渲染指标，
+注入已知缺陷（某对象粗糙度错误、某对象位置悬浮），闭环能
+定位、判别根因、修复、指标改善、保护不退步，并保留修复
+前后产物引用与参数 diff 全账；bypass 两路负对照都在单测
+里。合成场景只是测试夹具，机制里没有案例特殊分支。边界
+照实说：本层仍是 PARTIAL——真实浏览器渲染、真 GPU、独立
+评审样本对阈值与增益先验的标定都未验；名义值须由场景作者
+声明，没有名义值又没有方向声明时执行器不猜剂量；注入的
+evaluate 若本身是自评，封顶声明按无独立评审处理。

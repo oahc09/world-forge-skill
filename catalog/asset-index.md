@@ -328,7 +328,12 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/visual-diagnosis-loop @bound PARTIAL：差异定位/多视角结构诊断/根因判别/修复策略/保护审计/选优校准闭环
 - detail/eval-freeze @bound PARTIAL：独立测试集冻结/哈希承诺/排除污染/泄漏扫描/密封折
 - detail/four-arm-eval @bound PARTIAL：等预算四组对照/父产物链/指标置信区间/复用率哈希佐证
-- detail/scene-gpu-account @bound PARTIAL：完整场景GPU样本汇总/p95判定/软件后端与缺钩子BLOCKED
+- detail/scene-gpu-account @bound PARTIAL：完整场景GPU样本汇总/p95判定/实测身份防自报冒充/软件对照与缺证据BLOCKED/动态质量与资源生命周期
+- detail/structure-runtime @approx PARTIAL：多尺度分层生成与距离适配/拓扑违规修正/几何交界实际处理（01-03 运行时）
+- detail/material-light-runtime @approx PARTIAL：材质距离联动/环境耦合入材质/复杂材质四瓣与降级/光照层次剂量（04-07 运行时）
+- detail/distribution-runtime @approx PARTIAL：多物种共存分布/动态依附关节链/扫掠碰撞/多物理场/时间连续性/动态镜头（08/15-19）
+- detail/diagnosis-executor @bound PARTIAL：意见映射参数注册表/五类根因探针/修复执行与保护回退/选优校准账/闭环驱动器（09-14 执行层）
+- detail/eval-runner @bound PARTIAL：四组对照注入式执行器/消融执行器/合成冒烟封顶（25-28 执行层）
 
 ### 内核
 

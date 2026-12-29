@@ -26,3 +26,21 @@ node tools/verify.mjs separation stone-study.png --subject 0.298,0.25,0.727,0.78
 ```
 
 这个示例用于验证安装、引擎接入和机械门。画面优劣与跨设备性能仍需各自评估。
+
+## GPU 帧时验证（探针钩子）
+
+场景已注册 `window.__worldforgeProbe` 合作式钩子，可用整场景
+GPU 帧时工具测量。URL 参数 `?probe=1&width=&height=&pixelRatio=&quality=high|medium|low|auto`
+控制分辨率、像素比与质量档；渲染器身份由工具从真实 WebGL2
+上下文实测，本页不自报。固定端口起服务后在另一个终端运行
+（真机测量不要带 `--software-control`，带上它的是负对照，
+必须判 BLOCKED）：
+
+```sh
+PORT=18734 node examples/stone-study/serve.mjs
+node tools/gpu-verify.mjs --scene "http://127.0.0.1:18734/?probe=1&width=1920&height=1080&pixelRatio=1&quality=high" --target-p95 16.7 --samples 240 --warmup 60
+node tools/gpu-verify.mjs --scene "http://127.0.0.1:18734/?probe=1" --software-control --target-p95 16.7
+```
+
+口径与证据边界见 `spec/eval-freeze-four-arm-mechanisms.md` §4。
+帧时只证性能不证画面。

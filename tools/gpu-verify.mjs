@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // 独立 WebGL2 实测。仅使用一次性浏览器实例，默认单测和 verify 不启动浏览器。
 // 两种模式: 默认单 pass 泡沫探针 (空白页, 不读宿主场景); --scene
-// 整场景测量 (任务 20, spec/eval-freeze-four-arm-mechanisms.md §4):
-// 场景页注册合作式钩子 window.__worldforgeProbe = {gl, render(tMs),
-// renderer?}, render 画一帧 (可返回 Promise)。工具做预热+采样,
-// 计时环形池保留样本, 软件/未知后端与缺钩子判 BLOCKED, 判定口径
-// 在 detail/scene-gpu-account。本机无真 GPU 时 --scene 只会如实
-// BLOCKED, 不产出帧时数字冒充实测。
+// 整场景测量 (任务 20-24, spec/eval-freeze-four-arm-mechanisms.md
+// §4): 场景页注册合作式钩子 window.__worldforgeProbe = {gl,
+// render(tMs), claimedRenderer?, stageTimings?, resources?,
+// params?}, render 画一帧 (可返回 Promise)。渲染器身份强制从
+// 真 WebGL2 上下文实测 (UNMASKED_RENDERER), 场景自报只作
+// claimedRenderer 诊断, 不一致记 rendererMismatch; 软件对照、
+// 软件/未知后端、缺钩子、非 WebGL2 判 BLOCKED, 判定口径在
+// detail/scene-gpu-account。--scene 可传本地文件或 http(s) URL
+// (示例场景经 serve.mjs 起服务后用 URL 测, 可带探针参数)。
+// 本机无真 GPU 时 --scene 只会如实 BLOCKED, 不产出帧时数字
+// 冒充实测。
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,15 +19,25 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import * as ocean from '../adapters/threejs/systems/ocean-gpu.js';
-import { classifyRenderer, sceneGpuVerdict, abaCompare }
+import { classifyRenderer, sceneGpuVerdict, abaCompare,
+  summarizeRenderStages, resourceLifecycleVerdict }
   from '../adapters/threejs/detail/scene-gpu-account.js';
 
 // 渲染器口径单源在 detail/scene-gpu-account, 此处保留旧名兼容。
 export const rendererKind = classifyRenderer;
 
+// 单 pass 报告由本工具在空白页自测生成 (非场景自报), 旧字段
+// renderer 即实测名; 新报告显式带 measuredRenderer 时以它为准,
+// claimed 与实测种类不一致判 BLOCKED。整场景报告走
+// sceneGpuVerdict, 那里旧字段 renderer 只按 claimed 处理。
 export function verdict(r) {
   if (r.failure || r.pixels?.mismatches > 0) return 'FAIL';
-  if (r.control || !r.webgl2 || rendererKind(r.renderer) !== 'hardware') return 'BLOCKED';
+  const measured = r.measuredRenderer ?? r.renderer ?? '';
+  const claimed = r.claimedRenderer ?? '';
+  if (r.control || r.softwareControl || r.webgl2 !== true
+      || rendererKind(measured) !== 'hardware'
+      || (claimed && rendererKind(claimed) !== rendererKind(measured)))
+    return 'BLOCKED';
   if (!['EVOLVE', 'BUTTERFLY', 'COMBINE', 'SURFACE', 'FOAM'].every(k => r.programs?.includes(k))
       || r.pixels?.count !== 512 * 512 || r.pixels.mismatches !== 0)
     return 'BLOCKED';
@@ -37,8 +52,12 @@ async function probe(shaders) {
   const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
   if (!gl) return { webgl2: false, reason: 'WebGL2 unavailable' };
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const measuredRenderer = debug
+    ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '';
   const r = { webgl2: true, browser: navigator.userAgent, size: [n, n],
-    renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '',
+    measuredRenderer, renderer: measuredRenderer, claimedRenderer: '',
+    measuredVendor: debug
+      ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : '',
     version: gl.getParameter(gl.VERSION), programs: [] };
   function check() {
     const error = gl.getError();
@@ -136,7 +155,12 @@ async function probe(shaders) {
 }
 
 // 整场景探针: 在场景页内执行 (序列化注入, 不依赖外部作用域)。
-// 钩子契约 window.__worldforgeProbe = {gl, render(tMs), renderer?}。
+// 钩子契约 window.__worldforgeProbe = {gl, render(tMs),
+// claimedRenderer?, stageTimings?, resources?, params?}。
+// 身份口径: measuredRenderer 强制从真上下文读, 自报永不覆盖
+// 实测; hook.gl 可以是 WebGL2 上下文, 也可以是带 getContext()
+// 的渲染器对象 (如 Three WebGLRenderer), hook.renderer 若是
+// 对象同理、若是字符串按旧自报处理。
 async function sceneProbe(opts) {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const deadline = Date.now() + opts.hookTimeoutMs;
@@ -147,18 +171,49 @@ async function sceneProbe(opts) {
   }
   if (!hook || typeof hook.render !== 'function')
     return { hookPresent: false, browser: navigator.userAgent,
+      webgl2: false, timerQuery: false, measuredRenderer: '',
+      claimedRenderer: '', rendererMismatch: false,
       reason: 'window.__worldforgeProbe 缺失或 render 非函数' };
-  const gl = hook.gl ?? null;
-  let renderer = hook.renderer ?? '';
-  if (gl && !renderer) {
-    const debug = gl.getExtension('WEBGL_debug_renderer_info');
-    if (debug) renderer = gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+  const asContext = v => !v || typeof v !== 'object' ? null
+    : typeof v.getContext === 'function' ? v.getContext()
+    : typeof v.getParameter === 'function' ? v : null;
+  const gl = asContext(hook.gl) ?? asContext(hook.renderer) ?? null;
+  const claimedRenderer = typeof hook.claimedRenderer === 'string'
+    ? hook.claimedRenderer
+    : typeof hook.renderer === 'string' ? hook.renderer : '';
+  let measuredRenderer = '', measuredVendor = '', glVersion = '';
+  let webgl2 = false;
+  if (gl && typeof gl.getParameter === 'function') {
+    try {
+      glVersion = String(gl.getParameter(gl.VERSION) ?? '');
+      webgl2 = (typeof WebGL2RenderingContext !== 'undefined'
+        && gl instanceof WebGL2RenderingContext)
+        || /WebGL 2\.0/.test(glVersion);
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      measuredRenderer = String((debug
+        ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER)) ?? '');
+      measuredVendor = String((debug
+        ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL)
+        : gl.getParameter(gl.VENDOR)) ?? '');
+    } catch { webgl2 = false; }
   }
+  // 不一致启发式: 自报与实测互不包含 (归一化后)。判定端还会按
+  // 种类复核; 自报写全名或实测名的子串不算不一致, 省略自报
+  // 最稳妥。实测为空而有自报同样记不一致。
+  const norm = v => v.toLowerCase().replace(/\s+/g, ' ').trim();
+  const rendererMismatch = !!claimedRenderer
+    && !norm(measuredRenderer).includes(norm(claimedRenderer))
+    && !norm(claimedRenderer).includes(norm(measuredRenderer));
   const report = { hookPresent: true, browser: navigator.userAgent,
-    renderer, webgl2: !!gl, warmupFrames: opts.warmup };
+    measuredRenderer, claimedRenderer, renderer: measuredRenderer,
+    measuredVendor, glVersion, rendererMismatch,
+    webgl2, timerQuery: false, warmupFrames: opts.warmup,
+    sceneParams: hook.params ?? null };
   try {
     for (let i = 0; i < opts.warmup; i++) await hook.render(i * 16.7);
-    const ext = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+    const ext = webgl2
+      ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
     report.timerQuery = !!(ext
       && gl.getQuery(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT));
     // 计时环形池: 容量封顶, 覆盖最旧计数 (语义同 detail 纯核)。
@@ -202,6 +257,20 @@ async function sceneProbe(opts) {
     report.samples = Array.from({ length: size },
       (_, i) => ring[(start + i) % capacity]);
     report.ringOverwritten = overwritten;
+    // 可选诊断钩子: 分阶段计时与资源计数, 失败不影响整帧判定,
+    // 但如实记录缺失, 不编造。
+    try {
+      const stages = typeof hook.stageTimings === 'function'
+        ? await hook.stageTimings()
+        : typeof hook.renderStages === 'function'
+          ? await hook.renderStages() : null;
+      if (stages && typeof stages === 'object')
+        report.stageTimings = stages;
+    } catch (e) { report.stageTimingsError = e.message; }
+    try {
+      if (typeof hook.resources === 'function')
+        report.resources = await hook.resources();
+    } catch (e) { report.resourcesError = e.message; }
   } catch (e) { report.failure = e.message; }
   return report;
 }
@@ -210,8 +279,13 @@ async function run(browser, control,
   { url = 'about:blank', expression = null, timeoutMs = 30000 } = {}) {
   const base = resolve(tmpdir());
   const profile = mkdtempSync(join(base, 'wf-gpu-'));
+  // 容器/CI 里以 root 跑 Chrome 需 --no-sandbox 等额外参数,
+  // 经 WORLDFORGE_CHROME_ARGS 显式传入 (空格分隔), 不默认放宽。
+  const extraArgs = (process.env.WORLDFORGE_CHROME_ARGS ?? '')
+    .split(/\s+/).filter(Boolean);
   const child = spawn(browser, ['--headless=new', '--no-first-run', '--no-default-browser-check',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-gpu',
+    ...extraArgs,
     ...(control ? ['--use-angle=swiftshader'] : []), url],
     { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let socket, timer;
@@ -239,6 +313,39 @@ async function run(browser, control,
     }
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await once(socket, 'open');
+    let nextId = 1;
+    const evaluate = async expr => {
+      const id = nextId++;
+      socket.send(JSON.stringify({ id, method: 'Runtime.evaluate',
+        params: { expression: expr, awaitPromise: true,
+          returnByValue: true } }));
+      for (;;) {
+        const [event] = await once(socket, 'message');
+        const msg = JSON.parse(event.data);
+        if (msg.id !== id) continue;
+        if (msg.error || msg.result.exceptionDetails)
+          throw Error(msg.error?.message
+            ?? msg.result.result.description);
+        return msg.result.result.value;
+      }
+    };
+    // 等导航落到目标页再注入: http 场景页若在 about:blank
+    // 上下文里先求值, 导航完成会销毁上下文 (Execution context
+    // was destroyed)。轮询 href+readyState, 导航中异常重试。
+    if (url !== 'about:blank') {
+      const navDeadline = Date.now() + 30000;
+      for (;;) {
+        try {
+          const state = await evaluate(
+            'location.href + "|" + document.readyState');
+          if (state === url + '|complete'
+              || state === url + '|interactive') break;
+        } catch { /* 导航中上下文销毁, 继续等 */ }
+        if (Date.now() > navDeadline)
+          throw Error('scene page did not finish navigating: ' + url);
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
     let expr = expression;
     if (!expr) {
       const shaders = Object.fromEntries(Object.entries(ocean)
@@ -246,23 +353,14 @@ async function run(browser, control,
         .map(([k,v]) => [k.slice('OCEAN_GPU_'.length), v]));
       expr = '(' + probe.toString() + ')(' + JSON.stringify(shaders) + ')';
     }
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate',
-      params: { expression: expr, awaitPromise: true, returnByValue: true } }));
-    for (;;) {
-      const [event] = await once(socket, 'message');
-      const msg = JSON.parse(event.data);
-      if (msg.id !== 1) continue;
-      if (msg.error || msg.result.exceptionDetails)
-        throw Error(msg.error?.message ?? msg.result.result.description);
-      return msg.result.result.value;
-    }
+    return evaluate(expr);
   }
   try {
     return await Promise.race([execute(), stopped]);
   } finally {
     clearTimeout(timer);
     if (socket?.readyState === WebSocket.OPEN)
-      socket.send(JSON.stringify({ id: 2, method: 'Browser.close' }));
+      socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' }));
     const kill = setTimeout(() => child.kill(), 2000);
     await closed;
     clearTimeout(kill);
@@ -273,7 +371,7 @@ async function run(browser, control,
 }
 
 const USAGE = 'Usage: node tools/gpu-verify.mjs [--software-control] '
-  + '| --scene <scene.html> [--scene-b <scene.html>] '
+  + '| --scene <scene.html|http(s)://...> [--scene-b <scene.html|url>] '
   + '[--target-p95 <ms>] [--samples <n>] [--warmup <n>] '
   + '[--software-control]';
 
@@ -305,7 +403,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (sceneB || opt('--target-p95') || opt('--samples') || opt('--warmup'))
         throw Error(USAGE);
       result = await run(browser, control);
-      result.backend = rendererKind(result.renderer);
+      result.backend = rendererKind(
+        result.measuredRenderer ?? result.renderer ?? '');
       result.verdict = verdict(result);
     } else {
       const samples = Number(opt('--samples') ?? 120);
@@ -316,17 +415,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           || !Number.isInteger(warmup) || warmup < 0
           || (targetP95Ms !== null && !(targetP95Ms > 0)))
         throw Error(USAGE);
-      const measure = async file => {
-        if (!existsSync(file)) throw Error('scene file not found: ' + file);
+      const measure = async target => {
+        const isUrl = /^https?:\/\//.test(target);
+        if (!isUrl && !existsSync(target))
+          throw Error('scene file not found: ' + target);
         const opts = { samples, warmup, hookTimeoutMs: 15000,
           sampleTimeoutMs: 60000 };
         const report = await run(browser, control, {
-          url: pathToFileURL(resolve(file)).href,
+          url: isUrl ? target : pathToFileURL(resolve(target)).href,
           expression: '(' + sceneProbe.toString() + ')('
             + JSON.stringify(opts) + ')',
           timeoutMs: 120000 });
-        return { file, ...report,
-          ...sceneGpuVerdict(report, { targetP95Ms }) };
+        const judged = sceneGpuVerdict(report,
+          { targetP95Ms, control });
+        return { file: target, ...report, ...judged, control,
+          ...(report.stageTimings
+            ? { stageSummary: summarizeRenderStages(report.stageTimings) }
+            : {}),
+          ...(report.resources
+            ? { resourceLifecycle: resourceLifecycleVerdict(
+                report.resources.lifecycle ?? report.resources) }
+            : {}) };
       };
       const a = await measure(scene);
       result = { mode: 'scene', a, verdict: a.verdict };
@@ -337,7 +446,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         result = { mode: 'scene-aba', a, b, a2, aba,
           verdict: [a, b, a2].some(r => r.verdict === 'BLOCKED')
             || aba.verdict === 'BLOCKED' ? 'BLOCKED'
-            : [a, b, a2].some(r => r.verdict === 'FAIL') ? 'FAIL'
+            : [a, b, a2].some(r => r.verdict === 'FAIL')
+              || aba.verdict === 'FAIL' ? 'FAIL'
             : aba.verdict === 'PARTIAL'
               || [a, b, a2].some(r => r.verdict === 'PARTIAL')
               ? 'PARTIAL' : 'PASS' };
