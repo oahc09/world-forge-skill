@@ -10,6 +10,10 @@ const assets = new Map([
   ]),
   ['/adapters/threejs/detail/scene-gpu-account.js',
     '../../adapters/threejs/detail/scene-gpu-account.js'],
+  ...['structure-runtime', 'generation-quality', 'engine-kernels'].map(name => [
+    `/adapters/threejs/detail/${name}.js`,
+    `../../adapters/threejs/detail/${name}.js`,
+  ]),
 ]);
 const localThree = process.argv[2];
 const threeURL = 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';

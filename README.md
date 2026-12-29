@@ -50,8 +50,8 @@ node --test "tests/*.test.mjs"        # 全量单测
 - `catalog/` 目录层 5 件：asset-index 资产索引 / asset-index-detail 资产逐件详情 / material-catalog 44 类材质参数目录 / asset-evidence 资产来源与证据档案 / test-coverage 单测覆盖与 PARTIAL 标注
 - `evidence/` 台账明细 8 份、`routing/` 路由明细 2 份（参考文件逐份用途与流程各段完整规则）
 - `adapters/rerun-protocol.mjs` 外部复跑共享协议；`adapters/threejs/` Three.js 参考实现（可移植，映射表见其 README，不固化为特定引擎）：systems 系统件 / materials 材质路由+预设 / forms 形体 17 件 / helpers 函数件 / detail 细节件（THREE 注入式）
-- `tools/` 必备门 11 件：gpu-verify 独立 WebGL2 硬件验证 / prompt-fidelity-gate prompt 保真门（保真清单/表示默认/密度负空间/HUD 纪律/composition 占幅靶+大平面+背景语境，spec/validation-protocol.md §15）/ material-floor-gate 材质地板门 / score-calibration-gate 自评校准硬门（三声明门已接入 verify L1 聚合，组装率/检索账 assembly-ledger 对账）/ subject-separation-gate 主体分离门 /verify 验证通路单一入口（--level smoke/standard/full）/ first-draft-gate 一稿门禁（target/form/lint/perf/candidates）/ frame-gate 首帧门 / pixel-assert 像素断言 / density-gate 密度门 / drift-check 文档漂移检查（引用/计数声明对账，零依赖 Node）
-- `tests/` 纯函数核单测 220 份（零依赖，Node 内置 test runner；直引覆盖与无直引件登记见 `catalog/test-coverage.md`，直引覆盖 281/281）
+- `tools/` 必备门 12 件：gpu-verify 独立 WebGL2 硬件验证 / prompt-fidelity-gate prompt 保真门（保真清单/表示默认/密度负空间/HUD 纪律/composition 占幅靶+大平面+背景语境，spec/validation-protocol.md §15）/ material-floor-gate 材质地板门 / score-calibration-gate 自评校准硬门（三声明门已接入 verify L1 聚合，组装率/检索账 assembly-ledger 对账）/ subject-separation-gate 主体分离门 /verify 验证通路单一入口（--level smoke/standard/full）/ first-draft-gate 一稿门禁（target/form/lint/perf/candidates）/ frame-gate 首帧门 / pixel-assert 像素断言 / density-gate 密度门 / drift-check 文档漂移检查（引用/计数声明对账，零依赖 Node）/ visual-repair-loop 真实视觉修复闭环（软件渲染帧→诊断→修复→保护检查，机械指标不冒充独立评审）
+- `tests/` 纯函数核单测 222 份（零依赖，Node 内置 test runner；直引覆盖与无直引件登记见 `catalog/test-coverage.md`，直引覆盖 281/281）
 - `archive/` 退役/降格登记与旧件（可回滚，随包）；证据图在包外研究目录（`astra-theory-kb/evidence-archive/`），打包不随包；包内无 validation/ 目录、无任何图片文件
 - `examples/stone-study/` 岩石标本示例（规格/IR→灰模与材质 PNG→随包工具验帧）；`AGENTS.md`/`CLAUDE.md` 仓库协作指南（入口表/维护约定/验证命令）
 

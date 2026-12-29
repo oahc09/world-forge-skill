@@ -109,11 +109,12 @@ spec/absorb-parallel-upstream-mechanisms.md、spec/animating-worlds-mechanisms.m
 | tools/prompt-fidelity-gate.mjs | prompt 保真门 |
 | tools/score-calibration-gate.mjs | 自评校准门 |
 | tools/subject-separation-gate.mjs | 主体分离门 |
-| tools/verify.mjs | 验证通路单一入口 trigger/聚合门 |
+| tools/verify.mjs | 验证通路单一入口 trigger/聚合门；four-arm 最终验收内嵌开发集污染检查（--exclusion 包外清单与冻结承诺对账）与盲评证据核对 |
+| tools/visual-repair-loop.mjs | 真实视觉修复闭环（确定性软件渲染→诊断定位→根因→修复→重渲染→保护检查/回退，机械指标不冒充独立评审） |
 
 示例：`node tools/verify.mjs trigger <trigger-plan.json>` 预检；`node tools/drift-check.mjs --strict` 漂移检查；`node tools/verify.mjs --level smoke` 冒烟验证。
 
 ## 9. 引擎分层
 
-规格层 spec/、目录层 catalog/（44 类材质）、适配层 adapters/threejs/（THREE 注入，另有 adapters/rerun-protocol.mjs 共享协议）、工具层 tools/ 11 件必备门、测试层 tests/。移植按 spec/engine-adapter.md。细节见 spec/routing-index.md「引擎分层」。
+规格层 spec/、目录层 catalog/（44 类材质）、适配层 adapters/threejs/（THREE 注入，另有 adapters/rerun-protocol.mjs 共享协议）、工具层 tools/ 12 件必备门、测试层 tests/。移植按 spec/engine-adapter.md。细节见 spec/routing-index.md「引擎分层」。
 

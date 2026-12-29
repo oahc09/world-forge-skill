@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const files = new Map([['/', './index.html'], ['/scene.js','./scene.js'], ['/model.js','./model.js']]);
-for (const name of ['detail/assembly-frames','detail/scene-gpu-account','systems/environment-field','systems/ground-contact',
+for (const name of ['detail/assembly-frames','detail/scene-gpu-account',
+  'detail/distribution-runtime','detail/material-light-runtime',
+  'detail/generation-quality','systems/specular-aa','systems/environment-field','systems/ground-contact',
   'systems/contact-patch','systems/motion-system','systems/pbr-texture','materials/material-router',
   'materials/built','materials/organic','materials/extended','materials/nature']) {
   const path = '/adapters/threejs/' + name + '.js';

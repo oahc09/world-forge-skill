@@ -48,7 +48,8 @@ function mount(THREE, ir) {
   const subject = makeStonePiece(THREE, ir.subject.shape);
   subject.name = ir.subject.id;
   subject.position.set(...ir.subject.position);
-  subject.position.y += subject.userData.groundOffset;
+  subject.position.y += subject.userData.groundOffset
+    - (ir.subject.groundEmbed ?? 0);
   subject.rotation.y = ir.subject.yaw;
   subject.castShadow = true;
   subject.receiveShadow = true;
@@ -117,6 +118,7 @@ function mount(THREE, ir) {
       }
     },
     stageTimings: () => ({ renderSubmitMs: [...submitMs] }),
+    runtime: ir.runtime,
     resources: () => ({ baseline, current: resourceCounts(),
       disposed: disposedCount, created: null, windowSamples }),
     applyQuality(tierName) {
@@ -154,7 +156,9 @@ function mount(THREE, ir) {
   render();
   baseline = resourceCounts();
   graybox.disabled = download.disabled = false;
-  status.textContent = '已渲染';
+  status.textContent = '已渲染 · 多尺度特征 '
+    + ir.runtime.structure.counts.emitted.micro + ' 微观件'
+    + ' · 落地嵌入 ' + Math.round(ir.subject.groundEmbed * 1000) + ' mm';
 }
 
 try {

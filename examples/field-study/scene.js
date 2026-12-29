@@ -137,7 +137,7 @@ function draw(){
     stem.position.set(p.x,p.y,p.z);
     for(let j=0;j<7;j++){
       const a=p.rot+j*2.4;
-      stem.rotation.set(.48*Math.sin(a),0,.48*Math.cos(a)-channels.reed.position);
+      stem.rotation.set(.48*Math.sin(a),0,.48*Math.cos(a)-channels.reed.position*(p.windResponse??1));
       stem.scale.y=.19+.11*Math.sin(a*3)+p.scale*.6;
       stem.updateMatrix();
       grass.setMatrixAt(i*7+j,stem.matrix);
@@ -151,7 +151,11 @@ function draw(){
   if(!baseline)baseline=resourceCounts();
   slider.value=time;
   $('output').value=time.toFixed(2)+'s';
-  $('#status').textContent='连接误差 '+(audit.attachmentErrorMax*1000).toFixed(3)+' mm';
+  // runtime 诊断进状态行: 多物种分布存活数与材质审计是否通过。
+  const rt=world.runtime;
+  $('#status').textContent='连接误差 '+(audit.attachmentErrorMax*1000).toFixed(3)+' mm'
+    +' · 分布 '+rt.distribution.survivors+'/'+rt.distribution.requested
+    +' · 环境耦合审计 '+(rt.material.envAudit.pass?'通过':'未通过');
   play.textContent=running?'暂停':'播放';
 }
 function resize(){

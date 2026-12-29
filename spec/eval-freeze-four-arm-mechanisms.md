@@ -420,9 +420,49 @@ check 与 bypass：check 是迁移账三表与消融账全过。bypass 对照
 在单测里钉死：机制文件哈希改过不计复用分子，题材不明迁移账
 判负，消融缺一侧对照判不可归因，两边预算不等额判不可归因。
 
+
+### 5.1 第三轮针对性修复：证据链接入最终验收（2026-12-29，§181）
+
+外部 review 指出三处证据链断裂，本轮逐项修复并以负对照钉死：
+
+1. **开发集污染检查接入最终验收。** 此前排除清单重叠只在
+   frozenSetAudit 查，fourArmAudit 最终验收不调用，污染题集
+   指标达标即可 PASS。现在 plan 只存 exclusionCommitment
+   （排除清单规范哈希，不存清单本体）并绑进 planHashOf；
+   buildFrozenSet 产出即带承诺。fourArmAudit 内嵌
+   frozenSetAudit + validationRoleAudit：排除清单未提供、
+   承诺缺失/不匹配、任一题重叠、近重复未查清、role 非
+   validation 或有 consumed 题，任一成立判 FAIL（没查也
+   FAIL 并写清）。verify four-arm 经 --exclusion/--prompts/
+   --scan 与 frozen-set 共用同一证据入口。runFourArmEval
+   开跑前预检，不过拒绝执行且 generate 零调用，合成不绕过。
+   边界：承诺防验收换清单，防不了冻结时保管方把开发题放进
+   题集或承诺清单本身不全，仍靠包外保管与揭题纪律。
+2. **正式盲评隔离实验组身份。** 此前 review ctx 带 arm、
+   分数靠 blinded 自报。现全部生成后统一建盲评包：条目只含
+   blindId（种子派生）/caseId/artifactHash/order（种子洗牌），
+   身份映射密封并公布 mappingCommitment；review ctx 不含
+   arm/skill/phase/ablation；提交先锁分哈希再揭盲。
+   blindReviewAudit 验承诺、种子复现、身份泄漏扫描、评审
+   人数与维度、锁分一致，不过不返回映射。fourArmAudit 缺
+   blindEvidence 封顶 PARTIAL，审计不过 FAIL，通过后揭盲
+   分与入账分逐评审逐维度对账（含原版与产物哈希绑定）。
+   原版现成 reviews 旧路封死。非合成缺 blindSeed 拒绝执行。
+   边界：防流程递身份与揭盲改分，防不了评审凭风格认出来源、
+   产物本体自带身份标记、或种子/映射保管方造假。
+3. **消融虚假归因修复。** 此前只收 on/off 标量分。现每条
+   须带：两边产物哈希合法且不同、配置哈希合法且不同、
+   configDiff 恰好一个命名该机制的键、种子相同、其它机制
+   哈希相同、实耗显式且不超 caps、两边逐评审原始盲评分
+   （人数足够、评审集合相同）且标量分可由原始分复算
+   （容差 1e-6）。缺一项该机制 NOT_ATTRIBUTABLE 并逐项
+   报因，配对差照报不称贡献。runAblationEval 的 review
+   走同一盲评包（不给 enabled/mechanismId/arm），证据字段
+   由执行器自动填；非合成缺 seed 拒绝且零调用。
+
 ## 6. 状态与待接线
 
-状态 PARTIAL。冻结集构建器、四组与消融执行器、迁移账、消融账
+状态 PARTIAL。第三轮已把污染检查、盲评隔离与消融证据链接入最终验收（§5.1），新运行时已接入 field/stone 两示例，真实视觉修复闭环见 tools/visual-repair-loop.mjs（软件渲染、机械指标）。冻结集构建器、四组与消融执行器、迁移账、消融账
 和整场景帧时纯核都已实现并单测通过，合成注入冒烟跑通六题四组
 加四题两机制消融，但一百题基线没有真跑（缺真实独立新题题源与
 保管、双独立评审、原版同轮盲评和真实生成执行），真实帧时没有

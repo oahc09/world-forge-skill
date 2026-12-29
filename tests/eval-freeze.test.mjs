@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { sha256Hex, canonicalJson, canTransition, stateHistoryAudit,
   manifestAudit, planHashOf, planHashAudit, exclusionOverlapAudit,
   nearDuplicateAudit, leakageScan, seedCommitment, seedCommitmentAudit,
-  sealedFoldSplit, frozenSetAudit }
+  sealedFoldSplit, frozenSetAudit, exclusionCommitmentOf,
+  exclusionCommitmentAudit }
   from '../adapters/threejs/detail/eval-freeze.js';
 
 const H = s => sha256Hex(s);
@@ -131,4 +132,32 @@ test('总门: 全齐 PASS, 缺排除清单 FAIL (fail-closed)', () => {
   const tampered = { ...p, thresholds: { firstDraftWinRate: 0.1 } };
   assert.equal(frozenSetAudit(tampered,
     { exclusionHashes: [] }).verdict, 'FAIL');
+});
+
+test('排除清单承诺: 进 planHash, 旧 plan 哈希不变, 对账抓冒充', () => {
+  const p = plan([item('q1'), item('q2')]);
+  const legacyHash = planHashOf(p);
+  const committed = { ...p,
+    exclusionCommitment: exclusionCommitmentOf([H('dev-1'), H('dev-2')]) };
+  // 承诺进总哈希: 换承诺必改 planHash; 排序无关
+  assert.notEqual(planHashOf(committed), legacyHash);
+  assert.equal(exclusionCommitmentOf([H('dev-2'), H('dev-1')]),
+    committed.exclusionCommitment);
+  assert.equal(exclusionCommitmentAudit(committed,
+    [H('dev-2'), H('dev-1')]).pass, true);
+  // 空清单冒充 / 未给清单 / 旧 plan 在最终验收口径下全不过
+  assert.equal(exclusionCommitmentAudit(committed, []).pass, false);
+  assert.equal(exclusionCommitmentAudit(committed, null).pass, false);
+  assert.equal(exclusionCommitmentAudit(p, [],
+    { requireCommitment: true }).pass, false);
+  // frozenSetAudit: 带承诺的 plan 清单对不上判 FAIL;
+  // requireExclusionCommitment 时旧 plan 无承诺也 FAIL
+  committed.planHash = planHashOf(committed);
+  assert.equal(frozenSetAudit(committed,
+    { exclusionHashes: [H('dev-1'), H('dev-2')] }).verdict, 'PASS');
+  assert.equal(frozenSetAudit(committed,
+    { exclusionHashes: [] }).verdict, 'FAIL');
+  p.planHash = legacyHash;
+  assert.equal(frozenSetAudit(p, { exclusionHashes: [],
+    requireExclusionCommitment: true }).verdict, 'FAIL');
 });

@@ -1525,50 +1525,63 @@ if (cmd === 'transfer') {
 if (cmd === 'frozen-set' || cmd === 'four-arm') {
   // 冻结集 (任务25) 先于四组 (任务26): four-arm 的 planHash 承诺
   // 由 eval-freeze 定义, 事后改阈值在此判负。题面只经 --prompts
-  // 包外文件进泄漏扫描, 输出只报题号不回显题面。
+  // 包外文件进泄漏扫描, 输出只报题号不回显题面。最终验收
+  // (four-arm) 与冻结集共用同一套污染证据入口: 开发集排除清单
+  // 经 --exclusion 包外给, 与 plan 冻结的 exclusionCommitment
+  // 对账; 不给清单 = 污染没查, 最终验收 fail-closed 不许 PASS,
+  // 不许只在冻结那一步查过就当最终验收也查过。
   const readJson = p => JSON.parse(readFileSync(p, 'utf8'));
+  const readExclusion = plan => {
+    let exclusionHashes = plan.exclusionHashes ?? null;
+    if (opt('--exclusion')) {
+      const ex = readJson(opt('--exclusion'));
+      exclusionHashes = Array.isArray(ex) ? ex : ex.hashes;
+    }
+    return exclusionHashes;
+  };
+  const readLeakageInputs = () => {
+    if (!opt('--prompts') && !opt('--scan'))
+      return { prompts: null, corpus: null };
+    if (!opt('--prompts') || !opt('--scan'))
+      throw Error('--prompts 与 --scan 须成对 (题面包外给, 语料扫包内)');
+    const prompts = readJson(opt('--prompts'));
+    const corpus = [];
+    const walk = dir => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        const st = statSync(p);
+        if (st.isDirectory()) walk(p);
+        else if (st.size <= 2 * 1024 * 1024
+            && /\.(md|js|mjs|json|txt|html)$/.test(name))
+          corpus.push({ path: p, text: readFileSync(p, 'utf8') });
+      }
+    };
+    walk(opt('--scan'));
+    return { prompts, corpus };
+  };
   try {
     if (cmd === 'frozen-set') {
       const { frozenSetAudit } = await import(
         '../adapters/threejs/detail/eval-freeze.js');
       const plan = readJson(argv[1]);
-      let exclusionHashes = plan.exclusionHashes ?? null;
-      if (opt('--exclusion')) {
-        const ex = readJson(opt('--exclusion'));
-        exclusionHashes = Array.isArray(ex) ? ex : ex.hashes;
-      }
-      let prompts = null, corpus = null;
-      if (opt('--prompts') || opt('--scan')) {
-        if (!opt('--prompts') || !opt('--scan'))
-          throw Error('--prompts 与 --scan 须成对 (题面包外给, 语料扫包内)');
-        prompts = readJson(opt('--prompts'));
-        corpus = [];
-        const walk = dir => {
-          for (const name of readdirSync(dir)) {
-            const p = join(dir, name);
-            const st = statSync(p);
-            if (st.isDirectory()) walk(p);
-            else if (st.size <= 2 * 1024 * 1024
-                && /\.(md|js|mjs|json|txt|html)$/.test(name))
-              corpus.push({ path: p, text: readFileSync(p, 'utf8') });
-          }
-        };
-        walk(opt('--scan'));
-      }
       const report = frozenSetAudit(plan,
-        { exclusionHashes, prompts, corpus });
+        { exclusionHashes: readExclusion(plan), ...readLeakageInputs() });
       console.log(JSON.stringify(report, null, 2));
       process.exit(report.pass ? 0 : 1);
     }
     const { fourArmAudit } = await import(
       '../adapters/threejs/detail/four-arm-eval.js');
-    const report = fourArmAudit(readJson(argv[1]), readJson(argv[2]));
+    const plan = readJson(argv[1]);
+    const results = readJson(argv[2]);
+    const report = fourArmAudit(plan, results,
+      { exclusionHashes: readExclusion(plan), ...readLeakageInputs() });
     console.log(JSON.stringify(report, null, 2));
     process.exit(report.verdict === 'PASS' ? 0 : 1);
   } catch (e) {
     console.error(`usage: verify.mjs ${cmd} ` + (cmd === 'frozen-set'
       ? '<plan.json> [--exclusion hashes.json] [--prompts p.json --scan dir]'
-      : '<plan.json> <results.json>') + ' — ' + e.message);
+      : '<plan.json> <results.json> [--exclusion hashes.json] '
+        + '[--prompts p.json --scan dir]') + ' — ' + e.message);
     process.exit(2);
   }
 }

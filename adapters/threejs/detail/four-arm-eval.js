@@ -11,7 +11,8 @@
 // >=85%、达到或超过原版>=80%、材质/动势均分>=4.5/5、严重退步率
 // <=5%、机制无需改代码复用率>=85%。本机无独立评审, 真实 100 题
 // 基线数字 BLOCKED 未跑; 本件只保证账算得对、刷不了分母。
-import { planHashAudit } from './eval-freeze.js';
+import { frozenSetAudit, validationRoleAudit, hashCanonical,
+  sha256Hex, seedCommitment } from './eval-freeze.js';
 import { flipProbeAudit } from './eval-parallel-gates.js';
 
 const isStr = v => typeof v === 'string' && v.trim().length > 0;
@@ -188,14 +189,236 @@ export function mechanismReuseAudit(instances, registry) {
     wilson: wilsonInterval(numerator, denominator), byMode, issues };
 }
 
-// ---------- 四臂总账 ----------
-// plan: 冻结计划 (含 items 题单/quotas/rubric/thresholds/budget,
-// 与 eval-freeze.planHashOf 同形)。results: {cases:[{id, arms:{...},
-// original:{status,reviews}}], flips:[...], mechanismInstances,
-// mechanismRegistry}。分母恒 = plan.items 题数 (冻结分母),
+// ---------- 盲评包: 隔离实验组身份 ----------
+// 旧口径 review ctx 直接带 arm, reviews 只靠 blinded:true 自报:
+// 评审看得见身份, 自报盲评证明不了任何事。盲评包把身份拆开:
+// packet 只含 {blindId, caseId, artifactHash, order} 给评审看,
+// blindId 是种子派生的不透明哈希, order 由种子洗牌; 身份映射
+// sealedMapping 单独密封, 只公布 mappingCommitment。评审提交
+// submissions 后先锁分 (scoreLockHash = submissions 规范哈希),
+// 再揭盲分配; 揭盲后改分会与锁分哈希或逐评审对账对不上。
+// 边界: 本机制防的是流程上把身份递给评审、防揭盲后改分; 防不
+// 了评审凭画面风格认出来源, 也防不了保管种子/映射的人造假。
+const IDENTITY_KEYS = new Set(['arm', 'skill', 'phase', 'ablation',
+  'enabled', 'mechanismid', 'mechanism', 'identity', 'group',
+  'treatment', 'condition', 'original', 'bare', 'optimized']);
+const IDENTITY_VALUES = ['barefirst', 'skillfirst', 'skilloptimized',
+  'bareoptimized', 'original', 'bare', 'skill', 'optimized'];
+// 递归扫身份泄漏: 字段名命中或字符串值含身份词都报。packet 与
+// submissions 都过这把尺, 审计要能把混进去的 arm 字段扫出来。
+export function identityLeakScan(value, path = '$', issues = []) {
+  if (typeof value === 'string') {
+    const low = value.toLowerCase();
+    for (const w of IDENTITY_VALUES)
+      if (low.includes(w)) {
+        issues.push(`${path}: 值含实验组身份词 (${w}), 盲评包不得出现`);
+        break;
+      }
+    return issues;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => identityLeakScan(v, `${path}[${i}]`, issues));
+    return issues;
+  }
+  if (isObj(value))
+    for (const [k, v] of Object.entries(value)) {
+      if (IDENTITY_KEYS.has(k.toLowerCase()))
+        issues.push(`${path}.${k}: 身份字段不得出现在盲评包/提交中`);
+      identityLeakScan(v, `${path}.${k}`, issues);
+    }
+  return issues;
+}
+const blindIdOf = (seed, caseId, arm, artifactHash) =>
+  sha256Hex(`worldforge-blind:${seed}:${caseId}:${arm}:${artifactHash}`);
+const blindOrderKey = (seed, blindId) =>
+  sha256Hex(`worldforge-blind-order:${seed}:${blindId}`);
+
+export function buildBlindReviewPacket({ entries = [], seed } = {}) {
+  if (seed === undefined || seed === null || String(seed).trim() === '')
+    throw new TypeError('four-arm-eval: blind seed required '
+      + '(种子缺失/可预测则映射可猜, 拒绝建包)');
+  if (!Array.isArray(entries))
+    throw new TypeError('four-arm-eval: entries must be array');
+  const seenPair = new Set(), sealedMapping = {};
+  const rows = entries.map(e => {
+    if (!isStr(e?.caseId) || !isStr(e?.arm)
+        || !HASH_RE.test(e?.artifactHash ?? ''))
+      throw new TypeError('four-arm-eval: blind entry needs '
+        + 'caseId/arm/artifactHash(64 hex)');
+    const pair = `${e.caseId}|${e.arm}`;
+    if (seenPair.has(pair))
+      throw new TypeError(`four-arm-eval: duplicate blind entry ${pair}`);
+    seenPair.add(pair);
+    const blindId = blindIdOf(seed, e.caseId, e.arm, e.artifactHash);
+    if (sealedMapping[blindId])
+      throw new TypeError('four-arm-eval: blindId collision');
+    sealedMapping[blindId] = { caseId: e.caseId, arm: e.arm,
+      artifactHash: e.artifactHash };
+    return { blindId, caseId: e.caseId, artifactHash: e.artifactHash };
+  });
+  rows.sort((a, b) => blindOrderKey(seed, a.blindId)
+    .localeCompare(blindOrderKey(seed, b.blindId)));
+  const mappingCommitment = hashCanonical(sealedMapping);
+  const seedCommit = seedCommitment(seed);
+  const packet = { entries: rows.map((r, i) => ({ ...r, order: i })),
+    mappingCommitment, seedCommitment: seedCommit };
+  return { packet, sealedMapping, mappingCommitment,
+    seedCommitment: seedCommit };
+}
+
+// submissions: [{blindId, judgeId, scores:{dim:1..5}}] (也收
+// {blindId, reviews:[{judgeId, scores}]} 分组形, 锁分哈希始终按
+// 传入的 submissions 原样规范哈希)。任一不过 pass=false 且
+// mappedReviews 为空, 不返回可用映射。
+export function blindReviewAudit({ packet, sealedMapping, submissions,
+  seed, scoreLockHash, rubric = DEFAULT_RUBRIC, minJudges = 2,
+  mappingCommitment = null } = {}) {
+  const issues = [];
+  const dims = Array.isArray(rubric) ? rubric
+    : Array.isArray(rubric?.dims) ? rubric.dims : DEFAULT_RUBRIC;
+  const fail = () => ({ pass: false, issues, mappedReviews: {},
+    mappingCommitment: isObj(sealedMapping)
+      ? hashCanonical(sealedMapping) : null });
+  if (!isObj(packet) || !Array.isArray(packet.entries))
+    issues.push('盲评包 packet 缺失/entries 非数组: 盲评未查, 不许称盲评');
+  if (!isObj(sealedMapping))
+    issues.push('密封映射 sealedMapping 缺失: 揭盲无据');
+  if (!Array.isArray(submissions))
+    issues.push('评审提交 submissions 缺失/非数组: 分数来历无据');
+  if (seed === undefined || seed === null || String(seed).trim() === '')
+    issues.push('盲评种子未揭: blindId/order 无法复现核对');
+  if (issues.length) return fail();
+  issues.push(...identityLeakScan(packet, 'packet'));
+  issues.push(...identityLeakScan(submissions, 'submissions'));
+  const actualCommitment = hashCanonical(sealedMapping);
+  if (!HASH_RE.test(packet.mappingCommitment ?? ''))
+    issues.push('盲评包缺 mappingCommitment: 映射可能事后换');
+  else if (packet.mappingCommitment !== actualCommitment)
+    issues.push('sealedMapping 与 mappingCommitment 不匹配: 映射被事后改动');
+  if (mappingCommitment !== null
+      && mappingCommitment !== actualCommitment)
+    issues.push('sealedMapping 与外部公布的 mappingCommitment 不匹配');
+  if (!HASH_RE.test(packet.seedCommitment ?? ''))
+    issues.push('盲评包缺 seedCommitment: 种子可能事后挑');
+  else if (packet.seedCommitment !== seedCommitment(seed))
+    issues.push('揭的种子与 seedCommitment 不匹配');
+  if (!HASH_RE.test(scoreLockHash ?? ''))
+    issues.push('缺 scoreLockHash 锁分哈希: 先锁分后揭盲无据');
+  else if (scoreLockHash !== hashCanonical(submissions))
+    issues.push('scoreLockHash 与 submissions 不匹配: 锁分后分数被改动');
+  // packet 与 sealedMapping 逐条对账 + 种子复现 blindId/order。
+  const packetById = new Map();
+  for (const e of packet.entries) {
+    if (!HASH_RE.test(e?.blindId ?? '') || !isStr(e?.caseId)
+        || !HASH_RE.test(e?.artifactHash ?? '')
+        || !Number.isInteger(e?.order))
+      issues.push(`盲评包条目非法 (blindId/caseId/artifactHash/order): ${e?.blindId ?? '(no-blindId)'}`);
+    else if (packetById.has(e.blindId))
+      issues.push(`盲评包 blindId 重复: ${e.blindId}`);
+    else packetById.set(e.blindId, e);
+    const extra = Object.keys(e ?? {}).filter(k =>
+      !['blindId', 'caseId', 'artifactHash', 'order'].includes(k));
+    if (extra.length)
+      issues.push(`盲评包条目含多余字段 ${extra.join(', ')}: 包内只许 blindId/caseId/artifactHash/order`);
+  }
+  for (const blindId of Object.keys(sealedMapping))
+    if (!packetById.has(blindId))
+      issues.push(`密封映射含包外 blindId: ${blindId}`);
+  const expectedOrder = [...packetById.keys()]
+    .sort((a, b) => blindOrderKey(seed, a).localeCompare(blindOrderKey(seed, b)));
+  expectedOrder.forEach((blindId, i) => {
+    const e = packetById.get(blindId), sealed = sealedMapping[blindId];
+    if (!sealed) {
+      issues.push(`盲评包条目无密封映射: ${blindId}`); return;
+    }
+    if (sealed.caseId !== e.caseId
+        || sealed.artifactHash !== e.artifactHash)
+      issues.push(`${blindId}: 密封映射与包内 caseId/artifactHash 不符`);
+    if (!isStr(sealed.arm))
+      issues.push(`${blindId}: 密封映射缺 arm 身份`);
+    else if (blindIdOf(seed, sealed.caseId, sealed.arm,
+        sealed.artifactHash) !== blindId)
+      issues.push(`${blindId}: blindId 不能由种子复现 (映射或种子被换)`);
+    if (e.order !== i)
+      issues.push(`${blindId}: order=${e.order} 与种子洗牌复现序 ${i} 不符`);
+  });
+  const sortedByOrder = [...packet.entries]
+    .every((e, i, arr) => i === 0 || arr[i - 1].order < e.order);
+  if (!sortedByOrder)
+    issues.push('盲评包 entries 未按 order 升序排列');
+  // 提交逐条核: blindId 在包内、评审不重复、维度齐全 1-5、
+  // 每条至少 minJudges 名不同评审。
+  const flat = [];
+  for (const s of submissions) {
+    if (Array.isArray(s?.reviews))
+      for (const r of s.reviews)
+        flat.push({ blindId: s.blindId, judgeId: r?.judgeId,
+          scores: r?.scores });
+    else flat.push(s);
+  }
+  const byBlind = new Map();
+  for (const s of flat) {
+    if (!packetById.has(s?.blindId)) {
+      issues.push(`评审提交指向包外 blindId: ${s?.blindId ?? '(缺)'}`);
+      continue;
+    }
+    if (!isStr(s.judgeId)) {
+      issues.push(`${s.blindId}: 评审提交缺 judgeId`); continue;
+    }
+    const list = byBlind.get(s.blindId) ?? [];
+    if (list.some(r => r.judgeId === s.judgeId))
+      issues.push(`${s.blindId}: 评审 ${s.judgeId} 重复提交`);
+    for (const dim of dims) {
+      const v = s.scores?.[dim];
+      if (!isNum(v) || v < 1 || v > 5)
+        issues.push(`${s.blindId} 评审 ${s.judgeId}: 维度 ${dim} 分非法 (${v}), 须 1-5`);
+    }
+    for (const dim of Object.keys(s.scores ?? {}))
+      if (!dims.includes(dim))
+        issues.push(`${s.blindId} 评审 ${s.judgeId}: 含量表外维度 ${dim}`);
+    list.push({ judgeId: s.judgeId, blinded: true,
+      scores: Object.fromEntries(dims.map(d => [d, s.scores?.[d]])) });
+    byBlind.set(s.blindId, list);
+  }
+  for (const blindId of packetById.keys()) {
+    const judges = new Set((byBlind.get(blindId) ?? [])
+      .map(r => r.judgeId));
+    if (judges.size < minJudges)
+      issues.push(`${blindId}: 评审 ${judges.size} 名不足 ${minJudges} 名, 该产物盲评分不成立`);
+  }
+  if (issues.length) return fail();
+  const mappedReviews = {};
+  for (const [blindId, reviews] of byBlind) {
+    const { caseId, arm } = sealedMapping[blindId];
+    mappedReviews[caseId] ??= {};
+    mappedReviews[caseId][arm] = [...reviews]
+      .sort((a, b) => a.judgeId.localeCompare(b.judgeId));
+  }
+  return { pass: true, issues: [], mappedReviews,
+    mappingCommitment: actualCommitment,
+    entryCount: packetById.size, submissionCount: flat.length };
+}
+
+// ---------- 四臂总账 (最终验收) ----------
+// plan: 冻结计划 (含 items 题单/quotas/rubric/thresholds/budget/
+// exclusionCommitment/role, 与 eval-freeze.planHashOf 同形)。
+// results: {cases:[{id, arms:{...}, original:{status,reviews}}],
+// flips:[...], mechanismInstances, mechanismRegistry,
+// blindEvidence:{packet, sealedMapping, submissions, seed,
+// scoreLockHash}}。分母恒 = plan.items 题数 (冻结分母),
 // results 缺题/多题/重题都记 issue 且缺题按未胜计, 不缩分母。
+// 最终验收内嵌污染与盲评证据链, 不许只在冻结/执行阶段查过就
+// 当最终验收也查过: exclusionHashes 包外给并与冻结承诺对账,
+// 排除清单未提供/承诺缺失或不匹配/任一题与开发集重叠/近重复
+// 未查清/role 非 validation/有 consumed 题, 任一成立 verdict
+// 不得 PASS (硬伤 FAIL; 没查同样 FAIL 并写清是没查)。
+// prompts/corpus 任一提供才查包内泄漏, 成对要求沿用
+// frozenSetAudit。blindEvidence 缺失封顶 PARTIAL, 提供但审计
+// 不过 FAIL, 审计通过还要与 cases 各臂 reviews 逐评审逐维度
+// 对账 (含原版 arm='original'), 防揭盲后改分。
 export function fourArmAudit(plan, results,
-  { expectedPlanHash = null } = {}) {
+  { expectedPlanHash = null, exclusionHashes = null,
+    prompts = null, corpus = null } = {}) {
   const issues = [], warnings = [];
   const items = Array.isArray(plan?.items) ? plan.items : [];
   const rubric = Array.isArray(plan?.rubric?.dims) && plan.rubric.dims.length
@@ -215,9 +438,21 @@ export function fourArmAudit(plan, results,
       warnings.push(`plan 阈值 ${key}=${v} 低于建议目标 ${suggested}: `
         + '过线也只许称"过自定线", 不许称达到建议目标');
   }
-  // 事后改阈值/题单/预算: planHash 对不上整轮判负。
-  const hash = planHashAudit(plan, expectedPlanHash ?? plan?.planHash);
-  issues.push(...hash.issues);
+  // 污染证据链进最终验收: 清单/配额 + planHash 承诺 (事后改
+  // 阈值/题单/预算/排除承诺对不上整轮判负) + 排除清单承诺
+  // 对账 + 开发集重叠 + 近重复 + (成对提供时) 包内泄漏。
+  const frozen = frozenSetAudit(plan, { expectedPlanHash,
+    exclusionHashes, prompts, corpus,
+    requireExclusionCommitment: true });
+  const hash = frozen.parts.planHash;
+  issues.push(...frozen.issues);
+  const role = validationRoleAudit(plan);
+  issues.push(...role.issues);
+  const contamination = { checked: frozen.parts.exclusion.checked,
+    exclusion: frozen.parts.exclusion,
+    exclusionCommitment: frozen.parts.exclusionCommitment,
+    nearDuplicate: frozen.parts.nearDuplicate,
+    leakage: frozen.parts.leakage ?? null, role };
 
   const frozenIds = items.map(it => it.id);
   const frozenSet = new Set(frozenIds);
@@ -315,6 +550,70 @@ export function fourArmAudit(plan, results,
     results?.mechanismRegistry);
   issues.push(...reuse.issues);
 
+  // 盲评证据: 缺失封顶 PARTIAL (分数来历只有 blinded 自报,
+  // 不许 PASS); 提供但审计不过 FAIL; 审计通过后 mappedReviews
+  // 必须与 cases 各臂 (含原版) reviews 逐评审逐维度一致, 且
+  // 密封映射绑定的 artifactHash 须与各臂产物一致, 防揭盲后
+  // 改分或拿别的产物的盲评分顶替。
+  const blindEvidence = results?.blindEvidence ?? null;
+  let blind = null;
+  if (!isObj(blindEvidence)) {
+    warnings.push('无盲评包证据 blindEvidence: 评审是否真隔离实验组身份未查, '
+      + '结论封顶 PARTIAL, 不许 PASS');
+  } else {
+    blind = blindReviewAudit({ ...blindEvidence, rubric, minJudges });
+    if (!blind.pass)
+      issues.push(...blind.issues.map(s => '盲评包审计: ' + s));
+    else {
+      const sealedByPair = new Map(Object.values(
+        blindEvidence.sealedMapping)
+        .map(s => [`${s.caseId}|${s.arm}`, s]));
+      for (const [caseId, arms] of Object.entries(blind.mappedReviews)) {
+        if (!frozenSet.has(caseId))
+          issues.push(`盲评映射含冻结题单外题 ${caseId}`);
+        for (const arm of Object.keys(arms))
+          if (![...ARMS, 'original'].includes(arm))
+            issues.push(`盲评映射含未知实验组 ${caseId}|${arm}`);
+      }
+      for (const id of frozenIds) {
+        const c = byId.get(id);
+        for (const arm of [...ARMS, 'original']) {
+          const data = arm === 'original' ? c?.original : c?.arms?.[arm];
+          const label = `${id} ${arm === 'original' ? '原版' : ARM_LABELS[arm]}`;
+          const mapped = blind.mappedReviews[id]?.[arm] ?? null;
+          if (data?.status !== 'scored') {
+            if (mapped)
+              issues.push(`${label}: 状态 ${data?.status ?? '缺失'} 却有盲评提交, 账目不一致`);
+            continue;
+          }
+          const sealed = sealedByPair.get(`${id}|${arm}`);
+          if (!sealed || !mapped) {
+            issues.push(`${label}: scored 但盲评包无对应提交, 分数来历无据`);
+            continue;
+          }
+          if (!HASH_RE.test(data.artifactHash ?? ''))
+            issues.push(`${label}: 缺 artifactHash, 盲评包无法绑定产物`);
+          else if (sealed.artifactHash !== data.artifactHash)
+            issues.push(`${label}: 盲评包 artifactHash 与产物不一致, 盲评分顶替嫌疑`);
+          const caseReviews = new Map((Array.isArray(data.reviews)
+            ? data.reviews : []).map(r => [r?.judgeId, r]));
+          if (caseReviews.size !== mapped.length
+              || mapped.some(r => !caseReviews.has(r.judgeId)))
+            issues.push(`${label}: 揭盲评审集合与 cases reviews 不一致 (防揭盲后改分)`);
+          else for (const r of mapped) {
+            const cr = caseReviews.get(r.judgeId);
+            if (cr.blinded !== true)
+              issues.push(`${label}: 评审 ${r.judgeId} 在 cases 中未声明盲评`);
+            for (const dim of rubric)
+              if (cr.scores?.[dim] !== r.scores[dim])
+                issues.push(`${label}: 评审 ${r.judgeId} 维度 ${dim} `
+                  + `揭盲后改分 (锁分 ${r.scores[dim]} vs 入账 ${cr.scores?.[dim]})`);
+          }
+        }
+      }
+    }
+  }
+
   const rateMetric = (num, target, higherBetter = true) => ({
     numerator: num, denominator: N,
     rate: N ? round3(num / N) : null,
@@ -350,11 +649,16 @@ export function fourArmAudit(plan, results,
   };
   const metricsPass = Object.values(metrics).every(m => m.meetsTarget);
   const integrityPass = issues.length === 0;
+  // 封顶只封 PASS: 证据缺失 (翻转探针/盲评包) 时最高 PARTIAL,
+  // 但指标本身没过线仍是 FAIL, 不拿封顶掩盖没达标。
+  const capped = !flip || !blind;
   const verdict = !integrityPass ? 'FAIL'
-    : !flip ? 'PARTIAL'
-    : metricsPass ? 'PASS' : 'FAIL';
+    : !metricsPass ? 'FAIL'
+    : capped ? 'PARTIAL' : 'PASS';
   return { pass: verdict === 'PASS', verdict, denominator: N,
     planHash: hash, budget, flip, reuse, metrics, rows,
+    contamination, frozen, role, blind,
+    blindEvidencePresent: isObj(blindEvidence),
     issues, warnings,
     claimCeiling: verdict === 'PASS'
       ? '账目与指标均过冻结线; 仍须带分母与 Wilson 区间报, 点估计不等于真值'
@@ -438,12 +742,27 @@ export function pairedDifferenceStats(diffs) {
 
 // entries: [{mechanismId, caseId, onEnabled:true, offEnabled:false,
 //   onStatus/offStatus:'scored'|'timeout'|'missing',
-//   onScore/offScore (逐评审原始分均值, 由执行器算), onCaps, offCaps,
-//   onSpent?, offSpent?}]
+//   onScore/offScore, onCaps, offCaps, onSpent, offSpent,
+//   onArtifactHash/offArtifactHash, onConfigHash/offConfigHash,
+//   configDiff:{changedKeys:[mechanismId]}, onSeed/offSeed,
+//   onOtherMechanismsHash/offOtherMechanismsHash,
+//   onReviews/offReviews:[{judgeId, blinded:true, scores}]}]
+// 只收 onScore/offScore 标量证明不了归因: 开关是否真切换、其他
+// 条件是否相同、分数来历都无证据时, 配对差再大也可能是混杂
+// 变量或编分。故每条必须带齐证据: 两边产物哈希合法且不同
+// (相同=开关没改变产物)、配置哈希合法且不同、configDiff 恰好
+// 一个键且命名该机制 (多键=混杂变量)、种子相同且显式、其他
+// 机制哈希相同、实耗显式且不超 caps、逐评审原始分盲评且两边
+// 评审集合相同、onScore/offScore 能由 reviews 按量表复算
+// (容差 1e-6)。任一缺失该机制 NOT_ATTRIBUTABLE 并逐项报因;
+// 完整配对差照报但不许称贡献。
 // mechanisms/caseIds 给期望矩阵; 不给则以 entries 出现过的为准,
 // 但此时"缺对照"只能查已出现机制的缺题, 报告会明说矩阵未冻结。
 export function ablationLedgerAudit(entries,
-  { mechanisms = null, caseIds = null, caps = null } = {}) {
+  { mechanisms = null, caseIds = null, caps = null,
+    rubric = DEFAULT_RUBRIC, minJudges = 2 } = {}) {
+  const dims = Array.isArray(rubric) ? rubric
+    : Array.isArray(rubric?.dims) ? rubric.dims : DEFAULT_RUBRIC;
   const issues = [];
   const list = Array.isArray(entries) ? entries : [];
   const mechIds = mechanisms ?? [...new Set(list.map(e => e?.mechanismId)
@@ -465,6 +784,41 @@ export function ablationLedgerAudit(entries,
     if (!mechIds.includes(e.mechanismId) || !cases.includes(e.caseId))
       issues.push(`${key}: 不在冻结消融矩阵内`);
   }
+  // 逐评审原始分核查并复算均分: 非盲/缺维/评审不足/重复都报因,
+  // 复算不出返回 null。分数来历只认原始分, 标量自报不算证据。
+  const reviewMean = (reviews, label, mechIssues) => {
+    if (!Array.isArray(reviews) || reviews.length === 0) {
+      mechIssues.push(`${label}: 缺逐评审原始分 reviews, 分数来历无据`);
+      return null;
+    }
+    const seen = new Set();
+    let sum = 0, n = 0, valid = true;
+    for (const r of reviews) {
+      if (!isStr(r?.judgeId)) {
+        mechIssues.push(`${label}: 评审缺 judgeId`); valid = false; continue;
+      }
+      if (seen.has(r.judgeId)) {
+        mechIssues.push(`${label}: 评审 ${r.judgeId} 重复计数`); valid = false;
+      }
+      seen.add(r.judgeId);
+      if (r.blinded !== true) {
+        mechIssues.push(`${label}: 评审 ${r.judgeId} 非盲评 (blinded 须 true)`);
+        valid = false;
+      }
+      for (const dim of dims) {
+        const v = r.scores?.[dim];
+        if (!isNum(v) || v < 1 || v > 5) {
+          mechIssues.push(`${label}: 评审 ${r.judgeId} 维度 ${dim} 分非法 (${v}), 须 1-5 原始分`);
+          valid = false;
+        } else { sum += v; n++; }
+      }
+    }
+    if (seen.size < minJudges) {
+      mechIssues.push(`${label}: 评审 ${seen.size} 名不足 ${minJudges} 名`);
+      valid = false;
+    }
+    return valid && n ? sum / n : null;
+  };
   const perMechanism = {};
   for (const mech of mechIds) {
     const diffs = [], mechIssues = [];
@@ -482,16 +836,55 @@ export function ablationLedgerAudit(entries,
       const onCaps = e.onCaps ?? caps, offCaps = e.offCaps ?? caps;
       if (!isObj(onCaps) || !isObj(offCaps))
         mechIssues.push(`${label}: 等预算 caps 未声明, 等预算不可证`);
-      else for (const f of BUDGET_FIELDS)
-        if (onCaps[f] !== offCaps[f])
+      else for (const f of BUDGET_FIELDS) {
+        if (!isNum(onCaps[f]) || onCaps[f] <= 0
+            || !isNum(offCaps[f]) || offCaps[f] <= 0)
+          mechIssues.push(`${label}: caps.${f} 须正数 (on=${onCaps[f]}, off=${offCaps[f]})`);
+        else if (onCaps[f] !== offCaps[f])
           mechIssues.push(`${label}: 开/关预算不等额 ${f}: ${onCaps[f]} vs ${offCaps[f]}`);
+      }
       for (const [side, spent, sideCaps] of [['on', e.onSpent, onCaps],
-        ['off', e.offSpent, offCaps]])
-        if (isObj(spent) && isObj(sideCaps))
-          for (const f of BUDGET_FIELDS)
-            if (isNum(spent[f]) && isNum(sideCaps[f])
-                && spent[f] > sideCaps[f])
-              mechIssues.push(`${label}: ${side} 实耗 ${f}=${spent[f]} 超 caps ${sideCaps[f]}`);
+        ['off', e.offSpent, offCaps]]) {
+        if (!isObj(spent)) {
+          mechIssues.push(`${label}: ${side}Spent 实耗未显式登记, 等预算执行无据`);
+          continue;
+        }
+        for (const f of BUDGET_FIELDS) {
+          if (!isNum(spent[f]) || spent[f] < 0)
+            mechIssues.push(`${label}: ${side}Spent.${f} 须非负数`);
+          else if (isObj(sideCaps) && isNum(sideCaps[f])
+              && spent[f] > sideCaps[f])
+            mechIssues.push(`${label}: ${side} 实耗 ${f}=${spent[f]} 超 caps ${sideCaps[f]}`);
+        }
+      }
+      // 开关真切换证据: 产物与配置都必须真的变了, 且只变该机制。
+      for (const [field, a, b] of [
+        ['ArtifactHash', e.onArtifactHash, e.offArtifactHash],
+        ['ConfigHash', e.onConfigHash, e.offConfigHash]]) {
+        if (!HASH_RE.test(a ?? '') || !HASH_RE.test(b ?? ''))
+          mechIssues.push(`${label}: on${field}/off${field} 须合法 64 位哈希, 开关切换无据`);
+        else if (a === b)
+          mechIssues.push(`${label}: on${field} 与 off${field} 相同, `
+            + (field === 'ArtifactHash'
+              ? '开关没改变产物, 不可归因' : '配置未切换, 不可归因'));
+      }
+      const changedKeys = e.configDiff?.changedKeys;
+      if (!Array.isArray(changedKeys) || changedKeys.length !== 1
+          || ![mech, `mechanism:${mech}`].includes(changedKeys[0]))
+        mechIssues.push(`${label}: configDiff.changedKeys 须恰好一个键且命名该机制 `
+          + `(${mech} 或 mechanism:${mech}), 实为 ${JSON.stringify(changedKeys ?? null)}: `
+          + '多键/错键=混杂变量, 不可归因');
+      const seedOk = v => v !== undefined && v !== null
+        && String(v).trim() !== '';
+      if (!seedOk(e.onSeed) || !seedOk(e.offSeed))
+        mechIssues.push(`${label}: onSeed/offSeed 须显式登记, 随机条件相同无据`);
+      else if (e.onSeed !== e.offSeed)
+        mechIssues.push(`${label}: onSeed 与 offSeed 不同 (${e.onSeed} vs ${e.offSeed}), 随机条件不一致不可归因`);
+      if (!HASH_RE.test(e.onOtherMechanismsHash ?? '')
+          || !HASH_RE.test(e.offOtherMechanismsHash ?? ''))
+        mechIssues.push(`${label}: onOtherMechanismsHash/offOtherMechanismsHash 须合法哈希, 其他机制相同无据`);
+      else if (e.onOtherMechanismsHash !== e.offOtherMechanismsHash)
+        mechIssues.push(`${label}: 其他机制哈希不同, 开/关之间还有别的机制变了, 不可归因`);
       const onOk = e.onStatus === 'scored' && isNum(e.onScore);
       const offOk = e.offStatus === 'scored' && isNum(e.offScore);
       if (e.onStatus === 'timeout' || e.offStatus === 'timeout') timeouts++;
@@ -501,6 +894,21 @@ export function ablationLedgerAudit(entries,
           + `off=${e.offStatus}/${e.offScore}), 该题差不可算`);
         continue;
       }
+      // 分数来历: 两边评审集合相同, 标量分须能由原始分复算。
+      const onMean = reviewMean(e.onReviews, `${label} on`, mechIssues);
+      const offMean = reviewMean(e.offReviews, `${label} off`, mechIssues);
+      const judgeSet = reviews => new Set((Array.isArray(reviews)
+        ? reviews : []).map(r => r?.judgeId).filter(isStr));
+      const onJudges = judgeSet(e.onReviews), offJudges = judgeSet(e.offReviews);
+      if (onJudges.size !== offJudges.size
+          || [...onJudges].some(j => !offJudges.has(j)))
+        mechIssues.push(`${label}: on/off 评审集合不同, 评审差异混入配对差, 不可归因`);
+      for (const [side, claimed, recomputed] of [['on', e.onScore, onMean],
+        ['off', e.offScore, offMean]])
+        if (recomputed !== null
+            && Math.abs(claimed - recomputed) > 1e-6)
+          mechIssues.push(`${label}: ${side}Score=${claimed} 与 reviews 复算 `
+            + `${recomputed} 不符 (容差 1e-6), 分数来历不可信`);
       diffs.push(e.onScore - e.offScore);
     }
     const stats = pairedDifferenceStats(diffs);
@@ -518,7 +926,8 @@ export function ablationLedgerAudit(entries,
   return { pass: allAttributable && issues.length === 0,
     verdict: allAttributable ? 'ATTRIBUTABLE' : 'NOT_ATTRIBUTABLE',
     mechanisms: mechIds, caseCount: cases.length,
+    rubric: dims, minJudges,
     perMechanism, issues,
-    claimCeiling: '贡献量是同题开/关配对差, 只在等预算且对照齐全时可归因; '
-      + '区间为正态近似, 小样本不作显著性宣称' };
+    claimCeiling: '贡献量是同题开/关配对差, 只在开关真切换、其他条件相同、'
+      + '等预算且分数可复算时可归因; 区间为正态近似, 小样本不作显著性宣称' };
 }

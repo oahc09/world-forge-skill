@@ -178,9 +178,43 @@ export function manifestAudit(manifest, { targetTotal = null } = {}) {
 
 // ---------- 3. planHash 总哈希承诺 ----------
 // 承诺覆盖: 题单(id/hash/分层/family/约束) + 配额 + 量表 + 阈值 +
-// 预算。开跑前算好 planHash 公布/落盘; 跑完重算, 对不上=计划被
+// 预算 + 排除清单承诺 exclusionCommitment (plan 带该字段时)。
+// 开跑前算好 planHash 公布/落盘; 跑完重算, 对不上=计划被
 // 事后改过 (含改阈值), 整轮判负。state/history 不进承诺: 流转是
 // 执行过程, 不是计划本身; 但题的增删换、约束改动必改哈希。
+// 排除清单本体不进包: plan 只存承诺哈希, 最终验收时包外再给
+// 清单本体对账 (见 exclusionCommitmentAudit)。旧 plan 无承诺字段
+// 时哈希与旧口径逐位不变, 但最终验收 (fourArmAudit) 判不能 PASS:
+// 没承诺就无法证明验收时拿的清单就是冻结时那份, fail-closed。
+export function exclusionCommitmentOf(hashes) {
+  if (!Array.isArray(hashes)) return null;
+  return hashCanonical([...hashes].sort());
+}
+export function exclusionCommitmentAudit(plan, exclusionHashes,
+  { requireCommitment = false } = {}) {
+  const commitment = plan?.exclusionCommitment ?? null;
+  const issues = [];
+  if (!HASH_RE.test(commitment ?? '')) {
+    if (requireCommitment || commitment !== null)
+      issues.push('排除清单承诺 exclusionCommitment 缺失/非法: '
+        + '污染清单没在冻结时承诺, 验收时拿哪份清单对账无从证明, 没查清不许 PASS');
+    return { pass: issues.length === 0, checked: false,
+      commitment, issues,
+      ...(issues.length === 0
+        ? { note: '旧 plan 无排除清单承诺: 本门不单独判负, 最终验收须 requireCommitment' }
+        : {}) };
+  }
+  if (!Array.isArray(exclusionHashes)) {
+    issues.push('排除清单未提供: 只有承诺没有清单本体, 污染没查, 不许宣称独立新题');
+    return { pass: false, checked: false, commitment, issues };
+  }
+  const actual = exclusionCommitmentOf(exclusionHashes);
+  if (actual !== commitment)
+    issues.push('排除清单与冻结承诺不匹配: 验收清单不是冻结时那份 '
+      + '(含拿空清单冒充), 污染对账作废');
+  return { pass: issues.length === 0, checked: true, commitment,
+    actual, issues };
+}
 export function planHashOf(plan) {
   const items = [...(plan?.items ?? [])]
     .map(it => ({ id: it.id, promptHash: it.promptHash,
@@ -198,7 +232,9 @@ export function planHashOf(plan) {
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return hashCanonical({ items, quotas: plan?.quotas ?? null,
     rubric: plan?.rubric ?? null, thresholds: plan?.thresholds ?? null,
-    budget: plan?.budget ?? null });
+    budget: plan?.budget ?? null,
+    ...(plan?.exclusionCommitment !== undefined
+      ? { exclusionCommitment: plan.exclusionCommitment } : {}) });
 }
 export function planHashAudit(plan, expectedHash) {
   const actual = planHashOf(plan);
@@ -361,14 +397,22 @@ export function sealedFoldSplit(items, { folds = 5, seed = '' } = {}) {
 // (可选)泄漏扫描。任一硬伤 FAIL; 排除清单/指纹没给这类"没查"
 // 同样 FAIL (fail-closed), 报告里写清是没查还是查出问题。
 export function frozenSetAudit(plan, { expectedPlanHash = null,
-  exclusionHashes = null, prompts = null, corpus = null } = {}) {
+  exclusionHashes = null, prompts = null, corpus = null,
+  requireExclusionCommitment = false } = {}) {
   const manifest = manifestAudit(plan);
   const hash = planHashAudit(plan, expectedPlanHash ?? plan?.planHash);
   const exclusion = exclusionOverlapAudit(plan?.items ?? [], exclusionHashes);
+  // 承诺对账与重叠检查是两件事: 清单给了但不是冻结时那份
+  // (如空清单冒充) 时重叠检查会假干净, 承诺对账专抓这个。
+  // requireExclusionCommitment 由最终验收打开: 旧 plan 无承诺
+  // 在本门单独看不判负, 进最终验收必须有承诺且对得上。
+  const exclusionCommitment = exclusionCommitmentAudit(plan,
+    exclusionHashes, { requireCommitment: requireExclusionCommitment });
   const nearDup = nearDuplicateAudit(plan?.items ?? []);
   const leakage = (prompts !== null || corpus !== null)
     ? leakageScan(prompts, corpus) : null;
-  const parts = { manifest, planHash: hash, exclusion, nearDuplicate: nearDup,
+  const parts = { manifest, planHash: hash, exclusion,
+    exclusionCommitment, nearDuplicate: nearDup,
     ...(leakage ? { leakage } : {}) };
   const issues = Object.values(parts).flatMap(p => p.issues ?? []);
   const warnings = manifest.warnings ?? [];
@@ -613,15 +657,19 @@ export function buildFrozenSet({ candidates = [], quotas = null,
   const ready = issues.length === 0 && kept.length === targetTotal;
   let plan = null;
   if (ready) {
+    // 只存排除清单承诺不存清单本体: 清单在包外保管, 最终验收
+    // 时再拿本体与承诺对账; 承诺进 planHash, 事后换清单必露。
     plan = { role: 'validation', targetTotal, items: kept,
-      quotas: useQuotas, rubric, thresholds, budget };
+      quotas: useQuotas, rubric, thresholds, budget,
+      exclusionCommitment: exclusionCommitmentOf(exclusionHashes) };
     plan.planHash = planHashOf(plan);
   }
   return { ready, verdict: ready ? 'READY' : 'NOT_READY', plan,
     accepted: kept.length, candidateCount: (candidates ?? []).length,
     rejected, quotaGaps, missingTotal, excessTotal,
     contaminated: [...contaminated], nearDuplicate: finalScreen,
-    exclusionChecked: exclusion.checked, issues,
+    exclusionChecked: exclusion.checked,
+    exclusionCommitment: plan?.exclusionCommitment ?? null, issues,
     claimCeiling: ready
       ? '题单/配额/量表/阈值/预算已哈希承诺; 题集真独立仍靠包外保管与揭题纪律'
       : '未就绪: 缺口如实列出, 不发冻结承诺, 不许称独立题集已建成' };

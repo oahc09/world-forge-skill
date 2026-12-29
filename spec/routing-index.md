@@ -37,7 +37,7 @@
 | 植物器官 ID/语义纹理/生态分布 | spec/plant-semantic-assets.md | systems/vegetation-system |
 | 风格锁/水墨/绘本/低多边形/风格实例 | spec/artistic-assets.md、spec/style-recipes.md | detail/style-unity |
 | PCB/面板刻字/线缆/散热/科技密度 | spec/tech-detail.md | systems/tech-detail-system |
-| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R110） | detail/density-budget + tools/density-gate.mjs |
+| 细节稀疏/平涂/密度分配 | spec/detail-polish.md（R1–R111） | detail/density-budget + tools/density-gate.mjs |
 | 形体团块/交界生硬/UV 扭曲/LOD/散布均匀/变形 | spec/geometry-theory.md | detail/geometry-kernels、detail/sparse-solver、forms/sdf-form、forms/* |
 | 材质闪烁/掠射不亮/远处发平/白炉/大场景阴影 | spec/graphics-foundations.md | detail/render-kernels、systems/specular-aa、systems/taa-system、systems/csm-system、systems/ltc-system、systems/gtao-system、systems/ssr-system、systems/ssgi-system |
 | draw 凑不下/剔除/透明穿插/滑步/帧账 | spec/engine-architecture.md、spec/perf-tiers.md §3/§7 | systems/scene-merge（先分档后冻结）、systems/lod-system、detail/engine-kernels、detail/pipeline-kernels、detail/perf-budget |
@@ -217,7 +217,7 @@
 
 ## 参考文件
 
-逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R110）。
+逐份用途、来源与 PARTIAL 状态见 routing/reference-files.md。全部 spec 名单见 SKILL.md；细节打磨 spec/detail-polish.md（R1–R111）。
 
 目录与工具（开工常用；systems/contact-patch、detail/motion-beat、detail/final-audit 单测 tests/final-audit-motion-contact.test.mjs）：
 
