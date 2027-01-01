@@ -556,3 +556,190 @@ export function runStructurePipeline({ subject = {}, graph = null, junctions = n
     (junction ? junction.audit.pass : true);
   return { features, topology, junction, pass };
 }
+
+// 将明确的承托/附着关系句转换为部件树。名称和尺寸由对象规格提供，
+// 不推测缺失部件或尺寸。多父、环、未识别关系交回规格层处理。
+export function partsFromBrief(brief, catalog) {
+  req(typeof brief === 'string' && brief.trim() && catalog, 'missing brief or catalog');
+  const nodes = new Map(), attached = new Set();
+  function part(name) {
+    req(Object.hasOwn(catalog, name), 'unknown part: ' + name);
+    if (!nodes.has(name)) nodes.set(name, {...catalog[name], children: []});
+    return nodes.get(name);
+  }
+  for (const line of brief.split(/[。；;，,\n]/).map(s=>s.trim()).filter(Boolean)) {
+    const m = line.match(/^(.+?)\s*(支撑|承托|安装在|附着于)\s*(.+)$/);
+    req(m, 'unresolved part relation: ' + line);
+    const [,a,verb,b] = m;
+    const [parent,child] = /支撑|承托/.test(verb) ? [a,b] : [b,a];
+    req(parent !== child && !attached.has(child), 'ambiguous part parent');
+    part(parent).children.push(part(child));
+    attached.add(child);
+  }
+  const roots = [...nodes.keys()].filter(k=>!attached.has(k));
+  req(roots.length === 1, 'expected one root');
+  const parts = decomposeParts(nodes.get(roots[0]));
+  req(parts.length === nodes.size, 'disconnected cycle');
+  return parts;
+}
+
+// 分解对象规格中的 parts 树，生成装配帧需要的平表。继承父子关系，
+// 仅缺省锚点时按上表面承托；每个部件必须显式声明身份和尺寸。
+export function decomposeParts(root) {
+  const parts = [], ids = new Set();
+  function visit(node, parentId) {
+    req(node && typeof node.id === 'string' && node.id.trim()
+      && !ids.has(node.id), 'missing or duplicate part id');
+    ids.add(node.id);
+    const { children = [], ...part } = node;
+    req(Array.isArray(children) && part.parentId === undefined, 'invalid parts tree');
+    if (parentId !== null) {
+      part.parentId = parentId;
+      part.at ??= '+Y';
+      part.anchor ??= '-Y';
+    }
+    parts.push(part);
+    for (const child of children) visit(child, node.id);
+  }
+  visit(root, null);
+  return parts;
+}
+
+const minus3 = (a,b) => a.map((x,i)=>x-b[i]);
+const dot3 = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross3 = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const edgeKey = (a,b) => a < b ? a+','+b : b+','+a;
+
+// 仅用于以中心为核、闭合三角球拓扑的实体。方向投影逐面正、
+// 绕中心恰一圈可排除翻折及多重覆盖；非星形网格需另作相交检测。
+export function auditRadialSolid(points, indices, { center = [0,0,0], minCore = 0 } = {}) {
+  vec3(center,'center');
+  req(finite(minCore) && minCore >= 0, 'invalid core diameter');
+  req(points.length >= 4 && indices.length >= 12 && indices.length%3 === 0, 'invalid triangle list');
+  const rel = points.map(p => minus3(vec3(p,'point'),center));
+  const edges = new Map();
+  let inverted = 0, degenerate = 0, volume = 0, solidAngle = 0, core = Infinity;
+  for (let i=0;i<indices.length;i+=3) {
+    const ids = [indices[i],indices[i+1],indices[i+2]];
+    req(ids.every(j => Number.isInteger(j) && j>=0 && j<points.length), 'index out of range');
+    for (let k=0;k<3;k++) {
+      const u=ids[k], v=ids[(k+1)%3], key=edgeKey(u,v);
+      const e=edges.get(key) ?? {count:0,balance:0};
+      e.count++; e.balance += u<v ? 1 : -1;
+      edges.set(key,e);
+    }
+    const [a,b,c] = ids.map(j=>rel[j]);
+    const ab=minus3(b,a), ac=minus3(c,a), normal=cross3(ab,ac);
+    const area2=Math.hypot(...normal);
+    if (area2 <= 1e-10*Math.hypot(...ab)*Math.hypot(...ac)) { degenerate++; continue; }
+    const det=dot3(a,normal);
+    if (det<=0) inverted++;
+    volume+=det/6;
+    core=Math.min(core,2*det/area2);
+    const x=Math.hypot(...a),y=Math.hypot(...b),z=Math.hypot(...c);
+    solidAngle+=2*Math.atan2(det,x*y*z+dot3(a,b)*z+dot3(a,c)*y+dot3(b,c)*x);
+  }
+  const badEdges=[...edges.values()].filter(e=>e.count!==2 || e.balance!==0).length;
+  const euler=points.length-edges.size+indices.length/3;
+  const pass=!badEdges && !inverted && !degenerate && euler===2
+    && finite(volume) && volume>0 && finite(core) && core>=minCore && Math.abs(solidAngle-4*Math.PI)<1e-6;
+  return {pass, badEdges, inverted, degenerate, euler, solidAngle, volume, coreDiameter:core};
+}
+
+// Positive, C1-continuous profile over normalized direction height.
+export function sectionCurve(profile) {
+  req(Array.isArray(profile) && profile.length>=2 && profile.every((p,i)=>
+    Array.isArray(p) && p.length===2 && p.every(finite) && p[1]>0
+    && (!i || p[0]>profile[i-1][0])) && profile[0][0]===-1 && profile.at(-1)[0]===1,
+    'invalid profile');
+  const knots=profile.map(pair=>pair.slice());
+  return y=>{
+    req(finite(y) && y>=-1 && y<=1, 'height outside profile');
+    const i=knots.findIndex((p,k)=>k>0 && p[0]>=y);
+    const [a,b]=knots[i-1], [c,e]=knots[i], t=(y-a)/(c-a);
+    return b+(e-b)*t*t*(3-2*t);
+  };
+}
+
+// 输入方向 -> 半径，轮廓控制点用 [方向高度, 横截面倍率]。
+// 平滑步在各节点导数为零，扭转和弯曲按高度渐变。每条边只判一次、
+// 相邻面共享同一中点；任何预算裁剪均按边执行，防止 T 结。
+export function adaptiveSolid({ radiusAt, pixelsPerUnit, errorPx=1, maxEdgePx=32,
+  maxTriangles=2048, maxDepth=6, profile=[[-1,1],[1,1]],
+  bend=0, twist=0, stretch=[1,1,1], minCore=0, wallProfile=null }={}) {
+  req(typeof radiusAt==='function' && [errorPx,pixelsPerUnit,maxEdgePx].every(v=>finite(v)&&v>0),
+    'invalid radial sampling');
+  req(Number.isSafeInteger(maxTriangles) && maxTriangles>=8 &&
+    Number.isSafeInteger(maxDepth) && maxDepth>=0 && maxDepth<=10, 'invalid mesh budget');
+  const widthAt=sectionCurve(profile);
+  const thicknessAt=wallProfile == null ? null : sectionCurve(wallProfile);
+  req(vec3(stretch,'stretch').every(x=>x>0) && finite(bend) && finite(twist), 'invalid deformation');
+  function sample(d) {
+    const y=d[1], r=radiusAt(d);
+    req(finite(r) && r>0, 'radius must be positive');
+    const width=widthAt(y);
+    const angle=y*twist, cs=Math.cos(angle), sn=Math.sin(angle);
+    const p=[width*(cs*d[0]-sn*d[2])+bend*y*y,y,width*(sn*d[0]+cs*d[2])];
+    return p.map((v,k)=>v*r*stretch[k]);
+  }
+  const limit=thicknessAt ? Math.floor(maxTriangles/2) : maxTriangles;
+  req(limit>=8,'mesh budget cannot fit inner surface');
+  const directions=[[1,0,0],[0,0,1],[-1,0,0],[0,0,-1],[0,1,0],[0,-1,0]];
+  const points=directions.map(sample);
+  let faces=[];
+  for (let i=0;i<4;i++) faces.push([4,(i+1)%4,i],[5,i,(i+1)%4]);
+  let budgetLimited=false;
+  for(let level=0;level<maxDepth;level++){
+    const candidates=new Map();
+    for(const face of faces) for(let i=0;i<3;i++){
+      const u=face[i],v=face[(i+1)%3],key=edgeKey(u,v);
+      if(candidates.has(key))continue;
+      const sum=directions[u].map((x,k)=>x+directions[v][k]), len=Math.hypot(...sum);
+      const d=sum.map(x=>x/len), p=sample(d);
+      const mid=points[u].map((x,k)=>(x+points[v][k])/2);
+      const score=pixelsPerUnit*Math.max(Math.hypot(...minus3(p,mid))/errorPx,
+        Math.hypot(...minus3(points[u],points[v]))/maxEdgePx);
+      candidates.set(key,{key,d,p,score});
+    }
+    const selected=[...candidates.values()].filter(e=>e.score>1).sort((a,b)=>b.score-a.score);
+    const available=Math.floor((limit-faces.length)/2);
+    if(selected.length>available)budgetLimited=true;
+    const mids=new Map();
+    for(const {key,d,p} of selected.slice(0,available)){
+      mids.set(key,points.length);points.push(p);directions.push(d);
+    }
+    if(!mids.size)break;
+    const next=[];
+    for(const face of faces){
+      const edges=face.map((u,i)=>mids.get(edgeKey(u,face[(i+1)%3])));
+      const count=edges.filter(Number.isInteger).length;
+      if(!count){ next.push(face); continue; }
+      // 循环平移，保持绕序。一边细分时令 AB 被分，两边时令 CA 不分。
+      const k=count===2 ? (edges.indexOf(undefined)+1)%3 : edges.findIndex(Number.isInteger);
+      const [a,b,c]=[0,1,2].map(j=>face[(j+k)%3]);
+      const [m,n,l]=[0,1,2].map(j=>edges[(j+k)%3]);
+      if(count===1)next.push([a,m,c],[m,b,c]);
+      if(count===2)next.push([a,m,c],[m,n,c],[m,b,n]);
+      if(count===3)next.push([a,m,l],[m,b,n],[l,n,c],[m,n,l]);
+    }
+    faces=next;
+    if(budgetLimited)break;
+  }
+  const indices=faces.flat();
+  const audit=auditRadialSolid(points,indices,{minCore});
+  // Optional closed inner surface. Reverse its winding toward the cavity.
+  // Thickness is measured along each sampled ray, not the face normal.
+  let cavity=null;
+  if (thicknessAt) {
+    const inner=points.map((p,i)=>{
+      const ratio=thicknessAt(directions[i][1])/Math.hypot(...p);
+      req(ratio<1,'wall reaches center');
+      return p.map(v=>v*(1-ratio));
+    });
+    const innerAudit=auditRadialSolid(inner,indices);
+    cavity={points:inner, indices:indices.slice().reverse(), audit:innerAudit};
+    audit.pass &&= innerAudit.pass;
+    audit.materialVolume=audit.volume-innerAudit.volume;
+  }
+  return {points,directions,indices,audit,budgetLimited,cavity};
+}

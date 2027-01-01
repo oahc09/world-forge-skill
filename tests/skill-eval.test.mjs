@@ -1,8 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overlapAudit, contextBudgetAudit, liftAccount,
+import { usageAudit, overlapAudit, contextBudgetAudit, liftAccount,
   transferAudit, evalDatasetAudit, catalogSnapshotAudit }
   from '../adapters/threejs/detail/skill-eval.js';
+
+test('接入审计区分示例、工具和仅测试，处理环和共享依赖', () => {
+  const {rows, ...totals} = usageAudit(['a','b','c','d'], new Map([
+    ['entry',['a']], ['a',['b']], ['b',['a']], ['cli',['b']], ['suite',['c']]
+  ]), {examples:['entry'], tools:['cli'], tests:['suite']});
+  assert.deepEqual(totals, {total:4, example:2, tool:2, both:2, testsOnly:1, unreached:1});
+  assert.equal(rows[2].id, 'c');
+});
 
 test('transfer: 冻结原题组，超时保留分母，漏题与改名重用拒算', () => {
   const plan = { history: [{ id: 'old', family: 'used' }],

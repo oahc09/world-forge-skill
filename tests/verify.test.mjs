@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // verify.mjs 验证通路单测: 子命令 + 绕过尝试必被抓.
 // 跑法: node tests/verify.test.mjs (零依赖, spawn exact CLI)
+import {start,update,report,launch,auditHost,taskTrace} from '../adapters/trace.mjs';
 import { png } from './png-fixture.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -338,6 +339,8 @@ try {
     join(dir, 'dens-good.json'), '--lint', lintGood, '--shot', shotPng,
     '--entry', entryHtml, '--manual', manualGood,
     '--out', join(dir, 'out-scene'));
+  ok('独立验图未提供入口只补录', /trace-integrity \| UNVERIFIED/.test(r.out)
+    && report(join(dir,'out-scene','.world-forge')).runs[0].source==='verify-backfill');
   ok('--shot frame/pixel 门 PASS',
     /frame-gate:shot \| PASS/.test(r.out)
       && /pixel-assert:shot \| PASS/.test(r.out), r.out.slice(-1200));
@@ -703,6 +706,48 @@ try {
       && r.json.assemblyRate === 0.5, r.out.slice(-400));
   // trigger 预检 (validation §14.6): PIL 手写零组装标 skill 必 FAIL,
   // Standard 全段计划 PASS
+  const trace=start('natural',dir);
+  update(trace,'route','static','Standard');
+  const open=report(trace);
+  const rejects=(fn,pattern)=>{try{fn();return false}catch(e){return pattern.test(e.message)}};
+  ok('Lite 无依据拒绝，缺生产不能假交付',
+    rejects(()=>launch('natural','static','Lite',dir),/tier-reason/)&&
+    rejects(()=>update(trace,'end','DONE','delivered'),/produce/)&&
+    rejects(()=>update(trace,'end','PARTIAL','local-review'),/bypass/));
+  const lite=launch('natural','static','Lite',dir,false,'user-preview');
+  update(lite,'end','PARTIAL','preview',{bypass:'custom-engine'});
+  ok('Lite 依据及绕过可查',report(lite).runs[0].route.tierReason==='user-preview'&&
+    report(lite).runs[0].execution==='BYPASS');
+  const traceProbe=(shot,...args)=>run(...skipL013,'--trace',trace,'--shot',shot,
+    '--out',join(dir,'trace-probe'),...args);
+  traceProbe(shotPng,'--trace-stage','gray');
+  traceProbe(sepGood);
+  const unchanged=traceProbe(sepGood,'--repair-code','contrast');
+  traceProbe(sepCamo,'--repair-code','contrast');
+  const seen=report(trace).runs[0];
+  ok('灰模与候选分开，相同帧不记修复，变更帧记录复验',
+    /trace-shot \| BLOCKED/.test(unchanged.out)&&seen.shots.length===3&&seen.repairs===1&&
+    seen.shots[0].phase==='gray'&&seen.shots[2].previous===seen.shots[1].digest,unchanged.out.slice(-500));
+  traceProbe(sepCamo,'--trace-stage','gray');
+  const blocked=traceProbe(shotPng);
+  ok('灰模失败后阻止登记候选',blocked.out.includes('gray failed: repair structure'),blocked.out.slice(-500));
+  ok('灰模未恢复不得用绕过码收口',rejects(()=>update(trace,'end','PARTIAL','local-review',{bypass:'custom-renderer'}),/failed gates/));
+  update(trace,'end','FAIL','gray-failed');
+  const required=launch('natural','static','Standard',dir,false,undefined,'threejs');
+  ok('Three.js 独立浏览器不能替代生产凭据',rejects(()=>update(required,'end','PARTIAL','local-review',{bypass:'standalone-chrome'}),/production required/));
+  update(required,'end','BLOCKED','no-renderer');
+  const closed=report(trace);
+  ok('入口追踪区分中断与正常收口',open.open===1 && closed.open===0
+    && closed.runs[0].mode==='natural' && closed.runs[0].route.tier==='Standard'
+    && closed.runs[0].status==='FAIL' && closed.runs[0].reason==='gray-failed');
+  const brief=launch('natural','interactive','Standard',join(dir,'brief'),true);
+  const fixed=taskTrace(join(dir,'backfill'),{prototype:'static',tier:'Standard'},'production-backfill');
+  update(fixed.dir,'end','PARTIAL','gray-only');
+  const audit=auditHost([{session:'1',skillRead:true,base:brief,mode:'natural'},
+    {session:'2',skillRead:true,base:fixed.dir},{session:'3',skillRead:true,base:join(dir,'absent')},
+    {session:'4',skillRead:false,base:join(dir,'negative')}]);
+  ok('宿主审计区分正常、补录、漏记和未触发',!audit.ok && audit.loaded===3
+    && audit.recorded===1 && audit.missing===1 && audit.backfilled===1 && audit.missRate===1/3);
   const trigBad = write('trigger-bad.json', JSON.stringify({
     tier: 'Lite', claim: 'effect', armLabel: 'skill',
     renderPipeline: 'pil-2d', representation: 'side-2d',

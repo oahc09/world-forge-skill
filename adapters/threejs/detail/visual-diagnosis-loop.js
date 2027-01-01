@@ -61,6 +61,57 @@ export const FINDING_DIMENSIONS = Object.freeze([
 // 全局维度允许整帧区域(构图/氛围本就是全帧关系),其余必须局部化。
 const GLOBAL_DIMENSIONS = new Set(['composition', 'atmosphere']);
 
+// T26. Associate RGB changes with the visible surfaces on both sides.
+// IDs are decoded per frame: same names, not the same draw order, correspond.
+// Shared pixels are counted once globally. This is not causal attribution.
+export function locateDifferences(before, after, {threshold=20}={}) {
+  const {width,height} = needObject(before,'before');
+  if (!Number.isInteger(threshold) || threshold<1 || threshold>255)
+    throw new RangeError('threshold must be an integer 1..255');
+  for (const frame of [before,after]) {
+    if (![width,height].every(x=>Number.isInteger(x) && x>0)
+      || frame?.width !== width || frame?.height !== height
+      || ![frame.rgb,frame.objectId].every(x=>x instanceof Uint8Array && x.length===4*width*height))
+      throw new TypeError('frames require equal dimensions and RGBA byte buffers');
+    const ids = needArray(frame.objects,'objects');
+    if (ids[0]!==null || !ids.slice(1).every(isStr) || new Set(ids).size !== ids.length)
+      throw new TypeError('expected unique object IDs and null background');
+  }
+  function owner(frame,i) {
+    const a = frame.objectId;
+    const name = frame.objects[a[i] | (a[i+1]<<8) | (a[i+2]<<16)];
+    if (name === undefined) throw Error('unknown object ID in evidence');
+    return name;
+  }
+  let changedPixels=0, backgroundPixels=0;
+  const rows = new Map();
+  function add(id,x,y,delta) {
+    if (!rows.has(id)) rows.set(id,{pixels:0,maxDelta:0,x0:x,y0:y,x1:x,y1:y});
+    const r=rows.get(id);
+    r.pixels++;
+    r.maxDelta=Math.max(r.maxDelta,delta);
+    r.x0=Math.min(r.x0,x); r.x1=Math.max(r.x1,x);
+    r.y0=Math.min(r.y0,y); r.y1=Math.max(r.y1,y);
+  }
+  const a=before.rgb,b=after.rgb;
+  for (let i=0;i<a.length;i+=4) {
+    const old=owner(before,i), now=owner(after,i);
+    const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));
+    if (delta<threshold) continue;
+    changedPixels++;
+    if (!old && !now) backgroundPixels++;
+    const x=(i/4)%width, y=Math.floor(i/4/width);
+    if (old) add(old,x,y,delta);
+    if (now && now!==old) add(now,x,y,delta);
+  }
+  const findings=Array.from(rows,([objectId,r])=>({
+    objectId, pixels:r.pixels, maxDelta:r.maxDelta,
+    region:{x:r.x0/width,y:r.y0/height,w:(r.x1+1-r.x0)/width,h:(r.y1+1-r.y0)/height},
+    frameRef:after.frameRef, beforeRef:before.frameRef, viewId:after.viewId,
+  })).sort((a,b)=>b.pixels-a.pixels || b.maxDelta-a.maxDelta);
+  return {changedPixels,backgroundPixels,findings};
+}
+
 export function findingLocalization(finding, { knownObjectIds, knownFrameRefs } = {}) {
   needObject(finding, 'finding');
   const missing = [];

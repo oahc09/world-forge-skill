@@ -101,13 +101,13 @@ const multiOpt = k => {
 const sha = buf => createHash('sha256').update(buf).digest('hex').slice(0, 16);
 const now = () => Date.now();
 
-function runNode(args, timeoutMs = 300000, env = process.env) {
+function runNode(args, timeoutMs = 300000, env = process.env, input) {
   const t = now();
   const r = spawnSync(process.execPath, args,
-    { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+    { env, input, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
   return {
     code: r.status, ms: now() - t,
-    out: (r.stdout || '') + (r.stderr || ''),
+    out: (r.stdout || '') + (r.stderr || '') + (r.error?.message ?? ''),
     timedOut: !!(r.error && r.error.code === 'ETIMEDOUT'),
   };
 }
@@ -483,6 +483,7 @@ function runDensity(metrics) {
     const verdict = parsed?.verdict || 'BLOCKED'; // 无输出不假 PASS
     return { verdict, code: r.code, ms: r.ms,
       fails: parsed?.fails ?? null, warns: parsed?.warns ?? null,
+      missing: parsed?.missing, invalid: parsed?.invalid, defects: parsed?.defects,
       skips: parsed?.skips ?? null, rows: parsed?.rows || [],
       tail: parsed ? parsed.rows.filter(x => x.verdict !== 'PASS')
         .map(x => `${x.verdict} ${x.name} ${x.detail}`).join('; ')
@@ -1801,13 +1802,14 @@ if (!skip.has('L0')) {
   const syntaxScript = [
     'import vm from "node:vm"; import fs from "node:fs";',
     'const bad = [];',
-    'for (const f of process.argv.slice(1)) {',
+    // Windows 安装路径较长，文件清单通过 stdin 传入，避免命令行长度上限。
+    'for (const f of JSON.parse(fs.readFileSync(0, "utf8"))) {',
     '  try { new vm.SourceTextModule(fs.readFileSync(f, "utf8")); }',
     '  catch (e) { bad.push(f + ": " + e.message); } }',
     'console.log(JSON.stringify(bad));',
   ].join('\n');
   const sr = runNode(['--no-warnings', '--experimental-vm-modules',
-    '--input-type=module', '-e', syntaxScript, '--', ...jsFiles], 120000);
+    '--input-type=module', '-e', syntaxScript], 120000, process.env, JSON.stringify(jsFiles));
   let bad = null;
   try { bad = JSON.parse(sr.out.trim().split('\n').pop()); } catch { /* 下方 fail-closed */ }
   if (!Array.isArray(bad)) bad = [`syntax 子进程无可解析输出 (exit=${sr.code}): ${tail(sr.out, 2)}`];
@@ -2060,7 +2062,7 @@ if (!skip.has('L1')) {
           formArgs.push('--foreground-ok', String(declareParsed.foregroundOk));
         const fm = runNode(formArgs, 60000);
         push('L1', 'form-gate:shot', fm.code === 0 ? 'PASS' : 'FAIL',
-          (formHeroBox ? `declared-box (${sepSource}): ` : '') + tail(fm.out, 6),
+          (formHeroBox ? `declared-box (${sepSource}): ` : '') + (fm.code === 0 ? tail(fm.out, 6) : fm.out.split('\n').filter(line=>line.includes('MISS')).join(' | ') || tail(fm.out, 6)),
           { ms: fm.ms });
       } else if (declareParsed) {
         push('L1', 'form-gate:shot', 'UNVERIFIED',
@@ -2611,6 +2613,31 @@ if (level === 'smoke' && !opt('--scores') && !skip.has('L3')) {
     }
 }
 
+// Bind scene verification to a live task. A missing entry can only be backfilled.
+const stamp=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
+const outDir=opt('--out')?resolve(opt('--out')):
+  join(caseLib?join(caseLib,'runs'):process.cwd(),`verify-${stamp}-${runId}`);
+let receipt;
+if(has('--trace-stage')||has('--repair-code')){
+  if(!opt('--shot')||!opt('--trace')||has('--repair-code')&&!opt('--repair-code')||
+    has('--trace-stage')&&!['gray','candidate'].includes(opt('--trace-stage')))
+    push('L1','trace-options','BLOCKED','--trace-stage gray|candidate 和 --repair-code 需要 --shot 与 --trace');
+}
+if(opt('--shot')||has('--trace')){
+  const {taskTrace,update}=await import('../adapters/trace.mjs');
+  const requested=opt('--trace');
+  try{
+    if(has('--trace')&&(!requested||!existsSync(join(requested,'events.jsonl'))))
+      throw Error('missing --trace task');
+    receipt=taskTrace(requested||join(outDir,'.world-forge'),null,'verify-backfill');
+    if(receipt.owned)update(receipt.dir,'end','PARTIAL','missing-entry');
+    const complete=receipt.source==='caller'&&receipt.mode!=='unknown';
+    push('L1','trace-integrity',complete?'PASS':'UNVERIFIED',
+      complete?'本轮入口及路由已核对':'入口缺失或来源未核实，补录不能证明触发',
+      {evidence:receipt.dir,value:receipt});
+  }catch(e){push('L1','trace-integrity','BLOCKED',e.message)}
+}
+
 /* L4 终判 */
 const counts = {};
 for (const it of items) counts[it.status] = (counts[it.status] || 0) + 1;
@@ -2627,8 +2654,18 @@ if (registry) {
     if (c.dims) for (const [k, v] of Object.entries(c.dims))
       if (typeof v === 'number' && v < 3.0) floorDims.push(`${c.id}:${k}=${v}`);
 }
+if(receipt&&!receipt.owned&&opt('--shot')&&existsSync(opt('--shot'))&&!items.some(i=>i.name==='trace-options')){
+  try{
+    const {recordShot}=await import('../adapters/trace.mjs');
+    recordShot(receipt.dir,opt('--shot'),opt('--trace-stage','candidate'),opt('--repair-code'),verdict,items);
+  }catch(e){
+    push('L1','trace-shot','BLOCKED',e.message);
+    counts.BLOCKED=(counts.BLOCKED||0)+1;
+    if(!counts.FAIL){verdict='BLOCKED';exitCode=2;}
+  }
+}
 const report = {
-  schema: 'worldforge-verify/v1', runId,
+  schema: 'worldforge-verify/v1', runId, trace:receipt,
   stamp: new Date().toISOString(),
   level, set: setName, case: opt('--case'), limit,
   caseLib, verdict, exitCode,
@@ -2638,11 +2675,6 @@ const report = {
     .map(i => `${i.layer} ${i.name}: ${i.detail}`),
   note: '机械 PASS 不代替看图; 自评不代替独立评审; 真实 GPU UNVERIFIED (SwiftShader); 历史定数不被复跑覆盖',
 };
-const stamp = report.stamp.replace(/[:.]/g, '-').slice(0, 19);
-const outDir = opt('--out')
-  ? resolve(opt('--out'))
-  : caseLib ? join(caseLib, 'runs', `verify-${stamp}-${runId}`)
-    : join(process.cwd(), `verify-${stamp}-${runId}`);
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
 const md = [

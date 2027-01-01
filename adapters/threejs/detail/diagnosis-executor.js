@@ -18,6 +18,10 @@
 import {
   findingLocalization, generateRepairPlans, ROOT_CAUSE_SIGNATURES,
 } from './visual-diagnosis-loop.js';
+import { contactGap } from './contact-realism.js';
+import { marginVerdict } from './composition-anchor.js';
+import { suggestDose, MATERIAL_NAMES } from './material-calibration.js';
+import { roundDecision } from './loop30-polish.js';
 
 const isStr = v => typeof v === 'string' && v.trim().length > 0;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -63,6 +67,8 @@ export function createParameterRegistry(entries) {
       throw new TypeError(`diagnosis-executor: ${e.path} nominalValue outside [min,max]`);
     if (e.rootCause !== undefined && !EXECUTOR_ROOT_CAUSES.includes(e.rootCause))
       throw new TypeError(`diagnosis-executor: ${e.path} rootCause must be one of ${EXECUTOR_ROOT_CAUSES.join('/')}`);
+    if (e.affects !== undefined && (!Array.isArray(e.affects) || !e.affects.every(isStr)))
+      throw new TypeError('diagnosis-executor: affects must list object IDs');
     const objectId = e.objectId ?? e.path.split('.')[0];
     const entry = Object.freeze({
       ...e, objectId,
@@ -85,8 +91,23 @@ function asRegistry(registry) {
 const DIMENSION_TO_CAUSE = Object.freeze({
   material: 'material', lighting: 'lighting', exposure: 'exposure',
   post: 'post', structure: 'geometry', proportion: 'geometry',
-  silhouette: 'geometry', identity: 'geometry',
+  silhouette: 'geometry', identity: 'geometry', composition: 'geometry', focus: 'geometry',
 });
+
+// 缺陷码仅限定候选旋钮，不替代独立探针。每组按优先级找首个已登记旋钮。
+const DEFECT_PARAMETERS = {
+  plastic: ['roughness', 'clearcoat', 'normalDetailScale'],
+  reflection: ['envIntensity', 'specularIntensity', 'roughness'],
+  textureScale: ['textureScale', 'normalDetailScale'],
+  black: ['fill', 'intensity', 'exposureEV'],
+  clippedHighlights: ['exposureEV', 'intensity'],
+  missingReflection: ['envIntensity', 'specularIntensity'],
+  shadow: ['shadowStrength', 'shadowRadius', 'fill'],
+  crop: ['cameraDistance', 'fov'],
+  occlusion: ['cameraYaw', 'cameraHeight'],
+  smallSubject: ['cameraDistance', 'fov'],
+  focusConflict: ['focusDistance', 'aperture'],
+};
 
 // 意见→对象 ID/画面区域/参数路径映射表。定位部分复用纯核
 // findingLocalization(对象/区域/维度/严重度/帧/视角/claim);
@@ -96,6 +117,11 @@ const DIMENSION_TO_CAUSE = Object.freeze({
 // structuralOp 的意见可走结构映射(增删件/移动件)。
 export function mapOpinionToParameter(opinion, { registry, scene } = {}) {
   needObject(opinion, 'opinion');
+  if (opinion.contactSamples !== undefined && opinion.dimension === 'structure'
+    && !opinion.structuralOp && !opinion.defect) {
+    opinion = { ...opinion, structuralOp: { type: 'supportContact',
+      objectId: opinion.objectId, samples: opinion.contactSamples, axis: opinion.contactAxis } };
+  }
   const reg = asRegistry(registry ?? scene?.parameterRegistry);
   const sceneObject = scene?.objects?.[opinion.objectId];
   const region = opinion.region ?? sceneObject?.region;
@@ -106,12 +132,14 @@ export function mapOpinionToParameter(opinion, { registry, scene } = {}) {
   const loc = findingLocalization({ ...opinion, region },
     { knownObjectIds: knownObjectIds.length ? knownObjectIds : undefined });
   const missing = [...loc.missing];
+  if (opinion.defect !== undefined && (!isStr(opinion.defect) || !Object.hasOwn(DEFECT_PARAMETERS, opinion.defect)))
+    missing.push('unknown defect: ' + opinion.defect);
   let entry = null;
   const explicitPath = opinion.paramPath ?? opinion.parameterPath;
   if (isStr(explicitPath)) {
     entry = reg.byPath.get(explicitPath) ?? null;
     if (!entry) missing.push(`parameterPath:${explicitPath} not in registry`);
-    else if (!entry.global && entry.objectId !== opinion.objectId) {
+    else if (!entry.global && entry.objectId !== opinion.objectId && !entry.affects?.includes(opinion.objectId)) {
       missing.push(`parameterPath:${explicitPath} belongs to ${entry.objectId}, not ${opinion.objectId}`);
       entry = null;
     }
@@ -122,6 +150,16 @@ export function mapOpinionToParameter(opinion, { registry, scene } = {}) {
     if (!entry) missing.push(`parameter:${opinion.parameter} not registered for ${opinion.objectId}`);
   } else if (opinion.structuralOp) {
     // 结构映射在下面单独判,这里不找参数。
+  } else if (opinion.defect && !missing.length) {
+    for (const parameter of DEFECT_PARAMETERS[opinion.defect]) {
+      const eligible = reg.entries.filter(e => e.parameter === parameter &&
+        (e.objectId === opinion.objectId || e.global || e.affects?.includes(opinion.objectId)));
+      if (!eligible.length) continue;
+      if (eligible.length === 1) entry = eligible[0];
+      else missing.push('parameter ambiguous: ' + parameter);
+      break;
+    }
+    if (!entry && !missing.length) missing.push('no registered parameter for ' + opinion.defect);
   } else {
     const cause = DIMENSION_TO_CAUSE[opinion.dimension];
     const candidates = reg.entries.filter(e => e.objectId === opinion.objectId
@@ -136,6 +174,9 @@ export function mapOpinionToParameter(opinion, { registry, scene } = {}) {
   const structural = !entry && opinion.structuralOp
     ? validateStructuralOp(opinion.structuralOp) : null;
   if (structural?.issues.length) missing.push(...structural.issues);
+  if (structural && opinion.structuralOp.type === 'supportContact'
+    && opinion.structuralOp.objectId !== opinion.objectId)
+    missing.push('support samples must refer to the localized object');
   const kind = entry ? 'parameter' : structural && !structural.issues.length
     ? 'structural' : null;
   return {
@@ -189,6 +230,7 @@ export function summarizeDiagnosticViews(diagnosticViews) {
       : isNum(v.silhouette?.areaFraction) ? v.silhouette.areaFraction : null;
     const fractions = observed.map(visibleFraction).filter(isNum);
     const mean = xs => xs.length ? round3(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
+    const gaps = observed.map(v => v.silhouette?.contactGap).filter(isNum);
     summaries[objectId] = {
       objectId, viewCount: views.length, observedViewCount: observed.length,
       visibleViewCount: fractions.filter(f => f >= 0.5).length,
@@ -197,8 +239,9 @@ export function summarizeDiagnosticViews(diagnosticViews) {
       depthCoverage: mean(observed.map(v => v.depth?.coverage).filter(isNum)),
       meanDepth: mean(observed.map(v => v.depth?.meanDepth).filter(isNum)),
       normalDispersion: mean(observed.map(v => v.normal?.dispersion).filter(isNum)),
-      contactGap: observed.map(v => v.silhouette?.contactGap).filter(isNum).length
-        ? round3(Math.max(...observed.map(v => v.silhouette?.contactGap).filter(isNum))) : null,
+      // 同一物体的不同观察点可能既悬空又穿入，保留两端。
+      contactGap: gaps.length ? Math.max(...gaps) : null,
+      minContactGap: gaps.length ? Math.min(...gaps) : null,
       aspectRatios: observed.map(v => v.silhouette?.aspectRatio).filter(isNum),
       occluders: [...new Set(observed.filter(v => isStr(v.occluderId)
         && (visibleFraction(v) ?? 1) < 0.5).map(v => v.occluderId))],
@@ -255,9 +298,18 @@ export function discriminateStructure({ expectations, diagnosticViews,
     // 位置错误:支撑间隙(悬浮)或质心偏移超容差。容差由期望
     // 声明,maxContactGap 默认 0.02(estimated,场景单位)。
     const maxGap = exp.maxContactGap ?? 0.02;
-    if (verdict === 'OK' && s.contactGap !== null && s.contactGap > maxGap + EPS) {
-      verdict = 'POSITION_OFF';
-      issues.push(`${exp.objectId}: 支撑间隙 ${s.contactGap} > 容差 ${maxGap},悬浮/位置错误`);
+    const maxPenetration = exp.maxPenetration ?? maxGap;
+    if (![maxGap, maxPenetration].every(v => isNum(v) && v >= 0))
+      throw new RangeError('contact tolerances must be finite and nonnegative');
+    if (verdict === 'OK' && s.contactGap !== null) {
+      if (s.contactGap > maxGap + EPS) {
+        verdict = 'POSITION_OFF';
+        issues.push(`${exp.objectId}: 支撑间隙 ${s.contactGap} > 容差 ${maxGap},悬浮/位置错误`);
+      }
+      if (s.minContactGap < -maxPenetration - EPS) {
+        verdict = 'POSITION_OFF';
+        issues.push(`${exp.objectId}: 穿入深度 ${-s.minContactGap} > 容差 ${maxPenetration}`);
+      }
     }
     if (verdict === 'OK' && exp.expectedCentroid && isNum(exp.centroidTolerance)) {
       const offsets = s.views.map(v => v.centroid).filter(c =>
@@ -328,6 +380,7 @@ const EXECUTOR_SIGNATURES = Object.freeze({
   geometry: GEOMETRY_SIGNATURE,
 });
 const PROBE_VOCAB = Object.freeze({
+  roughnessMap: ['abnormal', 'normal'], framing: ['abnormal', 'normal'],
   baseColor: ['abnormal', 'normal'], directOnly: ['abnormal', 'normal'],
   specularOnly: ['abnormal', 'normal'], grayModel: ['abnormal', 'normal'],
   depth: ['abnormal', 'normal'], silhouette: ['abnormal', 'normal'],
@@ -336,7 +389,7 @@ const PROBE_VOCAB = Object.freeze({
   lightMove: ['movesWithLight', 'staysOnSurface'],
   exposureSweep: ['scalesWithExposure', 'relativeContrastStays'],
   scope: ['singleObject', 'wholeFrame', 'brightAreasOnly'],
-  contact: ['gap', 'grounded'],
+  contact: ['gap', 'penetration', 'grounded'],
 });
 
 export function discriminateRootCause({ objectId, observations = {},
@@ -363,12 +416,26 @@ export function discriminateRootCause({ objectId, observations = {},
     observed[probe] = value; // 显式观测覆盖结构推导探针
   }
   const scores = {};
+  // 粗糙度错误不要求基色也错；取景错误不要求几何体本身变形。
+  // 当专用探针异常时切换到对应的子假设，不能凭 defect 文本切换。
+  const signatures = { ...EXECUTOR_SIGNATURES };
+  if (observed.roughnessMap === 'abnormal') {
+    const {baseColor, ...rest} = signatures.material.predictions;
+    signatures.material = {predictions: rest};
+  }
+  if (observed.framing === 'abnormal')
+    signatures.geometry = {predictions: {scope: 'singleObject', baseColor: 'normal'}};
   for (const cause of EXECUTOR_ROOT_CAUSES) {
     let match = 0, mismatch = 0;
-    for (const [probe, predicted] of Object.entries(EXECUTOR_SIGNATURES[cause].predictions)) {
+    for (const [probe, owner] of [['roughnessMap','material'], ['framing','geometry']]) {
+      if (observed[probe] !== 'abnormal') continue;
+      if (owner === cause) match++; else mismatch++;
+    }
+    for (const [probe, predicted] of Object.entries(signatures[cause].predictions)) {
       if (!(probe in observed)) continue;
       if (cause === 'exposure' && probe === 'scope'
         && observed[probe] === 'brightAreasOnly') { match += 0.5; continue; }
+      if (cause === 'geometry' && probe === 'contact' && observed[probe] === 'penetration') { match++; continue; }
       if (observed[probe] === predicted) match++; else mismatch++;
     }
     scores[cause] = { match, mismatch, net: round3(match - mismatch) };
@@ -378,12 +445,11 @@ export function discriminateRootCause({ objectId, observations = {},
     || a.localeCompare(b));
   const [top, second] = ranked;
   const nextProbe = Object.keys(PROBE_VOCAB).find(p => !(p in observed)
-    && EXECUTOR_SIGNATURES[top].predictions[p]
-    && EXECUTOR_SIGNATURES[second].predictions[p]
-    && EXECUTOR_SIGNATURES[top].predictions[p]
-      !== EXECUTOR_SIGNATURES[second].predictions[p])
+    && signatures[top].predictions[p]
+    && signatures[second].predictions[p]
+    && signatures[top].predictions[p] !== signatures[second].predictions[p])
     ?? Object.keys(PROBE_VOCAB).find(p => !(p in observed)
-      && EXECUTOR_SIGNATURES[top].predictions[p]) ?? null;
+      && signatures[top].predictions[p]) ?? null;
   const margin = scores[top].net - scores[second].net;
   const conclusive = issues.length === 0
     && Object.keys(observed).length >= 2
@@ -480,7 +546,46 @@ export function applyParameterChange(scene, registry, change) {
   } };
 }
 
-const STRUCTURAL_OP_TYPES = Object.freeze(['addObject', 'removeObject', 'moveObject']);
+// 对每个局部切平面解 dot(n, point + axis*t - surface) >= 0。
+// 取所有下界中最大者。曲面需在移动后重采样，不把一次线性化当作全局求交。
+export function solveSupportContact({ samples, axis, tolerance = 1e-6, scale = 1 } = {}) {
+  if (!needArray(samples, 'contact samples').length || !isNum(tolerance)
+    || tolerance < 0 || !isNum(scale) || scale <= 0)
+    throw new TypeError('invalid contact samples, tolerance or scale');
+  const vec = v => {
+    if (!Array.isArray(v) || v.length !== 3 || ![v[0],v[1],v[2]].every(isNum))
+      throw new TypeError('expected finite xyz triplet');
+    return v;
+  };
+  const unit = v => {
+    const n = Math.hypot(...vec(v));
+    if (!isNum(n) || n < EPS) throw new RangeError('degenerate contact normal or axis');
+    return v.map(x => x/n);
+  };
+  const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const normals = samples.map(s => unit(s?.normal));
+  const direction = unit(axis ?? [0,1,2].map(k => normals.reduce((sum,n) => sum+n[k], 0)));
+  let distance = -Infinity;
+  const constraints = samples.map(({point, surface}, i) => {
+    vec(surface);
+    const gap = dot(normals[i], vec(point).map((v,k) => v-surface[k]));
+    const projected = dot(normals[i], direction);
+    if (projected <= EPS || !isNum(gap/projected))
+      throw new RangeError('support samples require one common outward axis');
+    distance = Math.max(distance, -gap/projected);
+    return { gap, projected };
+  });
+  const residuals = constraints.map(c => c.gap + distance*c.projected);
+  const contacts = [], states = residuals.map((gap,i) => {
+    if (!isNum(gap) || gap < -tolerance) throw new RangeError('invalid contact residual');
+    if (Math.abs(gap) <= tolerance) contacts.push(i);
+    return contactGap(gap, scale).verdict;
+  });
+  if (!contacts.length) throw new RangeError('inexact support solution');
+  return { delta: direction.map(v => v*distance), residuals, contacts, states };
+}
+
+const STRUCTURAL_OP_TYPES = Object.freeze(['addObject', 'removeObject', 'moveObject', 'supportContact']);
 export function validateStructuralOp(op) {
   const issues = [];
   if (!op || typeof op !== 'object') return { issues: ['structuralOp must be an object'] };
@@ -488,8 +593,11 @@ export function validateStructuralOp(op) {
     issues.push(`structuralOp.type must be one of ${STRUCTURAL_OP_TYPES.join('/')}`);
   if (op.type === 'addObject' && !isStr(op.object?.id))
     issues.push('addObject needs object with id');
-  if ((op.type === 'removeObject' || op.type === 'moveObject') && !isStr(op.objectId))
+  if (op.type !== 'addObject' && !isStr(op.objectId))
     issues.push(`${op.type} needs objectId`);
+  if (op.type === 'supportContact') {
+    try { solveSupportContact(op); } catch (e) { issues.push(e.message); }
+  }
   if (op.type === 'moveObject') {
     const vec = op.to ?? op.delta;
     if (!vec || !['x', 'y', 'z'].some(k => isNum(vec[k])))
@@ -519,6 +627,20 @@ export function applyStructuralOperation(scene, op) {
     diff = { kind: 'structural', operation: 'removeObject',
       objectId: op.objectId, before: clone(next.objects[op.objectId]), after: null };
     delete next.objects[op.objectId];
+  } else if (op.type === 'supportContact') {
+    const obj = next.objects[op.objectId];
+    const before = obj?.position;
+    if (!['x','y','z'].every(k => isNum(before?.[k])))
+      throw new TypeError('supportContact requires a positioned object');
+    const solution = solveSupportContact(op);
+    if (Math.hypot(...solution.delta) <= EPS) throw new TypeError('supportContact is a no-op');
+    const after = { ...before };
+    ['x','y','z'].forEach((k,i) => {
+      after[k] += solution.delta[i];
+      if (!isNum(after[k])) throw new RangeError('contact position overflow');
+    });
+    obj.position = after;
+    diff = {kind:'structural', operation:op.type, objectId:op.objectId, before, after, solution};
   } else {
     const obj = next.objects[op.objectId];
     if (!obj) throw new TypeError(`diagnosis-executor: moveObject ${op.objectId} not in scene`);
@@ -550,9 +672,49 @@ export function applyPlan(scene, registry, plan) {
 }
 
 function snapToStep(entry, value) {
-  const snapped = entry.min
-    + Math.round((value - entry.min) / entry.step) * entry.step;
-  return round3(Math.min(entry.max, Math.max(entry.min, snapped)));
+  const steps = Math.round((value - entry.min) / entry.step);
+  const last = Math.floor((entry.max-entry.min)/entry.step + EPS);
+  return round3(entry.min + Math.max(0,Math.min(steps,last))*entry.step);
+}
+
+// 只有物理/投影关系明确时才从读数反推。其余旋钮沿用场景的名义值。
+function defectTarget(opinion, entry, current) {
+  const { defect, measured, target, materialClass, bbox } = opinion;
+  const p = entry.parameter;
+  if (defect === 'plastic' && materialClass && !isNum(target)
+    && MATERIAL_NAMES.includes(materialClass) && entry.nominalValue === undefined)
+    return suggestDose(materialClass, opinion.materialTier ?? 'hero')[p];
+  if (defect === 'textureScale' && p === 'textureScale' && opinion.tilePeriod) {
+    const { observed, desired } = opinion.tilePeriod;
+    if (![observed, desired].every(v => isNum(v) && v > 0)) return null;
+    return current * observed/desired;
+  }
+  if (defect === 'focusConflict' && p === 'focusDistance' && isNum(opinion.subjectDepth))
+    return opinion.subjectDepth > 0 ? opinion.subjectDepth : null;
+  if (p === 'exposureEV' && (isNum(measured) || isNum(target))) {
+    if (!(isNum(measured) && isNum(target) && measured > 0 && target > 0)) return null;
+    const stops = Math.log2(target/measured);
+    if (defect === 'clippedHighlights' ? stops >= 0 : stops <= 0) return null;
+    return current + stops;
+  }
+  if (p === 'cameraDistance' || p === 'fov') {
+    let ratio;
+    if (defect === 'smallSubject' && (isNum(measured) || isNum(target))) {
+      if (!(isNum(measured) && isNum(target) && measured > 0 && measured < target && target <= 1))
+        return null;
+      ratio = Math.sqrt(measured/target);
+    } else if (defect === 'crop' && bbox) {
+      if (![bbox.x0,bbox.y0,bbox.x1,bbox.y1].every(isNum)
+        || bbox.x1 <= bbox.x0 || bbox.y1 <= bbox.y0 || opinion.bleed) return null;
+      const {margin} = marginVerdict(bbox);
+      if (margin >= 0.04) return null;
+      ratio = (0.5-margin)/0.46;
+    }
+    if (ratio !== undefined)
+      return p === 'fov' ? Math.atan(Math.tan(current*Math.PI/360)*ratio)*360/Math.PI
+        : current*ratio;
+  }
+  return DEFECT_PARAMETERS[defect][0] === p && isNum(target) ? target : entry.nominalValue;
 }
 
 export function generateExecutablePlans({ opinion, mapping, diagnosis,
@@ -573,6 +735,8 @@ export function generateExecutablePlans({ opinion, mapping, diagnosis,
       rationale: '根因未定论:只许跑鉴别探针,不许修' }];
   }
   const cause = diagnosis.rootCause;
+  if (mapping?.executable === false ||
+    (opinion.defect !== undefined && !Object.hasOwn(DEFECT_PARAMETERS, opinion.defect))) return [];
   // 复用纯核模板先验(增益/风险 estimated),按变量名对到注册参数。
   let priors = {};
   try {
@@ -615,19 +779,26 @@ export function generateExecutablePlans({ opinion, mapping, diagnosis,
         rationale: `结构判别为遮挡:移开遮挡者 ${occluderId}` });
     }
     if (mapping?.kind === 'structural' && mapping.structuralOp) {
+      const contact = mapping.structuralOp.type === 'supportContact';
+      if (contact && Math.hypot(...solveSupportContact(mapping.structuralOp).delta) <= EPS)
+        return plans;
       pushPlan({ id: `${opinion.id}-declared-structural`, kind: 'structural',
         opinionId: opinion.id, objectId: opinion.objectId, rootCause: cause,
         operation: clone(mapping.structuralOp),
         variable: `${mapping.structuralOp.type}:${mapping.structuralOp.objectId ?? mapping.structuralOp.object?.id}`,
         variables: [`${mapping.structuralOp.type}:${mapping.structuralOp.objectId ?? mapping.structuralOp.object?.id}`],
         expectedGain: 0.4, risk: 0.35, rollbackRef, verification,
-        rationale: '意见声明的结构操作' });
+        rationale: contact ? '按局部支撑面法线求无穿入的最近接触位置，重渲染复验'
+          : '意见声明的结构操作' });
+      if (contact) return plans; // 不得再按固定 y 轴名义值覆盖倾斜面的解
     }
   }
   // 参数案:同根因登记参数,朝建议值/名义值/声明方向走剂量。
+  const allowed = DEFECT_PARAMETERS[opinion.defect];
   const candidates = reg.entries.filter(e => e.rootCause === cause
-    && (e.objectId === opinion.objectId || e.global
-      || ['lighting', 'exposure', 'post'].includes(cause)));
+    && (!allowed || allowed.includes(e.parameter))
+    && (e.objectId === opinion.objectId || e.global || e.affects?.includes(opinion.objectId)
+      || (!allowed && ['lighting', 'exposure', 'post'].includes(cause))));
   const ordered = [...candidates].sort((a, b) =>
     (b.path === mapping?.paramPath) - (a.path === mapping?.paramPath)
     || a.path.localeCompare(b.path));
@@ -636,8 +807,8 @@ export function generateExecutablePlans({ opinion, mapping, diagnosis,
     if (!isNum(current)) continue;
     const isMapped = entry.path === mapping?.paramPath;
     let target = isMapped && isNum(opinion.suggestedValue)
-      ? opinion.suggestedValue : entry.nominalValue;
-    if (!isNum(target) && (opinion.direction === 'increase'
+      ? opinion.suggestedValue : allowed ? defectTarget(opinion, entry, current) : entry.nominalValue;
+    if (!isNum(target) && (!allowed || (isMapped && target !== null)) && (opinion.direction === 'increase'
       || opinion.direction === 'decrease')) {
       const dose = (opinion.doseSteps ?? 4) * entry.step;
       target = current + (opinion.direction === 'increase' ? dose : -dose);
@@ -851,16 +1022,23 @@ export function recordSelectionChoice(ledger, entry) {
 // mischoiceReason} 进选优校准账。bypass:{protection,
 // rootCauseDiscrimination} 只供负对照:关保护时退步照样被查出
 // 并记录、只是不回退;关根因判别时按维度猜根因,错修被记录。
+// budget.maxRounds 显式设置后默认同基线竞争。refreshOpinion({opinion,
+// artifact,scene,round}) 可按新证据更新建议值。targetScore 为可选达标线。
+// evaluate 可提供 viewScores:{viewId:score}，前后视角须配对，默认禁止单视角倒退。
 export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
   budget = {}, registry, structureExpectations, independentJudge,
   independentEvaluation, bypass = {}, tolerances,
-  minTargetGain = 0 } = {}) {
+  minTargetGain = 0, targetScore, refreshOpinion,
+  competition = budget.maxRounds !== undefined } = {}) {
+  if (!isNum(minTargetGain) || minTargetGain < 0)
+    throw new TypeError('minTargetGain must be non-negative');
   if (typeof render !== 'function')
     throw new TypeError('diagnosis-executor: render(scene, context) must be injected');
   needObject(scene, 'scene');
   needArray(opinions, 'opinions');
   const reg = asRegistry(registry ?? scene.parameterRegistry);
   const limits = {
+    maxRounds: budget.maxRounds ?? 1,
     maxOpinions: budget.maxOpinions ?? opinions.length,
     maxPlansPerOpinion: budget.maxPlansPerOpinion ?? 3,
     maxRenders: budget.maxRenders ?? 50,
@@ -869,19 +1047,22 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
   for (const [k, v] of Object.entries(limits))
     if (!Number.isInteger(v) || v < 0)
       throw new TypeError(`diagnosis-executor: budget.${k} must be a non-negative integer`);
+  if (limits.maxRounds === 0) throw new TypeError('maxRounds must be positive');
   const used = { renders: 0, evaluations: 0, plansTried: 0, probeRounds: 0 };
-  const ledger = { entries: [], attempts: [], bypassEvents: [],
+  const ledger = { rounds: [], experience: [], entries: [], attempts: [], bypassEvents: [],
     budget: { limits, used, exhausted: [] } };
   const calibration = new SelectionCalibrationLedger();
   let current = clone(scene);
   let artifactCounter = 0;
+  let round = 0;
+  const initialProtection = new Map();
   let sawIndependentEvaluation = independentEvaluation === true
     || evaluate?.independent === true;
 
   const doRender = async (sceneState, context) => {
     if (used.renders >= limits.maxRenders) return null;
     used.renders++;
-    const raw = await render(clone(sceneState), context);
+    const raw = await render(clone(sceneState), { ...context, round });
     const artifact = typeof raw === 'string' ? { artifactRef: raw }
       : needObject(raw, 'render result');
     return { ...artifact,
@@ -892,17 +1073,18 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
     if (typeof evaluate === 'function') {
       used.evaluations++;
       const raw = needObject(await evaluate({ scene: clone(sceneState),
-        artifact, opinion, plan: plan ?? null, phase }), 'evaluate result');
+        artifact, opinion, plan: plan ?? null, phase, round }), 'evaluate result');
       if (raw.independent === true || raw.independentJudge === true)
         sawIndependentEvaluation = true;
       return { targetScore: isNum(raw.targetScore) ? raw.targetScore
           : isNum(raw.score) ? raw.score : null,
         protection: raw.protection ?? raw.protectedMetrics ?? null,
+        viewScores: raw.viewScores,
         source: raw.source ?? (raw.independent ? 'independent' : 'injected-evaluate') };
     }
     const mech = artifact.mechanical ?? {};
     return { targetScore: isNum(mech.targetScore) ? mech.targetScore : null,
-      protection: mech.protection ?? null, source: 'mechanical' };
+      protection: mech.protection ?? null, viewScores: mech.viewScores, source: 'mechanical' };
   };
 
   const queue = opinions.slice(0, limits.maxOpinions);
@@ -910,7 +1092,12 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
     ledger.budget.exhausted.push(
       `opinions ${opinions.length} > maxOpinions ${limits.maxOpinions},超出部分未处理`);
   for (const opinion of queue) {
-    const entry = { opinionId: opinion.id ?? null, objectId: opinion.objectId ?? null,
+    const goal = opinion.targetScore ?? targetScore;
+    if (goal !== undefined && !isNum(goal)) throw new TypeError('targetScore must be finite');
+  }
+  const runOpinion = async original => {
+    let opinion = original;
+    const entry = { round, opinionId: opinion.id ?? null, objectId: opinion.objectId ?? null,
       verdict: null, attempts: [] };
     ledger.entries.push(entry);
     const baselineArtifact = await doRender(current,
@@ -918,18 +1105,33 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
     if (!baselineArtifact) {
       entry.verdict = 'BUDGET_EXHAUSTED';
       ledger.budget.exhausted.push(`render budget exhausted at ${opinion.id}`);
-      break;
+      return;
     }
     entry.baselineArtifactRef = baselineArtifact.artifactRef;
+    // 每轮在当前胜者上重取观测，避免沿用首帧的几何偏差。
+    const patch = refreshOpinion ? await refreshOpinion({ opinion: clone(original),
+      artifact: baselineArtifact, scene: clone(current), round }) : {};
+    opinion = { ...original, ...patch, id: original.id, objectId: original.objectId };
+    for (const k of ['contactSamples', 'measured']) {
+      const fresh = baselineArtifact[k + 'ByObject']?.[opinion.objectId] ?? baselineArtifact[k];
+      if (fresh !== undefined && !Object.hasOwn(patch ?? {}, k)) opinion[k] = fresh;
+    }
     const baselineEval = await doEvaluate(current, baselineArtifact, opinion, null, 'baseline');
     entry.baselineEvaluation = baselineEval;
+    entry.goal = original.targetScore ?? targetScore;
+    if (round === 1) initialProtection.set(original, clone(baselineEval.protection));
+    if (isNum(entry.goal) && isNum(baselineEval.targetScore)
+        && baselineEval.targetScore + EPS >= entry.goal) {
+      entry.verdict = 'TARGET_REACHED';
+      return;
+    }
 
     // 09 定位映射:无映射机械降级,不进修复。
     const mapping = mapOpinionToParameter(opinion, { registry: reg, scene: current });
     entry.mapping = mapping;
     if (!mapping.executable) {
       entry.verdict = 'DOWNGRADED_UNMAPPED';
-      continue;
+      return;
     }
     // 10 结构判别:采集多视角统计摘要。
     const diagnosticViews = baselineArtifact.diagnosticViews
@@ -940,7 +1142,8 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
         ? [{ objectId: opinion.objectId, critical: true,
             targetRatio: opinion.targetRatio,
             ratioTolerance: opinion.ratioTolerance,
-            maxContactGap: opinion.maxContactGap }] : []);
+            maxContactGap: opinion.maxContactGap,
+            maxPenetration: opinion.maxPenetration }] : []);
     const structure = expectations.length
       ? discriminateStructure({ expectations, diagnosticViews }) : null;
     const structureRow = structure?.rows.find(r => r.objectId === opinion.objectId) ?? null;
@@ -961,7 +1164,10 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
       && probeRounds < limits.maxProbeRounds) {
       const probeArtifact = await doRender(current, { phase: 'probe',
         opinionId: opinion.id, probe: diagnosis.nextProbe, viewId: opinion.viewId });
-      if (!probeArtifact) break;
+      if (!probeArtifact) {
+        ledger.budget.exhausted.push(`render budget exhausted at probe ${opinion.id}`);
+        break;
+      }
       probeRounds++; used.probeRounds++;
       const fresh = { ...(probeArtifact.probesByObject?.[opinion.objectId]
         ?? probeArtifact.probes ?? {}) };
@@ -975,27 +1181,27 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
     }
     entry.diagnosis = diagnosis;
     // 12 多方案生成:根因未定只许探针案,不实际修改。
-    const snapshotRef = `snapshot-${opinion.id}`;
+    const snapshotRef = `snapshot-${opinion.id}${round > 1 ? "-r" + round : ""}`;
     const plans = generateExecutablePlans({ opinion, mapping, diagnosis,
       registry: reg, scene: current, rollbackRef: snapshotRef, structureRow });
     entry.plans = plans;
     if (!plans.length || plans.every(p => p.kind === 'probe')) {
       entry.verdict = diagnosis.verdict === 'INDETERMINATE'
         ? 'INDETERMINATE_PROBE_ONLY' : 'NO_EXECUTABLE_PLAN';
-      continue;
+      return;
     }
     // 逐案实际修改→重渲染→评价→保护检查→保留或回退。
     let kept = null;
     let lastAttempt = null;
-    for (const plan of plans.slice(0, limits.maxPlansPerOpinion)) {
-      const snapshot = clone(current);
-      const attempt = { opinionId: opinion.id, planId: plan.id,
+    const eligible = [];
+    const ordered = competition ? distinctVariablesFirst(plans) : plans;
+    for (const plan of ordered.slice(0, limits.maxPlansPerOpinion)) {
+      const attempt = { round, opinionId: opinion.id, planId: plan.id,
         plan: clone(plan), snapshotRef,
         beforeArtifactRef: baselineArtifact.artifactRef,
         beforeEvaluation: baselineEval };
       entry.attempts.push(attempt);
       ledger.attempts.push(attempt);
-      lastAttempt = attempt;
       let applied;
       try {
         applied = applyPlan(current, reg, plan);
@@ -1014,9 +1220,9 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
         attempt.verdict = 'BUDGET_EXHAUSTED';
         attempt.rollbackResult = 'rolled-back';
         ledger.budget.exhausted.push(`render budget exhausted at plan ${plan.id}`);
-        current = snapshot;
         break;
       }
+      lastAttempt = attempt;
       attempt.afterArtifactRef = afterArtifact.artifactRef;
       const afterEval = await doEvaluate(applied.scene, afterArtifact, opinion, plan, 'candidate');
       attempt.afterEvaluation = afterEval;
@@ -1025,39 +1231,64 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
         ? round3(afterEval.targetScore - baselineEval.targetScore) : null;
       attempt.targetGain = targetGain;
       // 13 保护检查:退步超容差自动回退,目标涨不补偿。
-      const protection = baselineEval.protection && afterEval.protection
+      let protection = baselineEval.protection && afterEval.protection
         ? protectionCheck({ before: baselineEval.protection,
             after: afterEval.protection, targetGain, tolerances })
         : { verdict: 'INDETERMINATE', pass: false, rows: [], regressions: [],
             issues: ['保护指标缺失:不许默认守恒'] };
-      attempt.protection = protection;
-      const targetImproved = targetGain !== null && targetGain > minTargetGain;
-      if (targetImproved && protection.verdict === 'KEEP') {
-        attempt.verdict = 'KEPT';
-        attempt.rollbackResult = 'not-needed';
-        current = applied.scene;
-        kept = attempt;
-        break;
+      // 每轮容差不能累加为对最初保护项的长期侵蚀。
+      if (round > 1 && protection.pass && initialProtection.get(original)) {
+        const cumulative = protectionCheck({ before: initialProtection.get(original),
+          after: afterEval.protection, targetGain, tolerances });
+        attempt.cumulativeProtection = cumulative;
+        if (!cumulative.pass) protection = cumulative;
       }
-      if (targetImproved && protection.verdict === 'ROLLBACK'
-        && bypass.protection === true) {
-        // 负对照:关保护时退步照样被查出并记录,只是不回退。
-        attempt.verdict = 'KEPT_PROTECTION_BYPASSED';
-        attempt.rollbackResult = 'bypassed';
-        ledger.bypassEvents.push({ opinionId: opinion.id, kind: 'protection',
-          planId: plan.id, regressions: protection.regressions });
-        current = applied.scene;
-        kept = attempt;
-        break;
+      attempt.protection = protection;
+      if (competition && targetGain !== null) {
+        attempt.decision = compareViews(baselineEval, afterEval, minTargetGain);
+      }
+      const targetImproved = targetGain !== null && targetGain > minTargetGain
+        && (!competition || attempt.decision.keep);
+      const bypassed = protection.verdict === 'ROLLBACK' && bypass.protection === true;
+      if (targetImproved && (protection.pass || bypassed)) {
+        eligible.push({ attempt, scene: applied.scene, bypassed });
+        if (!competition) break;
+        continue;
       }
       attempt.verdict = protection.verdict === 'ROLLBACK'
         ? 'ROLLED_BACK_PROTECTION'
         : protection.verdict === 'INDETERMINATE'
           ? 'ROLLED_BACK_PROTECTION_INDETERMINATE'
-          : 'ROLLED_BACK_NO_TARGET_GAIN';
+          : attempt.decision?.verdict === 'rollback-case-floor'
+            ? 'ROLLED_BACK_VIEW_REGRESSION'
+            : attempt.decision?.verdict === 'unpaired-views'
+              ? 'ROLLED_BACK_VIEW_INDETERMINATE'
+              : 'ROLLED_BACK_NO_TARGET_GAIN';
       attempt.rollbackResult = 'rolled-back';
-      current = snapshot; // 自动回退到快照
     }
+    // 所有候选共享修前快照，保护检查先淘汰，再按实测增益、风险选优。
+    if (eligible.length) {
+      eligible.sort((a,b) => b.attempt.targetGain - a.attempt.targetGain
+        || a.attempt.plan.risk - b.attempt.plan.risk);
+      const [winner, ...rest] = eligible;
+      for (const {attempt} of rest) {
+        attempt.verdict = 'ROLLED_BACK_OUTRANKED';
+        attempt.rollbackResult = 'rolled-back';
+      }
+      kept = winner.attempt;
+      current = winner.scene;
+      kept.verdict = winner.bypassed ? 'KEPT_PROTECTION_BYPASSED' : 'KEPT';
+      kept.rollbackResult = winner.bypassed ? 'bypassed' : 'not-needed';
+      if (winner.bypassed)
+        ledger.bypassEvents.push({ opinionId: opinion.id, kind: 'protection',
+          planId: kept.planId, regressions: kept.protection.regressions });
+    }
+    entry.selection = {
+      mode: competition ? 'best-gain' : 'first-pass',
+      variables: [...new Set(entry.attempts.map(a => a.plan.variable))],
+      ranking: eligible.map(({attempt}) => attempt.planId),
+      complete: !entry.attempts.some(a => a.verdict === 'BUDGET_EXHAUSTED'),
+    };
     entry.verdict = kept ? 'REPAIRED' : 'NO_REPAIR_KEPT';
     entry.keptPlanId = kept?.planId ?? null;
     if (!kept && diagnosis.bypassed) {
@@ -1078,7 +1309,7 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
       });
       if (judgeRaw) {
         entry.calibration = calibration.record({
-          groupId: opinion.id, systemChoice: kept ? 'after' : 'before',
+          groupId: round === 1 ? opinion.id : opinion.id + '-r' + round, systemChoice: kept ? 'after' : 'before',
           judgeChoice: judgeRaw.choice ?? judgeRaw.winner,
           judges: judgeRaw.judges, judgeId: judgeRaw.judgeId,
           blinded: judgeRaw.blinded,
@@ -1090,16 +1321,54 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
         });
       }
     }
+  };
+
+  // 每轮重走完整诊断，渲染预算跨轮共享；无可保留改动便不重放相同场景。
+  ledger.stopReason = queue.length ? 'MAX_ROUNDS' : 'NO_OPINIONS';
+  for (round = 1; queue.length && round <= limits.maxRounds; round++) {
+    const start = ledger.entries.length;
+    for (const opinion of queue) {
+      await runOpinion(opinion);
+      if (ledger.entries.at(-1).verdict === 'BUDGET_EXHAUSTED') break;
+    }
+    const entries = ledger.entries.slice(start);
+    const wins = entries.filter(e => e.keptPlanId);
+    for (const entry of entries) {
+      const kept = entry.attempts.find(a => a.planId === entry.keptPlanId);
+      entry.finalScore = (kept?.afterEvaluation ?? entry.baselineEvaluation)?.targetScore ?? null;
+      for (const a of entry.attempts) ledger.experience.push({
+        round, opinionId: entry.opinionId, objectId: entry.objectId,
+        cause: a.plan.rootCause, variable: a.plan.variable, gain: a.targetGain ?? null,
+        outcome: a.verdict, planId: a.planId, rollback: a.rollbackResult,
+        before: a.beforeArtifactRef, evidence: a.afterArtifactRef ?? null,
+        regressions: a.protection?.regressions.map(r => r.metric) ?? [],
+      });
+    }
+    // 后续意见动过场景时，先在下一轮重新测量前面意见的分数。
+    // 未声明目标的意见只按增益改善，不会单独触发“达标”。
+    const goals = entries.filter(e => isNum(e.goal));
+    const reached = entries.length === queue.length && goals.length > 0
+      && goals.every(e => isNum(e.finalScore) && e.finalScore + EPS >= e.goal)
+      && entries.indexOf(goals[0]) >= entries.findLastIndex(e => e.keptPlanId)
+      && (goals.length === entries.length || !wins.length);
+    ledger.rounds.push({round, kept: wins.map(e => e.keptPlanId),
+      rendersUsed: used.renders, reached});
+    if (ledger.budget.exhausted.length) { ledger.stopReason = 'BUDGET_EXHAUSTED'; break; }
+    if (reached) { ledger.stopReason = 'TARGET_REACHED'; break; }
+    if (!wins.length) { ledger.stopReason = 'NO_PROGRESS'; break; }
   }
 
-  const repaired = ledger.entries.filter(e => e.verdict === 'REPAIRED');
-  const executable = ledger.entries.filter(e =>
-    e.verdict !== 'DOWNGRADED_UNMAPPED');
-  const verdict = repaired.length && repaired.length === executable.length
-    ? 'REPAIRED'
+  const repaired = [...new Set(ledger.entries.filter(e => e.verdict === 'REPAIRED')
+    .map(e => e.opinionId))];
+  const executable = new Set(ledger.entries.filter(e =>
+    e.verdict !== 'DOWNGRADED_UNMAPPED' && e.verdict !== 'TARGET_REACHED').map(e => e.opinionId));
+  const complete = !ledger.budget.exhausted.length && repaired.length === executable.size
+    && (!queue.some(o => isNum(o.targetScore ?? targetScore))
+      || ledger.stopReason === 'TARGET_REACHED');
+  const verdict = repaired.length && complete ? 'REPAIRED'
     : repaired.length ? 'PARTIAL_REPAIRED'
-      : ledger.entries.some(e => e.attempts.length) ? 'ALL_ROLLED_BACK'
-        : 'NO_EXECUTABLE_REPAIR';
+      : ledger.stopReason === 'TARGET_REACHED' ? 'TARGET_REACHED'
+        : ledger.attempts.length ? 'ALL_ROLLED_BACK' : 'NO_EXECUTABLE_REPAIR';
   const claimCeiling = sawIndependentEvaluation
     ? '独立评价已注入:结论可引用该评价,但仍只对本批意见与视角成立'
     : '封顶方向证据:无独立评审,机械/注入指标只作客观诊断,不冒充独立视觉评分';
@@ -1109,7 +1378,32 @@ export async function runDiagnosisLoop({ render, evaluate, scene, opinions,
     + '画面是否变好归独立评审,真 GPU 未验';
   return { scene: current, verdict, ledger,
     calibration: ledger.calibration, claimCeiling,
-    repairedOpinionIds: repaired.map(e => e.opinionId),
-    downgradedOpinionIds: ledger.entries
-      .filter(e => e.verdict === 'DOWNGRADED_UNMAPPED').map(e => e.opinionId) };
+    repairedOpinionIds: repaired,
+    downgradedOpinionIds: [...new Set(ledger.entries
+      .filter(e => e.verdict === 'DOWNGRADED_UNMAPPED').map(e => e.opinionId))] };
+}
+
+// 先为不同机制各留一次机会，剩余预算再比较同一机制的剂量。
+function distinctVariablesFirst(plans) {
+  const seen = new Set(), first = [], rest = [];
+  for (const plan of plans) {
+    (seen.has(plan.variable) ? rest : first).push(plan);
+    seen.add(plan.variable);
+  }
+  return [...first, ...rest];
+}
+
+
+function compareViews(before, after, minGain) {
+  const a = before.viewScores, b = after.viewScores;
+  const deltas = [];
+  if (a !== undefined || b !== undefined) {
+    const ids = Object.keys(a ?? {});
+    if (Array.isArray(a) || Array.isArray(b) || !ids.length || ids.length !== Object.keys(b ?? {}).length
+        || ids.some(id => !Object.hasOwn(b,id) || !isNum(a[id]) || !isNum(b[id])))
+      return { keep: false, verdict: 'unpaired-views' };
+    for (const id of ids) deltas.push(round3(b[id] - a[id]));
+  }
+  return roundDecision({baseTrain: before.targetScore, candTrain: after.targetScore,
+    minGain, perCaseDelta: deltas, maxCaseDrop: 0});
 }

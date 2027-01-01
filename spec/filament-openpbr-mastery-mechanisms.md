@@ -140,7 +140,7 @@ retroreflection 源码有公式。真 bug 已修并单测锁：Charlie
 alpha=sheenRoughness²、V_Neubelt 无 saturate、SHEEN_E 重测
 （掠射 E>1 是 Charlie+Neubelt 本性，统一核归一守恒、与
 Filament 原样超能的偏离明示）、wrap 归一括号、漫透射 /π 与
-默认白、coatIor 默认 1.5、aniso 缺切线两核 fail-closed、
+默认白、统一核按 Filament 高光等效取 coatIor 1.5（OpenPBR 原生默认值与转换规则见 spec/openpbr-mechanisms.md §3）、aniso 缺切线两核 fail-closed、
 lod=L·r(2−r)、layer 单侧 albedo-scaling（双程叠加白炉漏
 6–19%）、metallic 真 mix（f0 插值粗糙半金属坑 0.777）、
 未知参数 fail-closed、转换 lossy 逐项+metadata。新增 env

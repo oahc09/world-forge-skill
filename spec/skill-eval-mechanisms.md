@@ -23,6 +23,14 @@ skill 增益没有合成数据集+配对对照的标准账。
 （原则 13 六出口）。这不是 Tier2 的语义 embedding 去重，只是零依赖
 的词面近似，语义同构但用词不同的重复查不到，明说。
 
+### 接入与职责复核
+
+在包根运行 `node tools/drift-check.mjs --strict --usage --json`。按 `audit.usage.rows` 查每个适配层 JS 文件从示例、工具和测试三组入口的相对导入可达性，包含间接引用和环。三列可重叠。只在测试中可达的模块须先查宿主、路由和按需加载，不能据此删除。字符串扫描可能计入注释、漏掉计算路径，也不能证明某个函数真正执行。运行证据另查实帧与探针。
+
+按 `audit.overlap.pairs` 复核时，流程规则以协议为准，detail 保存失败样本与参数依据。对象规格定义目标，逆向工程记录差异，评分量表与验证程序各管评分和入账。跨格式字段查 pbr-lobes-mapping，glTF 文件默认值查 gltf-material-extensions，OpenPBR 原生值查 openpbr，统一核近似查 filament-openpbr-mastery。避免把转换时的默认值回写到源格式。
+
+标量 Schlick 只维护 `detail/render-kernels.fresnelSchlick(cosTheta,F0)`。平面反射、SSR、水面和透明介质保留原入口及各自默认值。薄片输入是两侧折射率，精确菲涅耳还要处理全反射，均保留独立入口。单独复制这些模块时一并保留相对导入依赖。
+
 ## 2. contextBudgetAudit：入口+装载量对宿主上限（Tier1 harness 账）
 
 `contextBudgetAudit(entryBytes, specBytes, hostLimits)`：hostLimits 为

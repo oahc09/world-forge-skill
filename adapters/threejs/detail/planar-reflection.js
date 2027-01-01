@@ -1,4 +1,5 @@
 // detail/planar-reflection @approx PARTIAL 来源2026-12-19 felixpy/vitrine(MIT)湿面平面反射机制评估原创实现(spec/vitrine-mechanisms.md)
+import { fresnelSchlick as schlick } from './render-kernels.js';
 // 平面反射纯核:反射矩阵/斜切裁剪面/湿润度驱动mip/Fresnel/图层代理契约。与ssr-system互补(屏外信息,仅平面)。
 export function reflectPoint(p,plane){const [n,d]=[plane.n,plane.d];
   const s=n[0]*p[0]+n[1]*p[1]+n[2]*p[2]+d;
@@ -18,7 +19,8 @@ export function perturbReflectionUV(uv,slope,roughness,wetness,scale=0.08){
   const k=scale*roughness*(1-0.7*Math.min(1,Math.max(0,wetness)));
   return [uv[0]+slope[0]*k,uv[1]+slope[1]*k];}
 export function fresnelSchlick(cosTheta,f0=0.02){
-  const c=Math.min(1,Math.max(0,cosTheta));return f0+(1-f0)*Math.pow(1-c,5);}
+  return schlick(cosTheta, f0);
+}
 // 图层代理契约:真实物体只进主相机,代理剪影只进反射相机;双进/双缺均为契约违反
 export function checkLayerContract(items){
   const bad=[];

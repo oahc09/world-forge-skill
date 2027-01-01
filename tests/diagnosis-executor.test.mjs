@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   createParameterRegistry, mapOpinionToParameter, mapOpinionsToParameters,
   summarizeDiagnosticViews, discriminateStructure, discriminateRootCause,
-  getParameterValue, applyParameterChange, applyStructuralOperation,
+  getParameterValue, applyParameterChange, applyStructuralOperation, applyPlan, solveSupportContact,
   generateExecutablePlans, protectionCheck, SelectionCalibrationLedger,
   recordSelectionChoice, runDiagnosisLoop,
 } from '../adapters/threejs/detail/diagnosis-executor.js';
@@ -212,6 +212,14 @@ test('10 比例错误与悬浮位置错误被区分', () => {
     diagnosticViews: fourViews('vase', {
       silhouette: { visibleFraction: 0.9, aspectRatio: 0.5, contactGap: 0.5 } }) });
   assert.equal(floating.rows[0].verdict, 'POSITION_OFF');
+  const mixed = fourViews('vase', {
+    silhouette: { visibleFraction: 0.9, aspectRatio: 0.5, contactGap: 0 } });
+  mixed[0].silhouette = { ...mixed[0].silhouette, contactGap: -0.08 };
+  const check = maxPenetration => discriminateStructure({
+    expectations: [{ objectId: 'vase', maxPenetration }],
+    diagnosticViews: mixed }).rows[0].verdict;
+  assert.equal(check(), 'POSITION_OFF');
+  assert.equal(check(0.08), 'OK');
 });
 
 // ---------- 11 五类根因判别 ----------
@@ -330,6 +338,57 @@ test('12 多方案生成带预期/风险/回滚点;根因未定只许探针案',
     diagnosis: indeterminate, scene, rollbackRef: 'snapshot-F-cup' });
   assert.equal(probeOnly.length, 1);
   assert.equal(probeOnly[0].kind, 'probe');
+});
+
+test('T27 墙面、抛物面多点接触取最严格约束，保留位置精度', () => {
+  const scene = syntheticScene();
+  const wall = {point:[.00043,0,0], surface:[0,0,0], normal:[2,0,0]};
+  const fixed = applyStructuralOperation(scene, {type:'supportContact',objectId:'vase',samples:[wall]});
+  assert.equal(fixed.scene.objects.vase.position.x, 1-.00043);
+  assert.equal(scene.objects.vase.position.x, 1);
+  // y = x²/2 的三条切面。两端穿入，中心悬空，不能用平均值。
+  const samples = [-1,0,1].map(x => ({
+    point:[x,.3,0], surface:[x,x*x/2,0], normal:[-x,1,0],
+  }));
+  const opinion = vaseOpinion({paramPath:undefined,contactSamples:samples});
+  const mapping = mapOpinionToParameter(opinion,{scene});
+  const diagnosis = discriminateRootCause({objectId:'vase',
+    observations:{grayModel:'abnormal',contact:'penetration'}});
+  const plans = generateExecutablePlans({opinion,mapping,diagnosis,scene,rollbackRef:'before'});
+  assert.equal(plans.length,1);
+  const {solution} = applyPlan(scene,null,plans[0]).diff;
+  assert.deepEqual(solution.contacts,[0,2]);
+  assert.ok(Math.abs(solution.delta[1]-.2)<1e-8 && solution.residuals[1]===.5);
+  assert.throws(()=>solveSupportContact({samples:[wall],axis:[0,1,0]}),/outward axis/);
+});
+
+test('T28–30 按探针与实测量选旋钮，保持显式出血和其他参数', () => {
+  function plansFor(defect,parameter,current,probes,fields={}) {
+    const scene = syntheticScene();
+    const diagnosis = discriminateRootCause({objectId:'cup',observations:probes});
+    const path = 'scene.'+parameter;
+    scene.globals[parameter]=current;
+    scene.parameterRegistry=[{path,min:-4,max:10,step:.01,rootCause:diagnosis.rootCause}];
+    const opinion = cupOpinion({paramPath:undefined,defect,...fields});
+    const mapping=mapOpinionToParameter(opinion,{scene});
+    assert.equal(mapping.paramPath,path);
+    const plans=generateExecutablePlans({opinion,mapping,diagnosis,scene,rollbackRef:'before'});
+    return plans.map(p=>applyPlan(scene,null,p).diff.after);
+  }
+  const rough={roughnessMap:'abnormal',baseColor:'normal',scope:'singleObject',depth:'normal'};
+  const framing={framing:'abnormal',baseColor:'normal',scope:'singleObject'};
+  const ev={exposureSweep:'scalesWithExposure',scope:'wholeFrame'};
+  assert.equal(discriminateRootCause({objectId:'cup',observations:rough}).rootCause,'material');
+  assert.equal(discriminateRootCause({objectId:'cup',observations:framing}).rootCause,'geometry');
+  assert.equal(plansFor('plastic','roughness',.05,rough,{materialClass:'snow'})[0],.86);
+  assert.equal(plansFor('textureScale','textureScale',2,rough,
+    {tilePeriod:{observed:.6,desired:.3}})[0],4);
+  assert.equal(plansFor('focusConflict','focusDistance',4,framing,{subjectDepth:2.5})[0],2.5);
+  assert.equal(plansFor('clippedHighlights','exposureEV',1,ev,{measured:2,target:.5})[0],-1);
+  assert.equal(plansFor('smallSubject','cameraDistance',4,framing,{measured:.1,target:.4})[0],2);
+  const bbox={x0:-.1,y0:.3,x1:.5,y1:.7};
+  assert.equal(plansFor('crop','cameraDistance',4,framing,{bbox})[0],5.22);
+  assert.deepEqual(plansFor('crop','cameraDistance',4,framing,{bbox,bleed:true}),[]);
 });
 
 // ---------- 13 局部保护 ----------

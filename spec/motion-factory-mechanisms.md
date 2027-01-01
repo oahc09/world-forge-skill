@@ -62,5 +62,19 @@ Builds 是宿主工具，不引入依赖。已有覆盖不重做：renderAt 纯�
   每阶段规则（先描述参考、计划等确认、每阶段三角度渲染对照、
   命名纪律、版本存档、跳步声明）。第一条消息定全程规矩。
 
-状态：PARTIAL。纯核单测 7 项；未实渲、未接 Blender/Tripo，
-作者数字未核实，效果层未验。
+## 7. 场景运动参考核（T39–T45，包内扩展）
+
+Y 朝上，采用米、千克、秒和弧度。交互按固定步推进（建议 1/120 秒），
+影片按时间或累计路程采样。新接口位于 `detail/motion-factory`，沿用
+`distribution-runtime` 的扫掠和力账、`leg-locomotion` 的足轨与 IK。
+
+| 调用 | 输入与判据 | 适用范围 |
+|---|---|---|
+| `movingContact(a,b)` | 两球各给 from/to/radius，随动系扫掠还原世界首撞点 point、球心 center、相对时刻 t∈[0,1] | 段内匀速；已重叠时 point 取 A 表面，并报告穿深 |
+| `stepFlexChain(links,dt,{root,wind,gravity})` | 从 +Y 向 +X 计绝对角。根角固定，子节相对父节 rest±limit，扭簧反作用传回父节。下帧回传返回值的 links。wind 为横向加速度 | 平面定长枝、绳和关节近似，低刚度表示柔绳，垂挂时 root=π；没有全身惯性矩阵或自碰撞。布面另用 systems/cloth-system |
+| `stepFloat(opts)` | position 为箱体中心，area 为底面积，height 为高度。复用重力、排水浮力、风和空气阻力，加有限水单元相对阻尼与床面摩擦。下步同时回传 position、velocity、flow。水阻冲量成对守恒，wake 为水平水阻冲量模 | 直立箱体、平水面，静水压支撑浮力；不含三维自由液面传播或翻转 |
+| `sampleStride({distance,stride,gait})` | 使用 quad.* 四足相位，以世界路程锁足，双连杆 IK 逐腿验可达，com 估计躯干重心，supportX 按承重包络加权。先查 reachable，腾空时无支撑点 | 平地四足步态，重心为代理量，英雄角色仍需按 §1 选动作来源 |
+| `sampleDynamics({time,wind,seed,period})` | wind 为有符号归一化载荷，默认周期 8 秒。按实例种子错相，输出阵风 gust、弯角 bend 与波纹包络 wake。对接缝两侧复测位置和导数 | 周期内需保持输入一致或连续循环。wake 无量纲，不能当作水阻冲量。整帧闪烁和切换另跑 temporalContinuityAudit |
+
+状态为 PARTIAL。示例 `examples/field-study/motion.html` 按固定时间步回放双球首撞、平面枝条、浮箱和步态，`model.js` 在实渲风场中采样周期风载。运动纯核与流水线审计见 `tests/motion-factory.test.mjs`。
+未接 Blender/Tripo，作者数字未核实，纯核通过不代表整场动画通过独立评审。

@@ -1,5 +1,6 @@
 import{test}from'node:test';import assert from'node:assert/strict';
-import{licenseGate,auditLibraryManifest,expandAssembly,materialQuota,normalizePlan}from'../adapters/threejs/detail/asset-library.js';
+import {readFileSync} from 'node:fs';
+import{selectProp,licenseGate,auditLibraryManifest,expandAssembly,materialQuota,normalizePlan}from'../adapters/threejs/detail/asset-library.js';
 test('CC0 商用改编再分发全放行免署名',()=>{
   assert.equal(licenseGate('CC0',{commercial:1,modify:1,redistribute:1}).verdict,'allow');});
 test('CC-BY 放行但须署名;NC 商用 block;ND 改编 block',()=>{
@@ -41,3 +42,25 @@ test('入场归一 cm→m + 尺度异常警告',()=>{
   assert.equal(p.warnings.length,0);
   assert.equal(normalizePlan({units:'m',sizeUnits:30,up:'Y'},0.3).warnings.length,1);
   assert.throws(()=>normalizePlan({units:'yard',sizeUnits:1}));});
+
+test('shade-12 逐件审计、厘米归一和受预算约束的自动回退',async()=>{
+  const [cap]=JSON.parse(readFileSync(new URL('../examples/field-study/props.json',import.meta.url)));
+  const need={role:'lamp-cap',width:.34,maxTris:520,proceduralTris:348,fallbackTris:144};
+  const {asset,route}=await selectProp([cap],need);
+  assert.equal(route,'hybrid');
+  assert.equal(asset.tris,144);
+  assert.equal((await selectProp([cap,cap],need)).route,'procedural');
+  assert.equal((await selectProp([],{...need,maxTris:490})).route,'blocked');
+  const xs=asset.positions.filter((_,i)=>i%3===0);
+  assert.equal(Math.max(...xs)-Math.min(...xs),need.width);
+  assert.equal(Math.min(...asset.positions.filter((_,i)=>i%3===1)),0);
+  for(const patch of [{license:'constructor'},{credit:''},{hash:'stale'},{units:'mm'},
+    {rig:true},{textures:['missing']},{indices:cap.indices.slice(3)},{evidence:''}]){
+    const fallback=await selectProp([{...cap,...patch}],need);
+    assert.equal(fallback.route,'procedural');
+    assert.equal(fallback.rejected.length,1);
+  }
+  assert.equal((await selectProp([cap],{...need,maxTris:330,mode:'library'})).route,'blocked');
+  assert.equal((await selectProp([cap],{...need,proceduralTris:0})).route,'library');
+  assert.equal((await selectProp([cap],{...need,mode:'procedural'})).asset,undefined);
+});

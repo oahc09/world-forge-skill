@@ -12,7 +12,7 @@
 // 未实渲,PARTIAL,不宣称画面达标。
 import { windField, springStep, frameSequenceStats, flickerIndex }
   from '../systems/motion-system.js';
-import { smoothstep } from '../systems/environment-field.js';
+import { smoothstep, fbm2 } from '../systems/environment-field.js';
 
 const finite = x => typeof x === 'number' && Number.isFinite(x);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -249,6 +249,83 @@ export function multiSpeciesDistribution({
     species: table, instances, culled, attempts,
     requested: totalRequested,
   };
+}
+
+// T33–38: 大区水分带 → 聚落 → 单株竞争。优先沿用已避让建筑的
+// multiSpeciesDistribution 实例与压力；只在没有落点表时重新播种。
+// 绝对时间采样保持株 ID 与根不动，天气不参与重抽；侵蚀/沉积为
+// 局地适生性代理，不修改调用方地形。Y 向上，XZ 平面。
+export function buildHabitat({
+  seed = 1, bounds = [-10, 10, -10, 10], sites = null, count = sites?.length ?? 100,
+  heightAt = () => 0, lightAt = () => 1, season = 0, moisture = 0.5,
+  rain = 0, time = 0, yearSeconds = 240,
+} = {}) {
+  const [minX, maxX, minZ, maxZ] = reqVec(bounds, 4, 'bounds');
+  const w = maxX - minX, d = maxZ - minZ;
+  req(w > 0 && d > 0 && finite(w*d), 'bounds must have positive finite area');
+  req(Number.isSafeInteger(count) && count >= 0, 'invalid count');
+  req(sites === null || (Array.isArray(sites) && sites.length === count), 'invalid sites');
+  req([season, moisture, rain].every(v => finite(v) && v >= 0 && v <= 1),
+    'season, moisture, rain must be in [0,1]');
+  req(finite(time) && time >= 0 && finite(yearSeconds) && yearSeconds > 0
+    && finite(time/yearSeconds), 'invalid habitat clock');
+  const cycle = (season + (time % yearSeconds) / yearSeconds) % 1;
+  const spacing = Math.sqrt(w*d / Math.max(count, 1));
+  const width = Math.min(w, d);
+  const layout = sites !== null || !count ? { instances: sites ?? [], culled: [] }
+    : multiSpeciesDistribution({
+      seed, region: {minX, maxX, minZ, maxZ},
+      species: [{ id: 'plant', count, clusterCount: Math.ceil(Math.sqrt(count)),
+        clusterRadius: width * 0.095, exclusionRadius: spacing * 0.14,
+        competitionRadius: spacing, competitionWeight: 0.65,
+        transition: {axis: 'z', center: minZ + 0.55*d, width: 0.45*d, densityRatio: 0.58} }],
+    });
+  const eps = Math.min(0.25 * spacing, width * 0.05);
+  const height = (x, z) => {
+    const h = heightAt(x, z);
+    req(finite(h), 'heightAt must return finite height');
+    return h;
+  };
+  const ids = new Set();
+  const noiseSeed = Math.floor(seedRng(seed + ':terrain')() * 2**32);
+  const plants = layout.instances.map(({id, x, z, pressure, scale, orientation, vigor}) => {
+    req(typeof id === 'string' && id.length && !ids.has(id), 'missing or duplicate site id');
+    ids.add(id);
+    req(finite(x) && x >= minX && x <= maxX && finite(z) && z >= minZ && z <= maxZ
+      && finite(pressure) && pressure >= 0 && finite(orientation) && finite(scale) && scale > 0
+      && finite(vigor) && vigor > 0, 'invalid site ' + id);
+    const y = height(x, z);
+    // 边沿用单侧差分，避免采到图幅外。两侧切坡差为局部汇水/脊部代理。
+    function profile(lo, p, hi, sample) {
+      const a = Math.max(lo, p - eps), b = Math.min(hi, p + eps);
+      const ha = sample(a), hb = sample(b);
+      const bend = p > a && b > p ? (hb-y)/(b-p) - (y-ha)/(p-a) : 0;
+      return [(hb-ha)/(b-a), bend];
+    }
+    const [dx, bx] = profile(minX, x, maxX, a => height(a, z));
+    const [dz, bz] = profile(minZ, z, maxZ, a => height(x, a));
+    const slope = Math.hypot(dx, dz);
+    req(finite(slope) && finite(bx+bz), 'invalid terrain gradient');
+    const normal = scaleV([-dx, 1, -dz], 1 / Math.hypot(1, slope));
+    const light = lightAt(x, z);
+    req(finite(light) && light >= 0 && light <= 1, 'lightAt outside [0,1]');
+    const u = (x-minX)/w, v = (z-minZ)/d;
+    const zone = smoothstep(0.25, 0.75, v + 0.4*(fbm2(3*u, 3*v, {seed: noiseSeed})-0.5));
+    const runoff = (0.4*moisture + 0.6*rain);
+    const erosion = runoff * smoothstep(0, 1, slope - bx - bz);
+    const deposition = runoff * smoothstep(0, 0.6, bx+bz) / (1+slope);
+    const wetness = clamp01(moisture + 0.35*rain + 0.3*(zone-0.5)
+      + 0.3*deposition - 0.4*erosion - 0.12*slope);
+    const rand = seedRng(seed + ':habit:' + id);
+    const phase = rand() * Math.PI * 2;
+    const summer = 0.5 + 0.5*Math.cos(cycle*2*Math.PI + 0.2*Math.sin(phase));
+    const resource = Math.sqrt(light * wetness) * (1-erosion) / (1+pressure);
+    const growth = clamp01(vigor * resource * (0.32 + 0.68*summer));
+    return { id, x, y, z, normal, slope, erosion, deposition, zone, wetness,
+      competition: pressure, growth, green: clamp01(0.12 + 0.42*summer + 0.46*growth),
+      yaw: orientation, phase, spread: 0.65 + 0.7*rand(), scale: scale*(0.65 + 0.85*growth) };
+  });
+  return { plants, requested: count, survivors: plants.length, culled: layout.culled, season: cycle };
 }
 
 // 审计只查淘汰后的存活点(放置点聚集、淘汰后变规则是已知病灶,

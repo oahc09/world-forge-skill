@@ -5,7 +5,7 @@ import {
   envCoupledMaterial, envCouplingUniforms, envCoupledBatch, envDirectionalAudit,
   complexMaterialParams, DEVICE_TIERS,
   lightingHierarchyRuntime, lightingSeparationAudit,
-  materialLightRuntimePlan, linearRgbToHex,
+  materialLightRuntimePlan, linearRgbToHex, diskLightSamples, meterLight,
 } from '../adapters/threejs/detail/material-light-runtime.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
@@ -277,4 +277,24 @@ test('combined plan runs all four sections in one call path', () => {
   assert.deepEqual(empty, {
     distanceResponse: null, envModulation: null, complexMaterial: null, lighting: null,
   });
+});
+
+test('disk light covers distinct directions and conserves total intensity, even at the pole', () => {
+  const samples = diskLightSamples([0, 3, 0], 4);
+  assert.equal(new Set(samples.map(x => x.position.join())).size, 4);
+  assert.equal(samples.reduce((sum,x) => sum+x.intensity, 0), 4);
+  assert.deepEqual(diskLightSamples([1, 2, 3], 4, 0), [{position: [1,2,3], intensity: 4}]);
+  assert.throws(() => diskLightSamples([0,0,0], 1));
+});
+
+test('HDR metering respects highlights, limits fill and leaves a separated subject alone', () => {
+  const backlit = meterLight({subject: [0.01], surround: [0.2]});
+  assert.equal(backlit.stops, 0.6);
+  assert.equal(backlit.fillGain, 0.25);
+  assert.ok(near(backlit.backgroundDimFraction, 1 / 6)); // dark-band rollback
+  const bright = meterLight({subject: [4], surround: [0.001]});
+  assert.equal(bright.stops, -0.6);
+  assert.equal(bright.fillGain, 0);
+  assert.equal(bright.backgroundDimFraction, 0);
+  assert.throws(() => meterLight({subject: [NaN], surround: [0.2]}));
 });

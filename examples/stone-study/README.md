@@ -4,6 +4,23 @@
 
 [场景 IR](scene-ir.js) 保存相机、灯光、稳定主体 ID、尺寸和种子。[渲染入口](scene.js) 读取 IR，将 Three.js 注入 [石块生成件](../../adapters/threejs/forms/stone-piece.md)，并按生成件的底面偏移贴地。
 
+## 生产入口自检
+
+从包根运行，输出目录放在包外。需要本机 Chrome/Edge，必要时设置 WORLDFORGE_BROWSER。可省略最后的 Three.js 模块路径，改用 CDN。
+
+```sh
+node examples/stone-study/produce.mjs ../stone-runs /path/to/three.module.js
+node examples/stone-study/produce.mjs ../stone-runs /path/to/three.module.js --negative
+```
+
+第一条运行一个候选，生成带碎石的棚拍灰模，四门通过后才给岩面和台面绑定程序材质，采集 renderer.info、贴图、组装、密度和门禁证据。单候选未做独立评审，预期 PARTIAL。第二条故意声明错误占宽带，预期结构 FAIL 且不生成 candidate.png。命令成功只表示符合上述预期。每次打印独立的证据目录。
+
+改造其他场景时沿用 produceStatic 回调，将示例的脚本 launch 换成本题已有的 out，替换题材规格、生成件、声明和场景网址。页面显式回传实际的 PNG、计数及材质，按阶段分开渲染。不要将脚本自检登记为自然触发。
+
+## 同机位对照
+
+默认走自适应曲面、岩面高度场与摄影棚光照。地址末尾加 `?shape=0&lighting=0` 回到旧版。单查网格时用 `?grain=0` 和 `?shape=0` 比较，前者保留新形体但关闭细纹，后者关闭新形体与细纹。单查光影用 `?lighting=0`。逐项开关及近似边界见 [光影规格](../../spec/render-quality.md) 第 6 节。
+
 ## 运行并检查
 
 在仓库根目录启动示例，打开终端打印的本机地址。示例用 Node.js 24 和支持 WebGL 2 的浏览器验证。默认从 CDN 加载固定版本 Three.js 0.160.1。
@@ -22,7 +39,7 @@ node examples/stone-study/serve.mjs
 node tools/first-draft-gate.mjs lint examples/stone-study/scene.js
 node tools/frame-gate.mjs stone-study.png
 node tools/pixel-assert.mjs stone-study.png
-node tools/verify.mjs separation stone-study.png --subject 0.298,0.25,0.727,0.782
+node tools/verify.mjs separation stone-study.png --subject 0.292,0.269,0.724,0.811
 ```
 
 这个示例用于验证安装、引擎接入和机械门。画面优劣与跨设备性能仍需各自评估。

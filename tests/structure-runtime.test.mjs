@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  generateMultiScaleFeatures, distanceAdaptation,
+  generateMultiScaleFeatures, distanceAdaptation, partsFromBrief, decomposeParts, adaptiveSolid, auditRadialSolid, sectionCurve,
   buildStructureGraph, repairTopology,
   resolveJunction, resolveJunctions, runStructurePipeline,
 } from '../adapters/threejs/detail/structure-runtime.js';
@@ -330,4 +330,45 @@ test('03 movable=a moves the first part instead of the second', () => {
   assert.equal(r.movableId, 'block');
   assert.ok(Math.abs(r.offset[1] - -0.0525) < 1e-9);
   assert.deepEqual(r.corrected.b.min, slab.min); // 固定件不动
+});
+
+test('part hierarchy preserves side anchors and rejects duplicate identity', () => {
+  const root = {id:'base',size:[4,1,4],children:[{id:'post',size:[1,2,1],
+    children:[{id:'arm',size:[2,1,1],at:'+X',anchor:'-X'}]}]};
+  const parts = decomposeParts(root);
+  const catalog = {底座:root,立柱:root.children[0],横杆:root.children[0].children[0]};
+  assert.deepEqual(partsFromBrief('横杆安装在立柱，底座支撑立柱',catalog), parts);
+  assert.throws(()=>partsFromBrief('底座支撑立柱，立柱支撑底座',catalog), /root/);
+  assert.throws(()=>partsFromBrief('底座支撑未知',catalog), /unknown/);
+  assert.deepEqual(parts.slice(1).map(p => [p.parentId,p.at,p.anchor]),
+    [['base','+Y','-Y'],['post','+X','-X']]);
+  assert.throws(() => decomposeParts({...root,id:'arm'}), /duplicate/);
+});
+
+test('radial mesh conforms under partial refinement and audits its actual faces', () => {
+  const params = {radiusAt: d => 1+0.1*d[0], pixelsPerUnit: 180, maxTriangles: 193,
+    profile:[[-1,0.9],[0,1.2],[1,0.85]], bend:0.04, twist:0.1, stretch:[1,2,1]};
+  const {points,indices,audit,budgetLimited} = adaptiveSolid(params);
+  assert.equal(audit.pass, true);
+  assert.equal(budgetLimited, true);
+  assert.equal(indices.length/3, 192);
+  assert.deepEqual(points[4], [0.04,2,0]);
+  assert.ok(adaptiveSolid({...params,pixelsPerUnit:2}).indices.length < indices.length);
+  assert.equal(auditRadialSolid(points,indices.slice(3)).badEdges, 3);
+  assert.equal(auditRadialSolid(points,indices,{minCore:10}).pass, false);
+  [indices[0],indices[1]]=[indices[1],indices[0]];
+  assert.equal(auditRadialSolid(points,indices).inverted, 1);
+  assert.throws(() => adaptiveSolid({...params,profile:[[-1,1],[1,0]]}), /profile/);
+});
+
+test('variable radial thickness forms an inner cavity within the joint budget', () => {
+  const wallProfile=[[-1,0.1],[0,0.25],[1,0.15]];
+  const thickness=sectionCurve(wallProfile);
+  for (const y of [-1e-6,1e-6]) assert.ok(Math.abs(thickness(y)-0.25)<1e-10);
+  const options={radiusAt:()=>1,pixelsPerUnit:60,maxTriangles:100,wallProfile};
+  const {points,cavity,audit,indices}=adaptiveSolid(options);
+  assert.ok(audit.pass && audit.materialVolume>0 && audit.materialVolume<audit.volume);
+  assert.equal((indices.length+cavity.indices.length)/3,100);
+  assert.ok(Math.abs(Math.hypot(...points[4])-Math.hypot(...cavity.points[4])-0.15)<1e-10);
+  assert.throws(()=>adaptiveSolid({...options,radiusAt:()=>0.2}),/wall reaches center/);
 });

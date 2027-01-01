@@ -73,7 +73,7 @@ function makeBlindEvidence(results, seed = 'test-blind-seed') {
   for (const [blindId, sealed] of Object.entries(sealedMapping))
     for (const r of submissionsByPair.get(
         sealed.caseId + '|' + sealed.arm) ?? [])
-      submissions.push({ blindId, judgeId: r.judgeId,
+      submissions.push({ blindId, judgeId: r.judgeId, blinded: r.blinded,
         scores: { ...r.scores } });
   return { packet, sealedMapping, submissions, seed,
     scoreLockHash: hashCanonical(submissions) };

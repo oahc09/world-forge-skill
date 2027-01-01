@@ -1,5 +1,6 @@
+import { compileSceneIR, auditAssembly } from '../../adapters/threejs/detail/assembly-frames.js';
 import {
-  generateMultiScaleFeatures, resolveJunction,
+  generateMultiScaleFeatures, resolveJunction, partsFromBrief,
 } from '../../adapters/threejs/detail/structure-runtime.js';
 
 // 运行模块接入 (PR #2 修复轮): 石体生成参数不再是手写常数。
@@ -49,45 +50,69 @@ export function makeStoneStudyIR(overrides = {}) {
     lod: densityFactor > 0.8 ? 'near' : densityFactor > 0.45 ? 'mid' : 'far',
   };
   const shape = {...shapeBase, ...derived};
+  if (overrides.adaptiveShape !== false) {
+    shape.surface = {
+      pixelsPerUnit: 480 / (2 * Math.max(0.1, viewDistance) * Math.tan(camera.fov * Math.PI / 360)),
+      maxTriangles: 2200, maxEdgePx: 24, errorPx: 1.5,
+      profile: [[-1,0.92],[-0.5,1.04],[0.2,1],[1,0.83]], twist: 0.04, bend: 0.05,
+      ...shapeBase.surface,
+    };
+  } else delete shape.surface;
+  const {ir, assembly} = compileSceneIR({
+    seed: shape.seed,
+    structure: partsFromBrief('台面承托岩石', {
+      台面: {id:'ground', materialId:'slate', size:[6,0.1,6], position:[0,-0.05,0]},
+      岩石: {id:'stone-specimen', materialId:'rock', size:shape.size, shape},
+    }),
+    materials: {
+      slate: {color:0x25445b, roughness:0.9},
+      rock: {roughness:0.95},
+    },
+    diagnostics: {targets:['stone-specimen'], probeYawRate:0.15},
+    environment: {
+      background: 0x708a9b,
+      lights: {
+        sky: 0xddeeff,
+        bounce: 0x786457,
+        fill: 1.65,
+        key: {position: [-3, 5, 4], color: 0xffe2bd, intensity: 3.3},
+        backdrop: {position: [-2.5, 1.7, -1.2], color: 0xb5d8ff, intensity: 92},
+      },
+    },
+  });
+  const [a,b] = assembly.nodes.map(({id,size,frame}) => ({id,size,center:frame.origin}));
   // 交界求解: 地面盒与石体包围盒的接触。石体底面原与地面齐平
   // (gap 0), 求解器按浅埋带把石体压进地面 embedDepth, 避免
   // 底尖悬空/点接触; repair=false 是 bypass 对照 (不嵌入)。
   const junction = resolveJunction({
     id: 'ground--stone-specimen',
-    a: {id: 'ground', center: [0, -0.05, 0], size: [6, 0.1, 6]},
-    b: {id: 'stone-specimen',
-      center: [0, shape.size[1] / 2, 0], size: [...shape.size]},
+    a, b,
     movable: 'b',
     wallThickness: overrides.wallThickness ?? 0.18,
     bevelRadius: 0,
     repair: overrides.junctionRepair ?? true,
   });
   return {
-    schemaVersion: 1,
+    ...ir,
     width: 768,
     height: 480,
-    background: 0x708a9b,
-    ground: {y: 0, color: 0x25445b},
+    background: ir.environment.background,
+    ground: {y: a.center[1] + a.size[1]/2, color: ir.materials[ir.structure[0].materialId].color},
     camera,
     subject: {
-      id: 'stone-specimen',
-      position: [0, 0, 0],
+      id: b.id,
+      position: [b.center[0], b.center[1]-b.size[1]/2, b.center[2]],
       yaw: -0.28,
-      shape,
+      shape: ir.structure[1].shape,
       // scene.js: position.y = groundOffset - groundEmbed。
       groundEmbed: junction.embedDepth.after,
       bevelRadius: junction.bevelRadius.after,
     },
-    lights: {
-      sky: 0xddeeff,
-      bounce: 0x786457,
-      fill: 1.65,
-      key: {position: [-3, 5, 4], color: 0xffe2bd, intensity: 3.3},
-      backdrop: {position: [-2.5, 1.7, -1.2], color: 0xb5d8ff, intensity: 92},
-    },
+    lights: ir.environment.lights,
     runtime: {
       structure: {
         mechanisms: ['generateMultiScaleFeatures', 'resolveJunction'],
+        assembly: auditAssembly(assembly),
         viewDistance,
         span,
         counts: features.counts,
@@ -108,4 +133,6 @@ export function makeStoneStudyIR(overrides = {}) {
   };
 }
 
-export const sceneIR = makeStoneStudyIR();
+export const sceneIR = makeStoneStudyIR({
+  adaptiveShape: new URLSearchParams(globalThis.location?.search).get('shape') !== '0',
+});

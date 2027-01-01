@@ -628,6 +628,9 @@ try {
     JSON.stringify({ edgeShare: 'high', tris: -5, trisCap: 0 })), '--json');
   ok('density 异常指标 FAIL',
     r.code === 1 && r.json.verdict === 'FAIL', r.out.slice(0, 300));
+  r = runDens(write('dens-mixed.json', JSON.stringify({edgeShare:.01,seamRatio:-1})), '--json');
+  ok('density 缺项、非法值、真实缺陷分账', r.code===1 && r.json.missing.includes('trisCap')
+    && r.json.invalid.join()==='seamRatio' && r.json.defects.join()==='edgeShare',r.out.slice(0,300));
   r = runDens(join(dir, 'dens-good.json'));
   ok('density 文本模式向后兼容',
     r.code === 0 && /^PASS density-gate/.test(r.out), r.out.slice(0, 200));

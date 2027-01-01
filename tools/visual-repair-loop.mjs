@@ -11,6 +11,9 @@
 // 证据边界: 机械指标 (均亮/高光占比/接触间隙等) 只作客观诊断与
 // 回退判据, 不冒充独立视觉评分; 软件渲染不是真 GPU 帧, 画面是
 // 否变好仍归独立评审。同种子同参数逐像素确定性复现。
+import {anchorError, marginVerdict} from '../adapters/threejs/detail/composition-anchor.js';
+import {pixelBalance} from '../adapters/threejs/detail/composition-balance.js';
+import {contactGap} from '../adapters/threejs/detail/contact-realism.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
@@ -36,9 +39,14 @@ const norm = a => { const l = Math.hypot(...a) || 1;
   return a.map(v => v / l); };
 
 // ---------- 参数注册表与场景 ----------
+export const SUBJECT_RADIUS_Y = 0.85;
+const CONTACT_TOLERANCE = 0.02;
+const contactState = gap => gap > CONTACT_TOLERANCE ? 'gap'
+  : gap < -CONTACT_TOLERANCE ? 'penetration' : 'grounded';
+
 export const REGISTRY_ENTRIES = [
   {path: 'subject.position.y', min: 0, max: 2, step: 0.05,
-    nominalValue: 0.8, rootCause: 'geometry', dimension: 'structure'},
+    nominalValue: SUBJECT_RADIUS_Y, rootCause: 'geometry', dimension: 'structure'},
   {path: 'subject.roughness', min: 0, max: 1, step: 0.01,
     nominalValue: 0.62, rootCause: 'material', dimension: 'material'},
   {path: 'subject.envWetness', min: 0, max: 1, step: 0.01,
@@ -48,11 +56,10 @@ export const REGISTRY_ENTRIES = [
   {path: 'scene.exposureEV', min: -3, max: 3, step: 0.1,
     nominalValue: 0, rootCause: 'exposure', dimension: 'exposure'},
 ];
-export const SUBJECT_RADIUS_Y = 0.85;
-
-export function buildRepairScene({seed = 23, defect = 'floating'} = {}) {
+export function buildRepairScene({seed = 23, defect = 'floating', shape = 'ellipsoid'} = {}) {
   if (!Number.isInteger(seed)) throw new TypeError('seed must be an integer');
-  if (!['floating', 'none'].includes(defect))
+  if (!['ellipsoid', 'box'].includes(shape)) throw new TypeError(`unknown shape ${shape}`);
+  if (!['floating', 'penetrating', 'none'].includes(defect))
     throw new TypeError(`unknown defect ${defect}`);
   // 多尺度特征统计决定主体表面起伏幅度 (structure-runtime 真调用,
   // 不是摆设: 改种子/层预算, 起伏与帧图随之改变)。
@@ -67,9 +74,9 @@ export function buildRepairScene({seed = 23, defect = 'floating'} = {}) {
     objects: {
       subject: {id: 'subject',
         params: {roughness: 0.62, envWetness: 0.3},
-        // 缺陷注入: 中心高 1.4m, 底面离地 0.55m 悬浮; 名义 0.8m
-        // 为半径 0.85 嵌入地面 0.05m 的贴地状态。
-        position: {x: -0.1, y: defect === 'floating' ? 1.4 : 0.8, z: 0},
+        shape,
+        halfSize: shape === 'box' ? [0.8, 0.65, 0.65] : [1.05, SUBJECT_RADIUS_Y, 0.9],
+        position: {x: -0.1, y: 0, z: 0},
         region: {x: 0.3, y: 0.25, w: 0.4, h: 0.55}},
       'key-light': {id: 'key-light', params: {intensity: 1.15}},
     },
@@ -81,6 +88,9 @@ export function buildRepairScene({seed = 23, defect = 'floating'} = {}) {
       multiScaleAuditPass: features.audit.pass,
     },
   };
+  const subject = scene.objects.subject;
+  subject.position.y = round4(subject.halfSize[1] +
+    (defect === 'floating' ? 0.55 : defect === 'penetrating' ? -0.25 : 0));
   return scene;
 }
 
@@ -100,10 +110,10 @@ function ellipsoid(center, radii, seed, relief, maskId, material) {
       const th = 2 * Math.PI * j / lon;
       const d = [Math.sin(phi) * Math.cos(th), Math.cos(phi),
         Math.sin(phi) * Math.sin(th)];
-      const bump = 1 + relief * (hashNoise(seed, d[0], d[1], d[2]) - 0.5) * 2;
+      const bump = i === lat ? 1 : 1 + relief * (hashNoise(seed, d[0], d[1], d[2]) - 0.5) * 2;
       verts.push({
         p: [center[0] + d[0] * radii[0] * bump,
-          center[1] + d[1] * radii[1] * bump,
+          center[1] + Math.max(-1, d[1] * bump) * radii[1],
           center[2] + d[2] * radii[2] * bump],
         n: norm([d[0] / radii[0], d[1] / radii[1], d[2] / radii[2]]),
       });
@@ -120,6 +130,22 @@ function quad(p0, p1, p2, p3, n, maskId, material) {
   const v = p => ({p, n});
   return [{v: [v(p0), v(p1), v(p2)], maskId, material},
     {v: [v(p0), v(p2), v(p3)], maskId, material}];
+}
+function box(center, halfSize) {
+  const tris = [];
+  for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
+    const normal = [0, 0, 0];
+    normal[axis] = sign;
+    const point = (a, b) => {
+      const direction = normal.slice();
+      direction[(axis + 1) % 3] = a;
+      direction[(axis + 2) % 3] = b * sign;
+      return center.map((v, i) => v + direction[i] * halfSize[i]);
+    };
+    tris.push(...quad(point(-1,-1), point(1,-1), point(1,1), point(-1,1),
+      normal, 1, 'subject'));
+  }
+  return tris;
 }
 function disc(center, radius, maskId, material) {
   const tris = [], seg = 40;
@@ -139,16 +165,25 @@ export function renderScene(scene, {width = 640, height = 400,
   mode = 'normal', azimuthDeg = 0} = {}) {
   const subject = scene.objects.subject;
   const pos = subject.position;
-  const gapWorld = pos.y - SUBJECT_RADIUS_Y;
+  const halfSize = subject.halfSize ?? [1.05, SUBJECT_RADIUS_Y, 0.9];
+  const center = [pos.x, pos.y, pos.z];
+  const relief = scene.runtime?.surfaceRelief ?? 0.03;
+  const subjectTris = subject.shape === 'box' ? box(center, halfSize)
+    : ellipsoid(center, halfSize, scene.seed, relief, 1, 'subject');
+  // 地面为 y=0 的平面，三角形最小有符号高度必在顶点。
+  let gapWorld = Infinity;
+  for (const tri of subjectTris) for (const v of tri.v)
+    gapWorld = Math.min(gapWorld, v.p[1]);
   const az = azimuthDeg * Math.PI / 180;
-  const camBase = [3.1, 2.35, 5.4];
+  const distance = scene.globals.cameraDistance ?? 1;
+  const camBase = [3.1*distance, 2.35+1.63*(distance-1), 5.4*distance];
   const cam = [camBase[0] * Math.cos(az) + camBase[2] * Math.sin(az),
     camBase[1], -camBase[0] * Math.sin(az) + camBase[2] * Math.cos(az)];
   const target = [0, 0.72, 0];
   const fwd = norm(sub(target, cam));
   const right = norm(cross(fwd, [0, 1, 0]));
   const up = cross(right, fwd);
-  const focal = (height / 2) / Math.tan(19 * Math.PI / 180);
+  const focal = (height / 2) / Math.tan((scene.globals.fov ?? 38) * Math.PI / 360);
   const project = p => {
     const d = sub(p, cam);
     const z = dot(d, fwd);
@@ -172,7 +207,6 @@ export function renderScene(scene, {width = 640, height = 400,
   const distResp = distanceMaterialResponse({
     distance: camDist, microFeatureSize: 0.008,
     baseRoughness: subject.params.roughness, normalStrength: 1});
-  const relief = scene.runtime?.surfaceRelief ?? 0.03;
   const shadowRadius = 1.02 + Math.max(0, gapWorld) * 0.3;
   const shadowDark = clamp(0.52 - Math.max(0, gapWorld) * 0.42, 0.16, 0.52);
   // 地面细分网格: 整片四边形的角点在相机后会被整三角丢弃,
@@ -192,12 +226,13 @@ export function renderScene(scene, {width = 640, height = 400,
       scene.seed + 7, relief * 0.7, 3, 'side'),
     ...ellipsoid([1.95, 0.27, -1.15], [0.44, 0.29, 0.4],
       scene.seed + 13, relief * 0.7, 3, 'side'),
-    ...ellipsoid([pos.x, pos.y, pos.z], [1.05, SUBJECT_RADIUS_Y, 0.9],
-      scene.seed, relief, 1, 'subject'),
+    ...subjectTris,
   ];
   const pixels = new Uint8ClampedArray(width * height * 4);
   const mask = new Uint8Array(width * height);
   const zbuf = new Float32Array(width * height).fill(Infinity);
+  const subjectMask = new Uint8Array(width * height);
+  let projectedCount = 0;
   // 背景竖直渐变 (冷蓝灰), 地面与主体在此之上光栅化。
   for (let y = 0; y < height; y++) {
     const t = y / height;
@@ -217,7 +252,7 @@ export function renderScene(scene, {width = 640, height = 400,
     else if (material === 'subject') {
       const iy = Math.round(clamp01(n[1]) * 16);
       const ih = Math.round(clamp01(
-        (p[1] - (pos.y - SUBJECT_RADIUS_Y)) / (2 * SUBJECT_RADIUS_Y)) * 16);
+        (p[1] - (pos.y - halfSize[1])) / (2 * halfSize[1])) * 16);
       const env = envLut[iy * 17 + ih];
       albedo = env.albedo;
       roughness = clamp01(env.roughness
@@ -276,6 +311,10 @@ export function renderScene(scene, {width = 640, height = 400,
       const iw = w0 / s[0].z + w1 / s[1].z + w2 / s[2].z;
       const depth = 1 / iw;
       const idx = y * width + x;
+      if (tri.maskId === 1 && !subjectMask[idx]) {
+        subjectMask[idx] = 1;
+        projectedCount++;
+      }
       if (depth >= zbuf[idx]) continue;
       const pw = [w0 / s[0].z / iw, w1 / s[1].z / iw, w2 / s[2].z / iw];
       const p = [0, 1, 2].map(k => pw[0] * s[0].p[k]
@@ -294,7 +333,13 @@ export function renderScene(scene, {width = 640, height = 400,
   }
   const contact = project([pos.x, 0, pos.z]);
   const ppmPoint = project([pos.x, 1, pos.z]);
-  const frame = {width, height, pixels, mask,
+  const contacts = new Map();
+  for (const tri of subjectTris) for (const {p} of tri.v) {
+    if (Math.abs(p[1]-gapWorld)<1e-7) contacts.set(p.map(round4).join(','),
+      {point:p, surface:[p[0],0,p[2]], normal:[0,1,0]});
+  }
+  const frame = {width, height, pixels, mask, contactSamples:[...contacts.values()],
+    contactGapWorld: gapWorld, projectedCount, zbuf,
     contactRow: contact.y,
     pixelsPerMeter: Math.abs(contact.y - ppmPoint.y),
     envDistanceFade: distResp.fade};
@@ -323,12 +368,13 @@ export function measureFrame(frame) {
       meanRgb: rgb.map(v => n ? round4(v / n) : 0)};
   };
   let minX = width, maxX = -1, minY = height, maxY = -1, cx = 0, cy = 0, n = 0;
-  let sidePixels = 0;
+  let sidePixels = 0, depthSum = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const m = mask[y * width + x];
     if (m === 3) sidePixels++;
     if (m !== 1) continue;
     n++; cx += x; cy += y;
+    if (frame.zbuf) depthSum += frame.zbuf[y * width + x];
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
     minY = Math.min(minY, y); maxY = Math.max(maxY, y);
   }
@@ -354,20 +400,23 @@ export function measureFrame(frame) {
       w: round4((maxX - minX + 1) / width),
       h: round4((maxY - minY + 1) / height)} : null,
     subjectAreaFraction: round4(n / (width * height)),
+    visibleFraction: frame.projectedCount ? round4(n / frame.projectedCount) : 0,
+    meanDepth: frame.zbuf && n ? round4(depthSum / n) : null,
     sideAreaFraction: round4(sidePixels / (width * height)),
     subjectCentroid: n ? {x: round4(cx / n / width),
       y: round4(cy / n / height)} : null,
     subjectBottomRow: maxY,
     contactRow: round4(frame.contactRow),
     contactGapPx: round4(gapPx),
-    contactGapWorld: round4(Math.max(0, gapPx)
-      / Math.max(1, frame.pixelsPerMeter)),
+    // 透视投影下轮廓可能越过接触行，像素间隙只作观察。
+    contactGapWorld: round4(frame.contactGapWorld),
+    contactState: contactState(frame.contactGapWorld),
     internalGradient: edgeN ? round4(edgeSum / edgeN) : 0,
   };
 }
 function mechanicalScores(stats) {
   const targetScore = round4(clamp(
-    4.9 - 3.2 * clamp01(Math.max(0, stats.contactGapPx) / 60)
+    4.9 - 3.2 * clamp01(Math.abs(stats.contactGapWorld) / 0.6)
     - 2 * clamp01(stats.subject.highlightFraction / 0.08), 0, 5));
   const centroid = stats.subjectCentroid ?? {x: 0.5, y: 0.5};
   const colorDist = Math.hypot(...stats.subject.meanRgb
@@ -424,12 +473,175 @@ export function encodePng(frame) {
 }
 const sha256 = buf => createHash('sha256').update(buf).digest('hex');
 
+// Controlled recovery experiment. Freeze a clean reference, perturb the
+// scene, and only retain changes supported by independent re-rasterization.
+// The reference is not used as an image layer in any candidate.
+async function repairCompound({scene, width, height, saveFrame, protectionBias}) {
+  const render = state => renderScene(state, {width,height});
+  const reference = render(scene);
+  const renderSide = state=>renderScene(state,{width:Math.min(256,width),
+    height:Math.min(160,height),azimuthDeg:55});
+  const sideReference=renderSide(scene);
+  await saveFrame('reference-side.png',sideReference);
+  const similarity=(frame,ref)=>{
+    let error=0;
+    for(let i=0;i<ref.pixels.length;i++)error+=Math.abs(frame.pixels[i]-ref.pixels[i]);
+    return 5*(1-error/(ref.width*ref.height*3*255));
+  };
+  await saveFrame('reference.png',reference);
+  const baseLum=state=>renderScene(state,{width,height,mode:'baseColor'}).stats.subject.meanLuminance;
+  const albedo=baseLum(scene);
+  const baseProbe=state=>Math.abs(baseLum(state)-albedo)<.05?'normal':'abnormal';
+  const initial = structuredClone(scene);
+  const obj = initial.objects.subject;
+  obj.position.y += .55;
+  obj.params.roughness = .04;
+  initial.globals.exposureEV = 2;
+  initial.globals.cameraDistance = 1.6;
+  initial.globals.fov = 38;
+  const before = render(initial);
+  await saveFrame('before-defect.png',before);
+  const ref = reference.stats;
+  const registry = createParameterRegistry([...REGISTRY_ENTRIES.map(e=>e.path==='subject.position.y'
+    ? {...e,nominalValue:obj.halfSize[1]} : e),
+    {path:'scene.fov',min:15,max:65,step:.1,rootCause:'geometry',dimension:'composition'},
+    {path:'scene.cameraDistance', min:.5, max:3, step:.01,
+      nominalValue:1, rootCause:'geometry',dimension:'composition'}]);
+  const measure = frame => {
+    const s = frame.stats, b = s.subjectBbox;
+    if (!b) throw Error('subject outside image');
+    let error = 0, sum = 0, n = 0;
+    for (let i=0;i<frame.mask.length;i++) {
+      for (let k=4*i;k<4*i+3;k++) {
+        const d = Math.abs(frame.pixels[k]-reference.pixels[k]);
+        error += d;
+        if (frame.mask[i]===1 && reference.mask[i]===1) {sum+=d;n++;}
+      }
+    }
+    return {
+      contact: Math.abs(s.contactGapWorld),
+      // Equal projected area does not guarantee the same perspective.
+      framing: Math.max(Math.abs(s.subjectAreaFraction/ref.subjectAreaFraction-1),
+        Math.abs(s.meanDepth/ref.meanDepth-1)),
+      exposure: Math.abs(s.ground.meanLuminance-ref.ground.meanLuminance),
+      surface: n ? sum/n : 255,
+      rgbError: error/(frame.mask.length*3),
+      margin: marginVerdict({x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h}),
+      anchor: anchorError(s.subjectCentroid.x,s.subjectCentroid.y,'center'),
+      balance: pixelBalance(frame.pixels,width,height),
+      contactAudit: contactGap(s.contactGapWorld),
+    };
+  };
+  const stages = [
+    ['contact','structure','subject.position.y',.02,1],
+    ['framing','composition','scene.cameraDistance',.005,1],
+    ['exposure','exposure','scene.exposureEV',.01,.25],
+    ['surface','material','subject.roughness',.5,10],
+  ];
+  const balanceTarget=measure(reference).balance;
+  const params=state=>Object.fromEntries(registry.entries.map(e=>[e.path,getParameterValue(state,e.path)]));
+  const history = [];
+  let current=initial, count=0;
+  for (const [id,dimension,paramPath,tolerance,scale] of stages) {
+    const frame=render(current), start=measure(frame);
+    if(start[id]<=tolerance)continue;
+    const opinion={id,dimension,paramPath,objectId:'subject',severity:4,
+      frameRef:'input-'+id+'.png',viewId:'front',region:frame.stats.subjectBbox,
+      claim:id+' residual '+start[id]};
+    await saveFrame(opinion.frameRef,frame);
+    if(id==='contact')delete opinion.paramPath; // 从重渲网格重取支撑点
+    if(id==='framing')Object.assign(opinion,{defect:'smallSubject',
+      measured:frame.stats.subjectAreaFraction,target:ref.subjectAreaFraction});
+    if(id==='surface')Object.assign(opinion,{defect:'plastic',target:.62});
+    const result=await runDiagnosisLoop({
+      scene:current, registry, opinions:[opinion],
+      budget:{maxRounds:3,maxPlansPerOpinion:3,maxRenders:12},targetScore:5,
+      refreshOpinion({artifact,scene:state}){
+        // If the first perspective estimate overshot, the original
+        // small-subject diagnosis no longer applies. Correct the measured ratio.
+        const share=artifact.stats.subjectAreaFraction;
+        if(id==='framing'&&share>ref.subjectAreaFraction)
+          return {defect:undefined,suggestedValue:state.globals.cameraDistance*Math.sqrt(share/ref.subjectAreaFraction)};
+        return {};
+      },
+      async render(state,ctx) {
+        const f=render(state), s=f.stats, m=measure(f);
+        const artifactRef=id+'-'+(++count)+'-'+ctx.phase+'.png';
+        await saveFrame(artifactRef,f);
+        const probes={};
+        if(id==='contact'){
+          probes.contact=s.contactState;
+          probes.grayModel=renderScene(state,{width,height,mode:'gray'}).stats.contactState==='grounded'
+            ? 'normal':'abnormal';
+        }else if(id==='framing'){
+          if(m.framing>tolerance)probes.framing='abnormal';
+          probes.scope='singleObject';
+          probes.baseColor=baseProbe(state);
+        }else if(id==='exposure'){
+          const sweep=structuredClone(state);
+          sweep.globals.exposureEV-=.5;
+          const lower=render(sweep).stats;
+          if(s.ground.meanLuminance>lower.ground.meanLuminance &&
+             s.subject.meanLuminance>lower.subject.meanLuminance)probes.exposureSweep='scalesWithExposure';
+          if((s.ground.meanLuminance-ref.ground.meanLuminance)*
+            (s.subject.meanLuminance-ref.subject.meanLuminance)>0)probes.scope='wholeFrame';
+        }else{
+          probes.baseColor=baseProbe(state);
+          probes.depth=f.zbuf.every((d,i)=>d===reference.zbuf[i])?'normal':'abnormal';
+          probes.silhouette=f.mask.every((m,i)=>m===reference.mask[i])?'normal':'abnormal';
+          if(state.objects.subject.params.roughness!==scene.objects.subject.params.roughness)
+            probes.roughnessMap='abnormal';
+          if(m.exposure<=.01 && m.surface>tolerance)probes.scope='singleObject';
+        }
+        const side=renderSide(state);
+        await saveFrame(artifactRef.replace('.png','-side.png'),side);
+        // Compare the failing channel in both views. RGB alone confounds
+        // registration with the still-unrepaired zoom and exposure errors.
+        const viewScore=(image,refImage)=>{
+          const a=image.stats, b=refImage.stats;
+          if(id==='contact')return 5*a.visibleFraction/(1+Math.abs(a.contactGapWorld)*image.pixelsPerMeter/image.height);
+          if(id==='framing')return 5/(1+Math.max(Math.abs(a.subjectAreaFraction/b.subjectAreaFraction-1),
+            Math.abs(a.meanDepth/b.meanDepth-1)));
+          if(id==='exposure')return 5*(1-Math.abs(a.ground.meanLuminance-b.ground.meanLuminance));
+          return similarity(image,refImage);
+        };
+        const viewScores={front:viewScore(f,reference),side:viewScore(side,sideReference)};
+        return {artifactRef,probes,metrics:m,stats:s,viewScores,measured:id==='framing'?s.subjectAreaFraction:undefined,
+          contactSamples:id==='contact'?f.contactSamples:undefined};
+      },
+      evaluate({artifact:{metrics:m,stats:s,viewScores},phase}){
+        const protection={focus:5*(1-m.anchor.error),composition:5*(1-Math.hypot(m.balance.cx-balanceTarget.cx,m.balance.cy-balanceTarget.cy)),
+          color:5*(1-m.rgbError/255),subjectIdentity:5*s.visibleFraction,
+          passedStructures:[{id:'margin',score:m.margin.verdict==='OK'?5:0}]};
+        if(phase==='candidate'&&protectionBias)
+          for(const [k,v] of Object.entries(protectionBias))protection[k]+=v;
+        return {viewScores,targetScore:m[id]<=tolerance?5:4*Math.exp(-m[id]/scale),protection,source:'mechanical'};
+      },
+    });
+    current=result.scene;
+    const after=measure(render(current));
+    history.push({id,initial:start[id],final:after[id],tolerance,ledger:result.ledger});
+    if(after[id]>tolerance)break;
+  }
+  const final=render(current), metrics=measure(final);
+  const sideScore=similarity(renderSide(current),sideReference);
+  const ok=sideScore>=4.98&&stages.every(([id,,,tol])=>metrics[id]<=tol)&&metrics.rgbError<1;
+  const kept=ok?final:before;
+  await saveFrame('after.png',kept);
+  await saveFrame('after-side.png',renderSide(ok?current:initial));
+  return {history,verdict:ok?'REPAIRED':'ALL_ROLLED_BACK',
+    metricsBefore:before.stats,metricsAfter:kept.stats,comparison:{sideScore,before:measure(before),candidate:metrics,after:measure(kept)},
+    initialParams:params(initial),finalParams:params(ok?current:initial),
+    detection:{contact:before.stats.contactState,contactGapPx:before.stats.contactGapPx,
+      contactGapWorld:before.stats.contactGapWorld,defectDetected:true}};
+}
+
 // ---------- 修复闭环 ----------
 export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repair',
   seed = 23, width = 640, height = 400, defect = 'floating',
-  protectionBias = null, writeFiles = true} = {}) {
+  shape = 'ellipsoid', protectionBias = null, writeFiles = true} = {}) {
   const registry = createParameterRegistry(REGISTRY_ENTRIES);
-  const scene = buildRepairScene({seed, defect});
+  const scene = buildRepairScene({seed, defect:defect==='compound'?'none':defect, shape});
   if (writeFiles) await mkdir(outDir, {recursive: true});
   const frames = {};
   const saveFrame = async (name, frame) => {
@@ -440,6 +652,13 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
     return file;
   };
 
+  if(defect==='compound'){
+    const result=await repairCompound({scene,width,height,saveFrame,protectionBias});
+    const report={tool:'visual-repair-loop',seed,width,height,defect,shape,...result,frames,
+      disclaimer:'受控软件场景的参考帧恢复实验，机械残差不代表独立画质评分。'};
+    if(writeFiles)await writeFile(join(outDir,'report.json'),JSON.stringify(report,null,2));
+    return report;
+  }
   // 1) 渲染缺陷帧 + 探针帧 (灰模/基础色/侧视角), 采集区域统计。
   const before = renderScene(scene, {width, height});
   const gray = renderScene(scene, {width, height, mode: 'gray'});
@@ -451,51 +670,40 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
 
   // 2) 定位对象与区域 + 探针观测 (全部由帧统计推出, 附依据)。
   const gapPx = before.stats.contactGapPx;
+  const contact = before.stats.contactState;
+  const defectDetected = contact !== 'grounded';
   const expectedAlbedoLum = 0.2126 * 0.40 + 0.7152 * 0.34 + 0.0722 * 0.28;
   const probes = {
-    grayModel: gray.stats.contactGapPx > 8 ? 'abnormal' : 'normal',
+    grayModel: gray.stats.contactState !== 'grounded' ? 'abnormal' : 'normal',
     baseColor: Math.abs(baseColor.stats.subject.meanLuminance
       - expectedAlbedoLum) < 0.1 ? 'normal' : 'abnormal',
     scope: before.stats.background.highlightFraction < 0.02
       ? 'singleObject' : 'wholeFrame',
-    contact: gapPx > 8 ? 'gap' : 'grounded',
+    contact,
     // 本渲染器没有 bloom/后处理 pass, 原始帧里症状就在:
     noBloom: 'symptomStays', postBypass: 'symptomStays',
   };
   const probeBasis = {
-    grayModel: `灰模帧接触间隙 ${gray.stats.contactGapPx}px`,
+    grayModel: `灰模网格接触间隙 ${gray.stats.contactGapWorld}m`,
     baseColor: `基础色帧主体均亮 ${baseColor.stats.subject.meanLuminance}`
       + ` vs 声明 albedo 均亮 ${round4(expectedAlbedoLum)}`,
     scope: `背景高光占比 ${before.stats.background.highlightFraction}`,
     contact: `主体底边与地面接触行间隙 ${gapPx}px`
-      + ` (约 ${before.stats.contactGapWorld}m)`,
+      + ` (网格最低点 ${before.stats.contactGapWorld}m)`,
     noBloom: '软件渲染器无 bloom pass, 症状在原始帧',
     postBypass: '软件渲染器无后处理 pass, 症状在原始帧',
   };
-  const diagnosticViews = [
-    {objectId: 'subject', viewId: 'front',
-      depth: {coverage: before.stats.subjectAreaFraction,
-        meanDepth: 6.2, sampleCount: before.stats.subject.pixels},
-      normal: {dispersion: 0.6},
-      silhouette: {visibleFraction: clamp01(
-          before.stats.subjectAreaFraction / 0.15),
-        aspectRatio: before.stats.subjectBbox.w
-          / Math.max(0.01, before.stats.subjectBbox.h),
-        contactGap: before.stats.contactGapWorld,
-        centroid: before.stats.subjectCentroid}},
-    {objectId: 'subject', viewId: 'side',
-      depth: {coverage: side.stats.subjectAreaFraction,
-        meanDepth: 6.2, sampleCount: side.stats.subject.pixels},
-      normal: {dispersion: 0.6},
-      silhouette: {visibleFraction: clamp01(
-          side.stats.subjectAreaFraction / 0.15),
-        aspectRatio: side.stats.subjectBbox.w
-          / Math.max(0.01, side.stats.subjectBbox.h),
-        contactGap: side.stats.contactGapWorld,
-        centroid: side.stats.subjectCentroid}},
-  ];
+  const view = (st, viewId) => ({
+    objectId: 'subject', viewId,
+    depth: {coverage: st.subjectAreaFraction, meanDepth: st.meanDepth,
+      sampleCount: st.subject.pixels},
+    silhouette: {visibleFraction: st.visibleFraction,
+      aspectRatio: st.subjectBbox ? st.subjectBbox.w * (viewId === 'front' ? width / height : 1.6)
+        / st.subjectBbox.h : null,
+      contactGap: st.contactGapWorld, centroid: st.subjectCentroid},
+  });
   const report = {
-    tool: 'visual-repair-loop', seed, width, height, defect,
+    tool: 'visual-repair-loop', seed, width, height, defect, shape,
     disclaimer: '机械指标只作客观诊断与回退判据, 不冒充独立视觉评分; '
       + '软件渲染非真 GPU 帧, 画面是否变好归独立评审。',
     runtimeMechanisms: {
@@ -510,12 +718,15 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
       region: before.stats.subjectBbox,
       contactGapPx: gapPx,
       contactGapWorld: before.stats.contactGapWorld,
-      defectDetected: gapPx > 8,
+      defectDetected, contact, toleranceWorld: CONTACT_TOLERANCE,
     },
     probes, probeBasis,
     metricsBefore: before.stats,
   };
-  if (gapPx <= 8) {
+  if (!defectDetected) {
+    await saveFrame('after.png', before);
+    report.metricsAfter = before.stats;
+    report.parameterDiff = null;
     report.verdict = 'NO_DEFECT_DETECTED';
     report.frames = frames;
     if (writeFiles)
@@ -524,32 +735,29 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
     return report;
   }
   const opinion = {
-    id: 'F-floating-subject', objectId: 'subject', dimension: 'structure',
+    id: `F-${contact}-subject`, objectId: 'subject', dimension: 'structure',
     severity: 5, frameRef: 'before-defect.png', viewId: 'front',
     region: before.stats.subjectBbox,
-    claim: `主体底边与地面接触行之间有 ${Math.round(gapPx)}px 可见间隙, 主体悬浮`,
-    paramPath: 'subject.position.y', targetRatio: 1.2, ratioTolerance: 0.3,
+    claim: `主体${contact === 'gap' ? '悬浮' : '穿入地面'} ${Math.abs(before.stats.contactGapWorld)}m`,
+    paramPath: 'subject.position.y', maxContactGap: CONTACT_TOLERANCE,
+    suggestedValue: scene.objects.subject.position.y - before.stats.contactGapWorld,
   };
 
   // 3) diagnosis-executor 闭环: 映射 -> 结构判别 -> 根因 -> 多方案
   // -> 实际改参数 -> 重渲染 -> 评价 -> 保护检查 -> 保留/回退。
   const render = async (sceneState, context) => {
-    const frame = renderScene(sceneState, {width, height});
-    const sideFrame = renderScene(sceneState,
+    const frame = context.phase === 'baseline' ? before : renderScene(sceneState, {width, height});
+    const sideFrame = context.phase === 'baseline' ? side : renderScene(sceneState,
       {width: 320, height: 200, azimuthDeg: 55});
     const name = context.phase === 'candidate'
       ? `candidate-${context.planId}.png` : 'baseline.png';
     await saveFrame(name, frame);
-    const views = diagnosticViews.map((v, i) => {
-      const st = i === 0 ? frame.stats : sideFrame.stats;
-      return {...v,
-        depth: {...v.depth, coverage: st.subjectAreaFraction,
-          sampleCount: st.subject.pixels},
-        silhouette: {...v.silhouette,
-          visibleFraction: clamp01(st.subjectAreaFraction / 0.15),
-          contactGap: st.contactGapWorld, centroid: st.subjectCentroid}};
-    });
-    return {artifactRef: name, diagnosticViews: views, probes,
+    const views = [view(frame.stats, 'front'), view(sideFrame.stats, 'side')];
+    return {artifactRef: name, diagnosticViews: views, probes: {
+      ...probes, contact: frame.stats.contactState,
+      grayModel: frame.stats.contactState === 'grounded' ? 'normal' : 'abnormal',
+    },
+      contactState: frame.stats.contactState,
       mechanical: mechanicalScores(frame.stats)};
   };
   const evaluate = ({artifact, phase}) => {
@@ -559,7 +767,9 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
     if (protectionBias && phase === 'candidate')
       for (const [k, v] of Object.entries(protectionBias))
         protection[k] = round4(protection[k] + v);
-    return {targetScore: mech.targetScore, protection,
+    // 未回到接触容差内的半剂量候选即使减轻缺陷，也不能判修好。
+    return {targetScore: phase === 'candidate' && artifact.contactState !== 'grounded'
+      ? 0 : mech.targetScore, protection,
       source: 'mechanical', independent: false};
   };
   const result = await runDiagnosisLoop({
@@ -568,21 +778,10 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
   });
   const entry = result.ledger.entries[0];
   const kept = entry.attempts.find(a => a.verdict === 'KEPT') ?? null;
-  const lastAttempt = entry.attempts.at(-1) ?? null;
-  const chosen = kept ?? lastAttempt;
-  const afterStats = chosen?.afterArtifactRef
-    ? frames[chosen.afterArtifactRef]?.stats : null;
-  if (chosen?.afterArtifactRef && frames[chosen.afterArtifactRef]) {
-    // after.png 与候选帧同像素 (保留时是修复后帧, 回退时是被回退
-    // 的候选帧, 报告里注明 verdict, 不冒充最终状态)。
-    const src = frames[chosen.afterArtifactRef];
-    frames['after.png'] = {...src, file: join(outDir, 'after.png')};
-    if (writeFiles) {
-      const {readFile} = await import('node:fs/promises');
-      await writeFile(join(outDir, 'after.png'),
-        await readFile(src.file));
-    }
-  }
+  // 无保留候选时以实际回退状态为准，失败帧由 attempts 单独留证。
+  const finalFrame = kept ? renderScene(result.scene, {width, height}) : before;
+  await saveFrame('after.png', finalFrame);
+  const afterStats = finalFrame.stats;
   const finalParams = Object.fromEntries(REGISTRY_ENTRIES.map(e =>
     [e.path, getParameterValue(result.scene, e.path)]));
   const initialParams = Object.fromEntries(REGISTRY_ENTRIES.map(e =>
@@ -610,7 +809,7 @@ export async function runVisualRepairLoop({outDir = '/tmp/worldforge-visual-repa
     entryVerdict: entry.verdict,
     keptPlanId: entry.keptPlanId,
     claimCeiling: result.claimCeiling,
-    parameterDiff: chosen?.diff ?? null,
+    parameterDiff: kept?.diff ?? null,
     initialParams, finalParams,
     metricsAfter: afterStats,
     metricsDiff: afterStats ? {
@@ -644,6 +843,8 @@ async function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out') opts.outDir = argv[++i];
     else if (argv[i] === '--seed') opts.seed = Number(argv[++i]);
+    else if (argv[i] === '--shape') opts.shape = argv[++i];
+    else if (argv[i] === '--defect') opts.defect = argv[++i];
     else if (argv[i] === '--width') opts.width = Number(argv[++i]);
     else if (argv[i] === '--height') opts.height = Number(argv[++i]);
     else if (argv[i] === '--rollback-demo')
@@ -651,8 +852,13 @@ async function main(argv) {
     else throw new Error(`unknown argument ${argv[i]}`);
   }
   const report = await runVisualRepairLoop(opts);
-  console.log(`缺陷: 主体悬浮, 接触间隙 ${report.detection.contactGapPx}px`
-    + ` (约 ${report.detection.contactGapWorld}m)`);
+  if(report.history){
+    for(const stage of report.history)console.log(stage.id,stage.initial,'->',stage.final,stage.ledger.stopReason);
+    console.log(report.verdict,report.disclaimer);
+    return report.verdict===(opts.protectionBias?'ALL_ROLLED_BACK':'REPAIRED')?0:1;
+  }
+  console.log(`接触: ${report.detection.contact}, 投影间隙 ${report.detection.contactGapPx}px`
+    + ` (网格最低点 ${report.detection.contactGapWorld}m)`);
   console.log(`根因: ${report.diagnosis?.rootCause ?? '未定论'}`
     + ` (${report.diagnosis?.verdict ?? '-'})`);
   const diff = report.parameterDiff;
@@ -661,11 +867,12 @@ async function main(argv) {
       ? `${diff.objectId}.position.y ${diff.before.y} -> ${diff.after.y}`
       : `${diff.path} ${diff.before} -> ${diff.after}` : '无'}`);
   console.log(`结论: ${report.verdict} / ${report.entryVerdict ?? ''}`
-    + `, 修复后间隙 ${report.metricsAfter?.contactGapPx ?? '-'}px`);
+    + `, 最终网格间隙 ${report.metricsAfter.contactGapWorld}m`);
   console.log(`报告: ${join(opts.outDir ?? '/tmp/worldforge-visual-repair',
     'report.json')}`);
   console.log(report.disclaimer);
-  return report.verdict === 'REPAIRED' || opts.protectionBias ? 0 : 1;
+  if (opts.protectionBias) return report.verdict === 'ALL_ROLLED_BACK' ? 0 : 1;
+  return ['REPAIRED', 'NO_DEFECT_DETECTED'].includes(report.verdict) ? 0 : 1;
 }
 if (process.argv[1]
   && import.meta.url === pathToFileURL(process.argv[1]).href) {

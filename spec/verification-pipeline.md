@@ -135,6 +135,28 @@ node tools/gpu-verify.mjs --software-control
   中位数和最近秩 P95。每个样本仅含一次 FOAM 绘制，不含编译、回读、合成或呈现。
   不外推整场景 FPS，也不替代 L2 案例、人工看帧或独立评审。
 
+### 整场景耐久与释放检查
+
+在独立终端启动 `node examples/field-study/serve.mjs` 或
+`node examples/stone-study/serve.mjs`，端口换成终端输出的值。
+
+```sh
+node tools/gpu-verify.mjs --scene "http://127.0.0.1:18735/?probe=1&width=1920&height=1080&pixelRatio=1&quality=high" --warmup 30 --samples 120 --target-p95 16.7 --soak-seconds 120
+```
+
+`--soak-seconds` 可选，取 1–3600 整秒。先完成整帧 GPU 计时，再按墙钟
+持续驱动场景（目标约每秒 60 次提交），每秒读取一次资源计数，末尾调用
+`dispose()` 并复测。A/B/A 时每段各执行一次。计时段的 P95 不代表整段
+耐久窗口。报告中 `timingVerdict` 是计时结果，`soak` 保存实际毫秒数、
+帧数和窗口原始记录，`resourceLifecycle` 单判稳定性，两项都过才可 PASS。
+
+场景钩子 `resources()` 应提供首次渲染前的 `coldBaseline`、实时 `current`
+（均含 geometries、textures、programs）和累计释放数 `disposed`。运行期
+末次计数不得高于计时后的首次计数，释放后不得高于冷基线，容差 0。
+缺少时长、采样或基线证据则 BLOCKED，释放未证至多 PARTIAL。
+计数仅覆盖渲染器记录的三类对象，不测驱动显存字节、JS 堆或进程长期稳定性。
+详细接口见 spec/eval-freeze-four-arm-mechanisms.md §4。
+
 ## 4. 堵绕过（全部进通路）
 
 1. **declare 解析器**（`verify.mjs declare`）：declare.md 散文数值带
@@ -339,3 +361,34 @@ bare 或 skill 另一臂。报告列出配对案例 ID 和选题覆盖数，再�
 | 9 独立评审 | 五维质量+五维卓越评分、地板维、胜者成立 | 已机械 schema（scorer 独立盲评/五维齐全/地板维单列）；卓越量表（spec/score-loop.md §8）暂人工账随评审报告，评分判断本身独立评审人工 |
 | 10 只修 FAIL | keep/change、一轮一变量、回滚点、check/bypass | 半机械：--bypass diff 抓假机制；改动面与回滚点人工账，报告须列 |
 | 11 停机/报告 | 瓶颈归因、成本账、未验证清单 | 半机械：verify 报告自动列未验证/地板维/计数；归因与成本账人工，缺账结论 PARTIAL |
+
+## 多策略修复复验（T31–32）
+
+`detail/diagnosis-executor.js` 的 `runDiagnosisLoop` 保留未传轮次时的旧行为。显式传 `budget.maxRounds` 后默认在同一基线上试不同变量，再试同一变量的剂量。每轮从当前保留场景重渲，`refreshOpinion` 根据新观测重算建议，`render` 可更新支撑点和实测值。按实测增益排序，保护项与轮前、初始基准对照。若提供 `viewScores`，前后必须同视角配对，复用 `loop30-polish.roundDecision` 禁止任一视角退步。达标、无进展、轮次或渲染预算耗尽均写入 `ledger.stopReason`。`ledger.experience` 记录原因、变量、增益、保留或回退及证据引用，供复查，不能直接当作跨题有效规律。
+
+`tools/visual-repair-loop.mjs --defect compound` 从同种子的参考场景注入四个故障。先沿支撑法线消除离地，再比较移机和改视场角，按主体占幅与深度共同验收透视。其后以台面亮度复核曝光，最后在几何对齐后核对主体粗糙度响应。每步都重渲正侧视角并逐项保护，最终检查全帧残差，任一步未达标则恢复到原缺陷场景。可加 `--rollback-demo` 强制构图保护触发。输出目录建议每次单独指定，按 `report.json` 的帧清单核对，避免混入旧帧。软件渲染器的受控参考、声明的名义参数和机械残差只验证修复机制。真实硬件路径见 [风场研究](../examples/field-study/README.md)。
+
+## 逐题生产与复验
+
+静态 Standard 单候选从 adapters/production.mjs 导入 produceStatic，调用示例见 examples/stone-study/produce.mjs。传 out（已 launch 的运行目录）、declare、primary（题材规格路径数组）、adapters（计划使用的生成件名数组）和 render(phase, ctx)，可加 sceneEntry 对账入口导入、repairStructure 修复结构。按下文返回帧证据。入口填充 Standard **计划**并核算规格字节，不代替实际概念设计、三候选生成和独立评审。先按题材修改计划和渲染器，不能用示例的画面和账本替代本题证据。
+
+Node 从 adapters/production.mjs 导入 produce。每次传入 caseId、arm、plan、declare、out、trigger、renderGray、repairStructure、generate。适用于提供 subjectBox 和 heroWidth 的 Three.js 主体场景，declare.id 与 caseId 一致。trigger 记录实际来源，脚本显式执行不得写作宿主自动触发。按实际版本更新 plan.specLoad.totalBytes。
+
+- renderGray 和 generate 返回 {png,stats,calls,device}。png 为 Buffer，stats 记录 tier、tris、drawCalls，calls 为实调计数，例如 { 'forms/tent.js#tent': 1 }。入口记录实际文件摘要，读取文件不证明模型采用了内容。调用计数由宿主探针提供。
+- 灰模任一门失败时，repairStructure 接收 failed、gates、shot，修改结构并返回非空说明。重新渲染、逐门复验，默认最多一次，最多两次。没有回调或预算耗尽时停止。四臂运行的真实技能臂必须提供 prepareGray(ctx)，可返回省略 generate 的 produce 结果。失败臂与缺失子臂保留在分母。
+- generate 另交 material 和 density。用 materials/material-router.js 的 bindSurface 绑定后，以 surfaceEvidence(mesh) 读取 maps、标定来源、物理尺寸及参数。传入真实 screenShare 时才可按占幅统计覆盖。无独立材质分保留 PARTIAL。
+- detail/density-budget.js 的 collectDensity({groups,renderer,trisCap,scatter}) 在渲染后采集。groups 每项含 root、name、tier、isSmall、budgetParts、budgetSmall，避免根节点重叠。scatter 含实测 points、rect 和可选 focus。edgeShare 从目标图实测覆盖。missing、invalid、defects 分别记录缺项、非法输入和未过阈值的观测。
+- 每次运行单独保存 events.jsonl、灰模及门结果和候选 verify/report.json。单题检查跳过 L0/L2/L3，不得替代完整验收。直接 verify --shot 只诊断已有图，不具备阻断外部渲染进程的能力。
+
+## 入口追踪
+
+在任务目录执行 `node <技能目录>/adapters/trace.mjs report` 汇总 .world-forge 下的任务与逐题日志。末尾追加目录可单查 run 目录、case 目录或旧版批次。入口记录包含运行编号、时间、技能版本与入口文件摘要、触发方式、原型、档位和结束原因。natural 与 explicit 是调用者按请求记录的来源，未加载的请求需由宿主另做对照，文件读取无法证明自动匹配。
+
+- 纯方案运行 `node adapters/trace.mjs design natural interactive Standard`。需要生产时用 launch 替换 design，返回的目录传给 produce 的 out 或 verify --shot 的 --trace，最终再 end。Three.js 使用 `launch natural static Standard --engine threejs`，独立浏览器不作为绕过理由，生产缺失只能 BLOCKED 或 FAIL。任何引擎的灰模失败未恢复时禁止 PARTIAL 和 DONE。默认 Standard。Lite 需在 launch、design 或 route 后附 `--tier-reason user-preview` 等真实依据，脚本补录用 plan.tierReason。旧的 start、route 仍可用。
+- Three.js 生产将 launch 返回目录 D 作为 produce 的 out。report 的任务行汇总子题读取、生成件和结构修复，统计不要和子题重复相加。execution 区分 DESIGN、PRODUCTION（已进入生产）、BYPASS、NO_PRODUCTION。audit 的 RECORDED 只说明入口有记录，productionVerified 只核对生产子题的调用及局部门禁收据，画面质量另查子题的灰模、门禁及独立评审。未接入时执行 `node adapters/trace.mjs end D PARTIAL local-review --bypass custom-engine`，说明实际原因，不可写 DONE。失败或阻断仍可据实关闭。
+- 独立验图在 verify 的 --shot 后带 `--trace D --trace-stage gray`，成片改为 candidate（默认）。首次与复验自动登记阶段、帧摘要、同阶段上次摘要及 L1 结果。已实施修改时追加 `--repair-code contrast` 等真实改动码，缺基线或摘要未变会阻断登记。灰模失败或阻断后，修复并在同一目录重跑灰模，原失败项须逐一 PASS 才能登记候选。变更只证明帧不同，不能据此判定改善。未经过入口的任意渲染脚本不会自动被观察。模式分别用 explicit、natural、unknown、script。
+- 未建立入口时，生成在 out 内补录 production-backfill，独立验图在报告目录的 .world-forge 内补录 verify-backfill。补录和来源不明只能记 UNVERIFIED。显式传入无效、已关闭或版本不符的目录会阻断核验。
+- 独立审计运行 `node adapters/trace.mjs audit host.json`。输入示例 `{"cases":[{"session":"a","base":"task-a/.world-forge","skillRead":true,"expectedTrace":true,"mode":"natural"}]}`。每个会话使用独立任务目录。skillRead 根据宿主工具记录填写，expectedTrace 按测试意图填写，不能从日志反推。missRate 是已加载请求中完全漏记的比例，completeRate 排除补录、未结束、来源不明等情况。未触发负对照不进入分母，异常退出码 1。
+- start 返回的实际目录作为 route、end 和 produce 的参数。原型与原因码用短英文标识，例如 static、gray-budget、design-only。只操作本任务的目录，不并发写同一个入口日志。逐题各自落盘。
+- DONE 表示本轮请求完成，画面验收看子记录。OPEN 表示还没收到结束事件，先查 lastStage 和逐题目录。BLOCKED 看 phase 和 reason。损坏记录在 errors 里列出，不计入有效样本。
+- failures 按各题出现过的失败项计数，允许重叠。grayRecovered 另计修复后通过灰模的题。按 entryHash、route、arm 分组后，用新样本复测高频项。日志只保存在本地，trigger、修复说明及异常信息使用脱敏短码，分享前检查路径和设备信息。

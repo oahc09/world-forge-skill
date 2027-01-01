@@ -33,8 +33,8 @@ export const SIGMA_PRESETS = {           // σa RGB 1/m, measured 量级+水质 
   murky:    [0.55, 0.42, 0.30],          // 沉积浑水
   reef:     [0.34, 0.06, 0.018],         // 水下体积雾
 };
-export const fresnelSchlick = (cosTheta, f0 = WATER_F0) =>
-  f0 + (1 - f0) * Math.pow(1 - Math.min(1, Math.max(0, cosTheta)), 5);
+import { fresnelSchlick as schlick } from '../detail/render-kernels.js';
+export const fresnelSchlick = (cosTheta, f0 = WATER_F0) => schlick(cosTheta, f0);
 export const beerTransmittance = (sigma, L) => sigma.map(s => Math.exp(-s * Math.max(0, L)));
 // 色散: ω²=g·k·tanh(k·d); 深水长波快, 浅水 c=√(g·d)
 export const dispersionOmega = (k, depth, g = 9.81) =>

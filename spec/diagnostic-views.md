@@ -141,3 +141,35 @@ diag-views-realrender-20261217/，包外）：十模式逐帧
 残留 UNVERIFIED：真 GPU、真实 bloom pass 宿主回调
 （本场景无 post 链，回调调用已验、pass 本体未验）、
 蒙皮/实例化/morph 场景。
+
+## T25–26 同帧证据与对象定位
+
+在风场示例的地址后加 `?probe=1&t=2`，打开浏览器控制台运行。这里只改变风轮和草的采样时刻，故意产生已知像素差异以核对定位。
+
+```js
+const probe = window.__worldforgeProbe;
+probe.render(2000);
+const before = probe.captureEvidence();
+probe.render(3200);
+const after = probe.captureEvidence();
+const diff = probe.locateDifferences(before, after, { threshold: 20 });
+console.table(diff.findings.slice(0, 8));
+```
+
+通用入口为 `systems/diagnostic-views.js` 的 `captureEvidence(THREE, {renderer,scene,camera,frameRef,viewId})`。固定时间、姿态、模拟与随机流，保证每次绘制不会推进世界状态。要求 WebGL2、默认屏幕目标、全画幅、自动清屏、无 XR。使用 Three.js 0.160.1 的标准或物理网格，含实例和材质数组。每件提供唯一的 `mesh.userData.diagnosticId` 或 `mesh.name`，实例默认加 `#序号`。若实例顺序会变化，需为各实例提供持久的 `mesh.userData.diagnosticIds`。视角名与帧引用由宿主提供，示例帧引用只在当前页面有效。跨会话归档需另存实际帧和对象表。
+
+返回五个左上原点、每像素四字节的 `Uint8Array`，尺寸按真实绘制缓冲取值。屏幕色包含当前色彩转换和抗锯齿。其余四路使用单采样线性目标，背景透明黑，按最前表面记录。
+
+| 字段 | 编码 |
+| --- | --- |
+| `rgb` | 屏幕 RGBA，重新绘制后立即同步读回 |
+| `depth` | RGB 同值，视空间轴向距离约为 `near + R / 255 * (far - near)`，远近跨度大时量化明显 |
+| `normal` | 视空间几何法线，各分量映为 `(n + 1) / 2`，不含法线贴图 |
+| `material` | RGB 依次为粗糙度、金属度、透射系数，前两项含贴图乘积，透射仅支持标量 |
+| `objectId` | 用 `objects[R + G * 256 + B * 65536]` 解码，0 为背景。每一帧单独解码后再按对象名对账 |
+
+`detail/visual-diagnosis-loop.js` 的 `locateDifferences(before,after,{threshold})` 要求宽高一致。RGB 任一通道绝对差达到阈值（1 至 255，默认 20）计入 `changedPixels`。两侧均为背景的计入 `backgroundPixels`。遮挡变动时前、后两件都记，同一对象每像素只记一次。故各物体计数之和可能超过全局差异像素数。`findings` 给出稳定对象名、变化像素数、最大通道差、归一化左上角包围盒 `{x,y,w,h}` 及帧引用，按面积降序。可据此选取复查对象。要进入修复流程，还应补齐维度、严重度和可观察差异后经 `findingLocalization` 校验。
+
+差异像素只能证明表面受影响。阴影可落在其他物体上，透射像素只标前层，屏幕混合边缘与单采样 ID 可能不一致。外部后处理链、自定义顶点变形和多层透明须由宿主另出证据。诊断包含额外绘制、同步读回与资源分配，禁止计入正常帧时，五通道也不代替十模式的信息保留验收。
+
+2026-12-29 风场实例化场景实测，窗口连续切换 960×600、407×753、961×599、960×600。每档固定 2 秒的五路重复捕获逐字节一致，采集后的屏幕重绘与 RGB 逐字节一致，采集前后几何、程序和纹理计数不变。此结果仅覆盖该场景和当前设备。

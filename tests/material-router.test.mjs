@@ -1,7 +1,7 @@
 // material-router: tileMeters 44 类全覆盖 / repeatFor 反推 / visibilityAudit / autoTile
 import assert from 'node:assert';
 import { CATALOG, CATEGORIES, TILE_METERS, repeatFor, visibilityAudit, matchMaterial, heroColorClearance,
-  makeMaterial, applyToScene, materialResponse, saturationGuardParams, srgbToLinear, linearToSrgb, baseColorPixelSrgb,
+  makeLayeredMaterial, makeMaterial, applyToScene, materialResponse, saturationGuardParams, srgbToLinear, linearToSrgb, baseColorPixelSrgb,
   parseSrgbColor, desaturateLinear, tintMeanLinear, albedoPixelSrgb,
   targetColorMultiplier, saturationAudit, roughnessAudit }
   from '../adapters/threejs/materials/material-router.js';
@@ -386,4 +386,32 @@ ok(makeMaterial(FakeTHREE, 'fabric', { noMaps: true, color: 0xd94f26, saturation
         `${name} specInt=4r^2 ${ph.specularIntensity} vs ${4 * ph.reflectance ** 2}`);
   }
 }
+// 周期分层表面共用掩码，检查实际贴图通道。
+{
+  class DataTexture {
+    constructor(data){this.image={data};this.repeat={set:(x,y)=>{this.tile=[x,y];}};}
+  }
+  const T={...FakeTHREE,DataTexture,SRGBColorSpace:'srgb'};
+  const bake=(opts={})=>makeLayeredMaterial(T,'plastic',
+    {size:32,seed:4,coat:1,repeat:[3,2],...opts});
+  const intact=bake(),chip=bake({wear:.8}),packed=chip.roughnessMap.image.data;
+  ok(chip.map.colorSpace==='srgb'&&chip.normalMap.colorSpace===undefined
+    && String(chip.map.tile)==='3,2','albedo sRGB, data linear, UV repeat');
+  ok(chip.metalnessMap===chip.roughnessMap&&chip.clearcoatMap===chip.roughnessMap,
+    'one texture, three physical channels');
+  ok(packed.some((v,i)=>i%4===2&&v>200)&&packed.every((v,i)=>i%4!==2||Math.abs(v+packed[i-2]-255)<=1),
+    'exposed metal replaces coating');
+  ok(!Buffer.from(chip.normalMap.image.data).equals(intact.normalMap.image.data)
+    && !Buffer.from(chip.map.image.data).equals(intact.map.image.data),'chip alters height and albedo');
+  assert.deepStrictEqual(packed,bake({wear:.8}).roughnessMap.image.data);
+  const snow=bake({snow:1,upFacing:0});
+  assert.deepStrictEqual(snow.map.image.data,intact.map.image.data);
+  assert.throws(()=>bake({dust:NaN}),/dust/);
+  const jade=makeMaterial(T,'glass',{noMaps:true,medium:{sss:'jade',transmission:.32,ior:1.45}});
+  ok(jade.transmission===.32&&jade.ior===1.45&&jade.attenuationDistance===.04
+    &&jade.userData.translucency.thickness===.02,'volume and wrap share jade thickness');
+  assert.throws(()=>makeMaterial(T,'glass',{noMaps:true,medium:{attenuationDistance:0}}),/attenuationDistance/);
+  assert.throws(()=>makeMaterial(T,'metal',{noMaps:true,medium:{transmission:.5}}),/dielectric/);
+}
+
 console.log(`material-router.test PASS ${n} assertions`);

@@ -1,13 +1,48 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  multiSpeciesDistribution, multiSpeciesAudit,
+  multiSpeciesDistribution, multiSpeciesAudit, buildHabitat,
   simulateAttachmentChain, windForceAt, windVelocityAt,
   sweptSphereVsSphere, discreteSphereCollision, resolveSweptMotion,
   composeFields, FIELD_PARAMS,
   temporalContinuityAudit,
   cameraFollowTrajectory, cameraJumpAudit,
 } from '../adapters/threejs/detail/distribution-runtime.js';
+
+test('habitat: deterministic roots, terrain contact, weather and resource response', () => {
+  const options = {seed: 'hills', count: 96, heightAt: (x,z) => 0.2*x + 0.1*z};
+  const a = buildHabitat(options);
+  assert.deepEqual(buildHabitat({...options, time: 240}), a);
+  assert.equal(a.survivors + a.culled.length, options.count);
+  assert.ok(a.plants.some(p => p.competition > 0));
+  assert.equal(new Set(a.plants.map(p => p.spread)).size, a.survivors);
+  const b = buildHabitat({...options, time: 120, rain: 1});
+  const shade = buildHabitat({...options, lightAt: () => 0});
+  for (const [i,p] of a.plants.entries()) {
+    const q = b.plants[i];
+    assert.deepEqual([p.id,p.x,p.y,p.z,p.phase], [q.id,q.x,q.y,q.z,q.phase]);
+    assert.equal(p.y, options.heightAt(p.x,p.z));
+    assert.ok(Math.abs(p.slope - Math.hypot(0.2,0.1)) < 1e-10);
+    assert.ok(p.green > q.green && p.wetness < q.wetness && p.erosion < q.erosion);
+    assert.ok(shade.plants[i].scale < p.scale);
+  }
+  assert.throws(() => buildHabitat({heightAt: () => NaN}), /heightAt/);
+});
+
+test('habitat: use supplied sites, concavity retains water, boundary blends', () => {
+  const sites = [-1,0,1].map(z => ({id: 's'+z, x: 0, z, orientation: 0,
+    scale: 1, pressure: 0, vigor: 1}));
+  const opts = {bounds: [-1,1,-1,1], rain: 0.5, sites};
+  const valley = buildHabitat({...opts, heightAt: x => x*x}).plants;
+  const ridge = buildHabitat({...opts, heightAt: x => -x*x}).plants;
+  assert.equal(valley[0].zone, 0);
+  assert.ok(valley[1].zone > 0 && valley[1].zone < 1);
+  assert.equal(valley[2].zone, 1);
+  assert.ok(valley[1].deposition > 0 && ridge[1].erosion > 0);
+  assert.ok(valley[1].growth > ridge[1].growth);
+  sites[1].pressure = 3;
+  assert.ok(buildHabitat({...opts, heightAt: x => x*x}).plants[1].growth < valley[1].growth);
+});
 
 // 08 多物种共存:聚集+排斥+竞争+梯度+过渡五机制同场
 const REGION = { minX: 0, maxX: 20, minZ: 0, maxZ: 20 };

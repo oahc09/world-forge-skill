@@ -266,8 +266,8 @@ export function buildBlindReviewPacket({ entries = [], seed } = {}) {
     seedCommitment: seedCommit };
 }
 
-// submissions: [{blindId, judgeId, scores:{dim:1..5}}] (也收
-// {blindId, reviews:[{judgeId, scores}]} 分组形, 锁分哈希始终按
+// submissions: [{blindId, judgeId, blinded:true, scores:{dim:1..5}}] (也收
+// {blindId, reviews:[{judgeId, blinded:true, scores}]} 分组形, 锁分哈希始终按
 // 传入的 submissions 原样规范哈希)。任一不过 pass=false 且
 // mappedReviews 为空, 不返回可用映射。
 export function blindReviewAudit({ packet, sealedMapping, submissions,
@@ -353,6 +353,7 @@ export function blindReviewAudit({ packet, sealedMapping, submissions,
     if (Array.isArray(s?.reviews))
       for (const r of s.reviews)
         flat.push({ blindId: s.blindId, judgeId: r?.judgeId,
+          blinded: s.blinded === false ? false : r?.blinded,
           scores: r?.scores });
     else flat.push(s);
   }
@@ -365,6 +366,9 @@ export function blindReviewAudit({ packet, sealedMapping, submissions,
     if (!isStr(s.judgeId)) {
       issues.push(`${s.blindId}: 评审提交缺 judgeId`); continue;
     }
+    if (s.blinded !== true) {
+      issues.push(`${s.blindId}: 评审 ${s.judgeId} 非盲评或未确认盲态，禁止计分`); continue;
+    }
     const list = byBlind.get(s.blindId) ?? [];
     if (list.some(r => r.judgeId === s.judgeId))
       issues.push(`${s.blindId}: 评审 ${s.judgeId} 重复提交`);
@@ -376,7 +380,7 @@ export function blindReviewAudit({ packet, sealedMapping, submissions,
     for (const dim of Object.keys(s.scores ?? {}))
       if (!dims.includes(dim))
         issues.push(`${s.blindId} 评审 ${s.judgeId}: 含量表外维度 ${dim}`);
-    list.push({ judgeId: s.judgeId, blinded: true,
+    list.push({ judgeId: s.judgeId, blinded: s.blinded,
       scores: Object.fromEntries(dims.map(d => [d, s.scores?.[d]])) });
     byBlind.set(s.blindId, list);
   }
@@ -475,6 +479,10 @@ export function fourArmAudit(plan, results,
   const rows = [];
   for (const id of frozenIds) {
     const c = byId.get(id);
+    for (const name of [...ARMS, 'original']) {
+      const data = name === 'original' ? c?.original : c?.arms?.[name];
+      if (data?.artifactIssue) issues.push(`${id} ${name}: ${data.artifactIssue}`);
+    }
     const scores = {};
     for (const arm of ARMS)
       scores[arm] = armScore(c?.arms?.[arm], rubric, minJudges,
@@ -856,6 +864,19 @@ export function ablationLedgerAudit(entries,
               && spent[f] > sideCaps[f])
             mechIssues.push(`${label}: ${side} 实耗 ${f}=${spent[f]} 超 caps ${sideCaps[f]}`);
         }
+      }
+      if (e.requestedSeed == null || e.onSeed !== e.requestedSeed || e.offSeed !== e.requestedSeed)
+        mechIssues.push(`${label}: 生成器实际种子与请求种子不一致或无记录`);
+      for (const side of ['on', 'off']) {
+        const config = e[side + 'Config'];
+        if (!isObj(config) || !Object.hasOwn(config, mech) || config[mech] !== (side === 'on')) {
+          mechIssues.push(`${label}: ${side} 实际配置缺失或机制开关不符`);
+          continue;
+        }
+        const { [mech]: _, ...others } = config;
+        if (hashCanonical(config) !== e[side + 'ConfigHash']
+            || hashCanonical(others) !== e[side + 'OtherMechanismsHash'])
+          mechIssues.push(`${label}: ${side} 配置或其它机制摘要与实际配置不一致`);
       }
       // 开关真切换证据: 产物与配置都必须真的变了, 且只变该机制。
       for (const [field, a, b] of [

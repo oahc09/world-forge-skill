@@ -158,12 +158,21 @@ function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);
 }
-const codeFiles = [...walk(join(root, 'adapters')), ...walk(join(root, 'tests')),
+const auditUsage = process.argv.includes('--usage');
+const imports = new Map();
+const codeFiles = [...walk(join(root, 'adapters')),
+  ...(auditUsage ? walk(join(root, 'examples')) : []), ...walk(join(root, 'tests')),
   ...walk(join(root, 'tools'))].filter(f => /\.(js|mjs)$/.test(f));
 let importCount = 0;
 for (const f of codeFiles) {
   const text = readFileSync(f, 'utf8');
   for (const m of text.matchAll(/(?:from\s*|import\s*\(?\s*)['"](\.[^'"]+)['"]/g)) {
+    if (auditUsage) {
+      const deps = imports.get(relPosix(f)) ?? [];
+      deps.push(relPosix(resolve(dirname(f), m[1])));
+      imports.set(relPosix(f), deps);
+    }
+    if (relPosix(f).startsWith('examples/')) continue;
     importCount++;
     if (!existsSync(resolve(dirname(f), m[1])))
       fails.push(`broken relative import: ${relPosix(f)} -> ${m[1]}`);
@@ -613,8 +622,26 @@ if (process.argv.includes('--self-test')) {
   notes.push(`wiring: ledger-index=§7..§${max} gaps=${gaps.length} title=§${titleMax} next=§${next} R=${rMax} routing-mechanisms=${mech.length - unrouted.length}/${mech.length} test-coverage=${tcDenom}/${adapterCount}`);
 }
 
+// --usage 只报告维护线索，不把按需加载的库认作死代码。
+let audit;
+if (auditUsage) {
+  const { usageAudit, overlapAudit } = await import('../adapters/threejs/detail/skill-eval.js');
+  const files = codeFiles.map(relPosix);
+  const under = dir => files.filter(f => f.startsWith(dir + '/'));
+  const usage = usageAudit(under('adapters').filter(f => f.endsWith('.js')), imports, {
+    examples: under('examples'), tools: under('tools'), tests: under('tests')
+  });
+  const overlap = overlapAudit(refsOnDisk.map(id => ({
+    id, text: readFileSync(join(refDir, id), 'utf8'),
+    routed: citedInSkill.has('spec/' + id)
+  })));
+  audit = { usage, overlap };
+  notes.push(`static reach: examples=${usage.example} tools=${usage.tool} both=${usage.both} tests-only=${usage.testsOnly} unreached=${usage.unreached} total=${usage.total}`);
+  notes.push(overlap.verdict);
+}
+
 const verdict = fails.length ? 'FAIL' : warns.length ? 'WARN' : 'PASS';
-if (json) console.log(JSON.stringify({ verdict, fails, warns, notes }, null, 2));
+if (json) console.log(JSON.stringify({ verdict, fails, warns, notes, audit }, null, 2));
 else {
   console.log(`${verdict} drift-check (${root})`);
   for (const n of notes) console.log(`  note: ${n}`);

@@ -401,8 +401,26 @@ BLOCKED、旧字段自报不算实测、A/B/A 裸样本不 PASS。
 注入，等预算上限同一份传开、关两边，均分由逐评审原始分现算，
 维度非法整侧记 missing；预算上限没声明时拒绝执行。
 
+### 生成与评审回调的证据要求
+
+- 四组、原版及消融均提交可读取的 `artifact`。结构化产物使用 JSON 值并按
+  `hashCanonical` 复算，PNG 等文件传 `Uint8Array` 原始字节，按 SHA-256
+  复算。文件路径仅是文本，调用方应读取后传入。自报 `artifactHash` 可省略，
+  给出时必须一致。仅有外部摘要或摘要不符时记缺失，并禁止正式通过。
+- `runAblationEval` 将同一生成种子通过 `ctx.seed` 交给两组。
+  `generate` 返回 `{artifact, spent, seed, config}`，其中 `seed` 和
+  `config` 来自实际执行后的记录。配置为 JSON 对象，顶层以机制 ID 为
+  开关键，值为布尔型，其余键记录影响画面的实际参数。例子为
+  `{"wetness":true,"camera":{"fov":45}}`。两侧的种子都须等于请求值，
+  实际配置只许该开关变化。内账保存配置快照用于复核，题面、凭据等敏感
+  数据不进配置。执行器能核对回调交回的证据，无法识别生成器伪造的运行记录。
+- 消融的盲评种子与生成种子分离，省略 `blindSeed` 时正式消融自动生成并随
+  揭盲凭证保存。四组正式执行仍要求外部提供 `blindSeed`。评审逐条返回
+  `{judgeId, blinded:true, scores}`，声明与原始分一起锁定。匿名包只限制
+  评审接口可见信息，不能替评审确认盲态。声明为假或未声明均不能计分。
+
 小规模真实可跑验证已经做过，口径必须说准。用确定性合成注入
-（假生成器按臂别产出写死身份的产物，假评审按臂别给写死分数，
+（假生成器按臂别产出预设质量值，假评审按产物质量值给分，
 技能臂更高、消融开比关高 0.4）跑了六题四组全流程和四题两
 机制消融全流程，单测在 tests/eval-runner.test.mjs，执行器
 全程标注 synthetic。跑通证明的是通路：冻结承诺校验、预算
@@ -441,13 +459,15 @@ check 与 bypass：check 是迁移账三表与消融账全过。bypass 对照
 2. **正式盲评隔离实验组身份。** 此前 review ctx 带 arm、
    分数靠 blinded 自报。现全部生成后统一建盲评包：条目只含
    blindId（种子派生）/caseId/artifactHash/order（种子洗牌），
-   身份映射密封并公布 mappingCommitment；review ctx 不含
-   arm/skill/phase/ablation；提交先锁分哈希再揭盲。
+   身份映射密封并公布 mappingCommitment。评审回调只传
+   blindId、caseId、artifact 和 rubric，不传 item 或产物摘要，
+   避免利用 constraints 中的原图来源及摘要识别组别。摘要留在
+   内部审计包中，先锁分哈希再揭盲。
    blindReviewAudit 验承诺、种子复现、身份泄漏扫描、评审
    人数与维度、锁分一致，不过不返回映射。fourArmAudit 缺
    blindEvidence 封顶 PARTIAL，审计不过 FAIL，通过后揭盲
    分与入账分逐评审逐维度对账（含原版与产物哈希绑定）。
-   原版现成 reviews 旧路封死。非合成缺 blindSeed 拒绝执行。
+   原版现成 reviews 旧路封死。非合成四组缺 blindSeed 拒绝执行。
    边界：防流程递身份与揭盲改分，防不了评审凭风格认出来源、
    产物本体自带身份标记、或种子/映射保管方造假。
 3. **消融虚假归因修复。** 此前只收 on/off 标量分。现每条
@@ -457,8 +477,8 @@ check 与 bypass：check 是迁移账三表与消融账全过。bypass 对照
    （人数足够、评审集合相同）且标量分可由原始分复算
    （容差 1e-6）。缺一项该机制 NOT_ATTRIBUTABLE 并逐项
    报因，配对差照报不称贡献。runAblationEval 的 review
-   走同一盲评包（不给 enabled/mechanismId/arm），证据字段
-   由执行器自动填；非合成缺 seed 拒绝且零调用。
+   走同一盲评包（不给 enabled/mechanismId/arm），执行器根据生成器
+   返回的实际配置、种子与产物计算差异。非合成缺 seed 拒绝且零调用。
 
 ## 6. 状态与待接线
 

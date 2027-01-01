@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import { DIAGNOSTIC_MODES, DIAGNOSTIC_GLSL, resolveDiagnosticMode,
   componentMask, diagModeUniformValue, normalToRGB, linearDepth01,
   viewDistanceFromDepth01, baseColorOf, informationRetentionVerdict,
-  localizeInformationLoss, applyDiagnosticMode, makeDiagnosticViews }
+  localizeInformationLoss, applyDiagnosticMode, makeDiagnosticViews, captureEvidence }
   from '../adapters/threejs/systems/diagnostic-views.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -421,6 +421,25 @@ function makeScene() {
   restore = applyDiagnosticMode(THREE, s.scene, 'baseColor');
   ok(s.meshA.instanceColor === ic, '05 保留 instanceColor');
   restore();
+}
+
+// 中途读回失败也须恢复颜色、阴影、材质和目标，并释放临时资源。
+{
+  const material={isMeshStandardMaterial:true}, background=new FakeColor(0xffffff);
+  const mesh={isMesh:true, userData:{diagnosticId:'arm'},material,layers:{test:()=>true}};
+  const scene={traverseVisible:fn=>fn(mesh),background};
+  let active=null, temporary, target;
+  const gl={drawingBufferWidth:2,drawingBufferHeight:2,isContextLost:()=>false,
+    readPixels(){},NO_ERROR:0,getError:()=>0};
+  const renderer={getContext:()=>gl,getRenderTarget:()=>active,getScissorTest:()=>false,
+    capabilities:{isWebGL2:true},autoClear:true,xr:{},shadowMap:{enabled:true},
+    setRenderTarget:t=>{active=t;}, getClearColor:()=>background,getClearAlpha:()=>1,
+    setClearColor(){},render(){temporary=mesh.material;},
+    readRenderTargetPixels(t){target=t;throw Error('read failed');}};
+  assert.throws(()=>captureEvidence({...THREE,WebGLRenderTarget:FakeMaterial},
+    {renderer,scene,camera:{near:.1,far:100}}),/read failed/);
+  ok(active===null && renderer.shadowMap.enabled && scene.background===background &&
+    mesh.material===material && temporary.disposed && target.disposed,'采集异常回收');
 }
 
 console.log(`diagnostic-views: ${n} passed, 0 failed`);

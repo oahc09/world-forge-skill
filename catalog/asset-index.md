@@ -61,9 +61,9 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/gaussian-splat @exact PARTIAL：3DGS提取与渲染核（格式嗅探/PLY审计/EWA投影/排序合成/.spz账）
 - detail/era-genre @exact PARTIAL：checkpoint进化/年代×类型/嵌套材质/活城市/过度自检
 - detail/opus56-skill @bound PARTIAL：环境能力清单/效果驱动仿真/动效锚定/品牌审计/体感倾斜/风格领地/MCP账/溯源/子智能体契约
-- detail/asset-library @exact PARTIAL：外部资产库接入/许可逐件判定/清单审计/预组装预算；不下载资产
+- detail/asset-library @exact PARTIAL：静态网格 selectProp 检索/摘要与拓扑检查/单位转换/预算回退/外部资产库接入/许可逐件判定/清单审计/预组装预算；不下载资产
 - detail/aquarium-kernels @bound PARTIAL：鳍条场/鳞片叠瓦/对角鳍步态/shelter/玻璃污垢/烘焙tile账
-- detail/assembly-frames @exact PARTIAL：命名坐标系Frame/bbox方向名/关节限位耦合/lay·snap·fill就座/step预算；装配树 buildAssembly、子树更新 updateAssembly、锚点和层级预算 auditAssembly
+- detail/assembly-frames @exact PARTIAL：统一场景 IR v1 compileSceneIR/命名坐标系Frame/bbox方向名/关节限位耦合/lay·snap·fill就座/step预算；装配树 buildAssembly、子树更新 updateAssembly、锚点和层级预算 auditAssembly
 - detail/insect-escort @exact PARTIAL：异种护送/昆虫三足步态/鞘翅/扑翼滑翔/到家账本
 - detail/mengto-increment @exact PARTIAL：地牢连通环数+净空腐蚀审计+种子流/反应表面传导同tick结算/蒙皮审计握把
 - detail/fragile-excavation @exact PARTIAL：脆弱内嵌物挖掘/冰厚损伤分级/安全力度/鉴定价
@@ -74,7 +74,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/theme-pack @exact PARTIAL：双模式主题包/对比矩阵/壁纸分区/SVG安全/桌宠表
 - detail/snow-trail @bound PARTIAL：雪轨压痕体积守恒+封面保真门
 - detail/fabric-contact @bound PARTIAL：穿着织物接触投影/撕裂双门/破口轮廓/表面润湿
-- detail/motion-factory @bound PARTIAL：代码与生成模型分工路由/三视图门/入场审计/清理序密度预算/评审环防涨分/跳步声明
+- detail/motion-factory @bound PARTIAL：双球扫掠/柔性关节链/浮箱反冲/四足锁足/周期风载（风场运动诊断页）及代码与生成模型分工路由/三视图门/入场审计/清理序密度预算/评审环防涨分/跳步声明
 - detail/tactile-patch @approx PARTIAL：一平方米触感/扫风/拽布/融霜开花/种子涡/风声跟手
 - detail/cel-fx @approx PARTIAL：作画风2D特效/コマ打ち/hold账/洋葱皮/冲击帧/転換覆盖场
 - detail/sculpt-forge @approx PARTIAL：雕刻笔刷/dab弧长/属性命运账/quad审计/LOD/重拓扑选型
@@ -119,7 +119,7 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/stunning-pipeline @approx PARTIAL：程序化材质平/构图无锚：参考构图+CC0真PBR/HDRI+盲选判定
 - detail/world-director @bound PARTIAL：机制生成时查不到：六导演意图路由→必读规格/必组装/declare审计
 - detail/astra-studio @bound PARTIAL：规则膨胀/档位乱选/上下文爆/长跑烧钱/静帧骗人
-- detail/skill-eval @bound PARTIAL：技能自评/规格孤儿审计/装载预算/配对增益/合成题集门
+- detail/skill-eval @bound PARTIAL：技能自评/示例、工具与测试的静态可达性/规格孤儿审计/装载预算/配对增益/合成题集门
 - detail/frost-shatter @bound PARTIAL：冰封人物破冰/覆盖序脸最后/裂纹分级/碎片守恒/残霜半衰
 - detail/cozywater @approx PARTIAL：舒适水/解析碎浪/携带泡沫/蕾丝秩场/岸线一图三用/尾流预算
 - detail/matsynth @approx PARTIAL：形成过程材质/年龄开裂/沉积层序/节理/栈一致性/雪光学/微观指纹/带限契约/预设诚实
@@ -273,10 +273,10 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 
 ### 诊断、审计、构图
 
-- systems/diagnostic-views @approx：灰模形体最终帧消失/透明吞内层/自发光洗白/辉光柔化/不知在哪层丢的
+- systems/diagnostic-views @approx：五通道实帧采集与实例编号/灰模形体最终帧消失/透明吞内层/自发光洗白/辉光柔化/不知在哪层丢的
 - systems/surface-quality @approx：灰模硬折线/曲面质量/采样不足/自相交/法线跳变
 - detail/density-budget @bound：细节稀疏/平涂/密度分配
-- detail/composition-anchor @bound：构图漂移/地平线劈半/主体贴边
+- detail/composition-anchor @bound：概念六维差异 compareDirections/跨画幅取景 frameSubject/构图漂移/地平线劈半/主体贴边
 - detail/composition-balance @approx：非对称失衡/一侧塌空/镜像失效
 - detail/color-order @bound：色彩互抢/全场高饱和
 - detail/oklch @exact PARTIAL：HSL门不均匀/color script缺失/色盲零覆盖
@@ -325,15 +325,15 @@ catalog/asset-index-detail.md，按资产名搜。validation/ 未随包，包内
 - detail/base-parallel-wiring @bound PARTIAL：斑纹占比失控/路由误触发/资产裸名/机制走不到；pattern移植待点头
 - detail/eval-parallel-gates @bound PARTIAL：评测自欺/刷分/自评冒充盲评
 - detail/generation-quality @approx PARTIAL：多尺度形体/拓扑支撑/交界审计/材质距离响应/环境耦合/复杂材质能量/光照层次/自然分布竞争
-- detail/visual-diagnosis-loop @bound PARTIAL：差异定位/多视角结构诊断/根因判别/修复策略/保护审计/选优校准闭环
+- detail/visual-diagnosis-loop @bound PARTIAL：两帧像素与对象编号联合差异定位/多视角结构诊断/根因判别/修复策略/保护审计/选优校准闭环
 - detail/eval-freeze @bound PARTIAL：独立测试集冻结/哈希承诺/排除污染/泄漏扫描/密封折
 - detail/four-arm-eval @bound PARTIAL：等预算四组对照/父产物链/指标置信区间/复用率哈希佐证
 - detail/scene-gpu-account @bound PARTIAL：完整场景GPU样本汇总/p95判定/实测身份防自报冒充/软件对照与缺证据BLOCKED/动态质量与资源生命周期
-- detail/structure-runtime @approx PARTIAL：多尺度分层生成与距离适配/拓扑违规修正/几何交界实际处理（01-03 运行时）
-- detail/material-light-runtime @approx PARTIAL：材质距离联动/环境耦合入材质/复杂材质四瓣与降级/光照层次剂量（04-07 运行时）
-- detail/distribution-runtime @approx PARTIAL：多物种共存分布/动态依附关节链/扫掠碰撞/多物理场/时间连续性/动态镜头（08/15-19）
-- detail/diagnosis-executor @bound PARTIAL：意见映射参数注册表/五类根因探针/修复执行与保护回退/选优校准账/闭环驱动器（09-14 执行层）
-- detail/eval-runner @bound PARTIAL：四组对照注入式执行器/消融执行器/合成冒烟封顶（25-28 执行层）
+- detail/structure-runtime @approx PARTIAL：关系句拆件/径向实体、变厚空腔及网格审计/多尺度分层生成与距离适配/拓扑违规修正/几何交界实际处理（01-03 运行时）
+- detail/material-light-runtime @approx PARTIAL：材质距离联动/环境耦合入材质/复杂材质四瓣与降级/光照层次剂量/圆盘采样与 HDR 测光（04-07 运行时）
+- detail/distribution-runtime @approx PARTIAL：多物种共存分布/坡地生境与季节响应 buildHabitat/动态依附关节链/扫掠碰撞/多物理场/时间连续性/动态镜头（08/15-19）
+- detail/diagnosis-executor @approx PARTIAL：意见映射参数注册表/五类根因探针/多点支撑、材质、灯光与取景修复/多策略竞争和跨轮保护回退/选优校准账/闭环驱动器（09-14 执行层）
+- detail/eval-runner @bound PARTIAL：四组对照注入式执行器/消融执行器/实参种子与配置差异核验/产物重算摘要/匿名包与逐评审盲态/合成冒烟封顶（25-28 执行层）
 
 ### 内核
 

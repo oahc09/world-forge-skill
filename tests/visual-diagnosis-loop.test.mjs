@@ -1,9 +1,10 @@
 // visual-diagnosis-loop 单测:09定位/10结构/11根因/12修复/13保护/14校准
 // 正常/边界/负对照:缺定位、保护退步、评审不独立必须被抓,坏输入 fail-closed。
+import { runDiagnosisLoop } from '../adapters/threejs/detail/diagnosis-executor.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  regionIssues, regionIoU, findingLocalization, localizationCoverageAudit,
+  locateDifferences, regionIssues, regionIoU, findingLocalization, localizationCoverageAudit,
   structureDiagnosisAudit, materialRootCauseAudit, generateRepairPlans,
   repairPlanAudit, protectionAudit, selectionCalibrationAudit, diagnosisLoopAudit,
 } from '../adapters/threejs/detail/visual-diagnosis-loop.js';
@@ -404,4 +405,85 @@ test('闭环六段全过判 LOOP_CLOSED,缺段 PARTIAL 并指下一动作', () =
     localization: { findings: [finding({ region: undefined })] } });
   assert.equal(open.verdict, 'LOOP_OPEN_FAIL');
   assert.ok(open.nextAction.includes('定位'));
+});
+
+test('对象差异按稳定名跨帧对齐，保留遮挡边界两侧，背景单列',()=>{
+  const rgba=values=>Uint8Array.from(values.flatMap(v=>[v&255,v>>8,0,255]));
+  const before={width:2,height:2,objects:[null,'wheel','post'],
+    rgb:rgba([10,10,10,10]),objectId:rgba([1,1,2,0])};
+  const after={...before,objects:[null,'post','wheel'],
+    rgb:rgba([30,29,60,70]),objectId:rgba([2,2,2,0])};
+  const r=locateDifferences(before,after,{threshold:20});
+  assert.equal(r.changedPixels,3);
+  assert.equal(r.backgroundPixels,1);
+  assert.deepEqual(r.findings.map(v=>[v.objectId,v.pixels]),[['wheel',2],['post',1]]);
+  assert.deepEqual(r.findings[0].region,{x:0,y:0,w:.5,h:1});
+  assert.deepEqual(r.findings[1].region,{x:0,y:.5,w:.5,h:.5});
+  assert.equal(locateDifferences(before,before).changedPixels,0);
+  assert.throws(()=>locateDifferences(before,{...after,width:1}),/dimensions/);
+  assert.throws(()=>locateDifferences(before,{...after,objectId:rgba([1,256,2,0])}),/unknown/);
+});
+
+// T31-32 两个独立材质机制。首案有增益，但第二案增益更高。
+const contest = (options = {}) => runDiagnosisLoop({
+  scene: {objects: {'jelly-bell': {id:'jelly-bell', params:{roughness:1, saturation:1}}}},
+  registry: ['roughness','saturation'].map(name => ({
+    path:'jelly-bell.'+name, min:0, max:1, step:0.1, nominalValue:0.2,
+    rootCause:'material', dimension:'material',
+  })),
+  opinions: [finding({paramPath:'jelly-bell.roughness'})],
+  budget: {maxRounds:4, maxPlansPerOpinion:2},
+  targetScore: 4.4,
+  render(scene, context) {
+    const {roughness, saturation} = scene.objects['jelly-bell'].params;
+    return {artifactRef: [context.round, context.phase, context.planId].join('-'),
+      probes: {baseColor:'abnormal', lightMove:'staysOnSurface',
+        scope:'singleObject', noBloom:'symptomStays'},
+      mechanical: {targetScore: 5 - 2*roughness - saturation,
+        protection: {focus:4, composition:4, color:4, subjectIdentity:4}}};
+  },
+  ...options,
+});
+
+test('31–32 同基线选出增益较大的不同机制，重取证据后再修另一项', async () => {
+  const samples = [];
+  const r = await contest({refreshOpinion: ({scene, round}) => {
+    samples.push([round, scene.objects['jelly-bell'].params.roughness]);
+  }});
+  const {entries, stopReason, experience} = r.ledger;
+  assert.deepEqual(samples, [[1,1],[2,0.2]]);
+  assert.equal(entries[0].selection.variables.length, 2);
+  assert.equal(entries[0].attempts[0].verdict,'ROLLED_BACK_OUTRANKED');
+  assert.equal(entries[0].attempts[1].plan.variable, 'jelly-bell.roughness');
+  assert.equal(entries[0].attempts[1].verdict, 'KEPT');
+  assert.ok(Math.abs(entries[1].finalScore - 4.4) < 1e-9);
+  assert.deepEqual(r.repairedOpinionIds,['F1']);
+  assert.equal(experience.length, r.ledger.attempts.length);
+  assert.equal(stopReason,'TARGET_REACHED');
+});
+
+test('31–32 单视角退步或证据不齐不许保留，停机保留原场景', async () => {
+  const r = await contest({evaluate: ({artifact, plan}) => ({
+    ...artifact.mechanical, viewScores: !plan ? {front:2, side:3}
+      : plan.variable.endsWith('saturation') ? {front:4, side:2} : {front:5},
+  })});
+  assert.deepEqual(r.ledger.attempts.map(a=>a.verdict), [
+    'ROLLED_BACK_VIEW_REGRESSION','ROLLED_BACK_VIEW_INDETERMINATE']);
+  assert.equal(r.ledger.stopReason,'NO_PROGRESS');
+  assert.deepEqual(r.scene.objects['jelly-bell'].params,{roughness:1,saturation:1});
+});
+
+test('32 跨轮累计保护与共享预算均可中止，部分改善不冒充达标', async () => {
+  const r = await contest({evaluate: ({artifact, scene}) => {
+    const {roughness, saturation} = scene.objects['jelly-bell'].params;
+    const focus = 4 - 0.1 * Number(roughness < 1) - 0.1 * Number(saturation < 1);
+    return {...artifact.mechanical, protection:{...artifact.mechanical.protection,focus}};
+  }});
+  assert.equal(r.verdict,'PARTIAL_REPAIRED');
+  assert.equal(r.ledger.entries[1].attempts[0].cumulativeProtection.verdict,'ROLLBACK');
+  assert.equal(r.scene.objects['jelly-bell'].params.saturation,1);
+  const short = await contest({budget:{maxRounds:4,maxRenders:2}});
+  assert.equal(short.ledger.stopReason,'BUDGET_EXHAUSTED');
+  assert.equal(short.ledger.budget.used.renders,2);
+  assert.equal(short.ledger.entries[0].selection.complete,false);
 });

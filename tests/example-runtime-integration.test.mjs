@@ -162,3 +162,16 @@ test('stone-study bypass: 关交界修复/改距离/改种子产物真的变化'
   assert.ok(thickerWall.subject.groundEmbed
     > sceneIR.subject.groundEmbed);
 });
+
+test('场景 IR 统一版本，变季不挪根，风场可回放', () => {
+  const summer=makeStudy(), winter=makeStudy({...study,season:.5});
+  assert.equal(summer.sceneIR.schemaVersion,1);
+  assert.equal(sceneIR.schemaVersion,summer.sceneIR.schemaVersion);
+  const roots=s=>s.habitat.far.map(p=>[p.id,p.x,p.y,p.z]);
+  assert.deepEqual(roots(summer),roots(winter));
+  assert.ok(summer.habitat.far.some((p,i)=>p.slope>0 && p.green>winter.habitat.far[i].green));
+  assert.deepEqual(summer.habitat.near.map(p=>p.id),summer.items.filter(p=>p.kind==='tuft').map(p=>p.id));
+  const t=summer.at(2).dynamics;
+  assert.notEqual(summer.at(4).dynamics.bend,t.bend);
+  assert.deepEqual(summer.at(2).dynamics,t);
+});

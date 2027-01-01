@@ -169,3 +169,23 @@ formation/表示（结构回退 H），不搜索调参、不加资产
 evidence-ledger §16。后续专项（地质/水体/老化/有机/
 大气/精密）沿用此模板：共同缺陷 → 缺失机制 → 主场景
 → 单变量消融 → 组合 → 陌生题迁移 → 生成件沉淀。
+
+## 统一场景 IR v1（T73）
+
+在生成模型与渲染器之间传递可序列化的声明，单位为米、秒、弧度，示例采用 +Y 朝上。
+参考入口为 `detail/assembly-frames.js` 的 `compileSceneIR(input)`，返回声明
+`ir` 和可直接驱动装配的 `assembly`。只要声明可用 `createSceneIR(input)`。
+保存 ir 做重播，重新装配时按父子关系解析，勿保存引擎对象、函数和派生缓存。
+
+| 字段 | 契约 |
+| --- | --- |
+| schemaVersion / seed / budget | 版本 1、安全整数种子、层级件数预算。缺省为 1、0、空对象 |
+| structure | 非空部件数组，唯一 id，尺寸与父级锚点遵循现有装配约定。可带形体参数 |
+| materials | 以材质 id 索引的参数表。部件声明 materialId 时必须存在 |
+| motion | 静态 static 无通道，按时刻采样 renderAt，固定步 fixedStep 须给正数 stepSeconds。通道 id 唯一，显式 targetId 指向部件，共享场通道可省略目标 |
+| environment | 风场、季节、地表或光照等跨模块共享声明。具体响应范围由消费模块校验 |
+| diagnostics | targets 是无重复的已声明部件 id 列表。诊断观察动作与作品自身时钟分开 |
+
+示例 stone-study 仍保留 subject、ground、lights 等旧访问路径，按新结构装配并解析材质，
+静态作品的探针转台由 diagnostics 驱动。field-study 按同一入口接入结构、风场和运动。
+两者只共享声明与引用规则，跨引擎渲染一致性仍待移植实测。

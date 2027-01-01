@@ -20,7 +20,7 @@ import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import * as ocean from '../adapters/threejs/systems/ocean-gpu.js';
 import { classifyRenderer, sceneGpuVerdict, abaCompare,
-  summarizeRenderStages, resourceLifecycleVerdict }
+  summarizeRenderStages, resourceLifecycleVerdict, soakVerdict }
   from '../adapters/threejs/detail/scene-gpu-account.js';
 
 // 渲染器口径单源在 detail/scene-gpu-account, 此处保留旧名兼容。
@@ -271,10 +271,52 @@ async function sceneProbe(opts) {
       if (typeof hook.resources === 'function')
         report.resources = await hook.resources();
     } catch (e) { report.resourcesError = e.message; }
+    // 计时段结束再做耐久测试，资源采样、释放不混入 GPU 帧时。
+    if (opts.soakSeconds && webgl2 && !opts.control
+        && typeof hook.resources === 'function' && typeof hook.dispose === 'function') {
+      const snapshot = async () => {
+        const r = await hook.resources();
+        return r.lifecycle ?? r;
+      };
+      const initial = await snapshot();
+      const windowSamples = [initial.current];
+      const started = performance.now(), duration = opts.soakSeconds * 1000;
+      let frames = 0, nextSample = 1000;
+      // 保留约每秒一个快照，避免只见钩子最后一段滑动窗口。
+      while (performance.now() - started < duration) {
+        const now = performance.now();
+        await hook.render((opts.warmup + size + frames++) * 16.7);
+        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
+          throw Error('WebGL context lost or GL error during soak');
+        if (now - started >= nextSample) {
+          windowSamples.push((await snapshot()).current);
+          nextSample += 1000;
+        }
+        await sleep(Math.max(0, 1000 / 60 - (performance.now() - now)));
+      }
+      gl.finish();
+      windowSamples.push((await snapshot()).current);
+      const elapsedMs = Math.round(performance.now() - started);
+      await hook.dispose();
+      const end = await snapshot();
+      report.soak = { elapsedMs, frames, windowSamples,
+        baseline: initial.coldBaseline, current: end.current,
+        disposed: end.disposed - initial.disposed };
+    }
   } catch (e) { report.failure = e.message; }
   return report;
 }
 
+export function findBrowser(){
+  return process.env.WORLDFORGE_BROWSER || [
+    ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
+      .filter(Boolean).flatMap(base => ['Google/Chrome/Application/chrome.exe',
+        'Microsoft/Edge/Application/msedge.exe'].map(file => join(base, file))),
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(p => existsSync(p));
+}
+export {run as evaluatePage};
 async function run(browser, control,
   { url = 'about:blank', expression = null, timeoutMs = 30000 } = {}) {
   const base = resolve(tmpdir());
@@ -372,7 +414,7 @@ async function run(browser, control,
 
 const USAGE = 'Usage: node tools/gpu-verify.mjs [--software-control] '
   + '| --scene <scene.html|http(s)://...> [--scene-b <scene.html|url>] '
-  + '[--target-p95 <ms>] [--samples <n>] [--warmup <n>] '
+  + '[--target-p95 <ms>] [--samples <n>] [--warmup <n>] [--soak-seconds <n>] '
   + '[--software-control]';
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -382,31 +424,29 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const i = args.indexOf(k);
     return i >= 0 ? args[i + 1] : null;
   };
-  const browser = process.env.WORLDFORGE_BROWSER || [
-    ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
-      .filter(Boolean).flatMap(base => ['Google/Chrome/Application/chrome.exe',
-        'Microsoft/Edge/Application/msedge.exe'].map(file => join(base, file))),
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(p => existsSync(p));
+  const browser = findBrowser();
   let result;
   try {
     const scene = opt('--scene'), sceneB = opt('--scene-b');
     const known = new Set(['--software-control', '--scene', '--scene-b',
-      '--target-p95', '--samples', '--warmup']);
+      '--target-p95', '--samples', '--warmup', '--soak-seconds']);
     for (let i = 0; i < args.length; i++) {
       if (!known.has(args[i])) throw Error(USAGE);
-      if (args[i] !== '--software-control') i++;
+      if (args[i] !== '--software-control' && ++i >= args.length) throw Error(USAGE);
     }
     if (!browser) throw Error('Set WORLDFORGE_BROWSER to Chrome/Edge executable');
     if (!scene) {
-      if (sceneB || opt('--target-p95') || opt('--samples') || opt('--warmup'))
+      if (args.includes('--soak-seconds') || sceneB || opt('--target-p95') || opt('--samples') || opt('--warmup'))
         throw Error(USAGE);
       result = await run(browser, control);
       result.backend = rendererKind(
         result.measuredRenderer ?? result.renderer ?? '');
       result.verdict = verdict(result);
     } else {
+      const soakSeconds = Number(opt('--soak-seconds') ?? 0);
+      if (args.includes('--soak-seconds')
+          && (!Number.isInteger(soakSeconds) || soakSeconds < 1 || soakSeconds > 3600))
+        throw Error(USAGE);
       const samples = Number(opt('--samples') ?? 120);
       const warmup = Number(opt('--warmup') ?? 30);
       const targetP95Ms = opt('--target-p95') === null
@@ -419,23 +459,26 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const isUrl = /^https?:\/\//.test(target);
         if (!isUrl && !existsSync(target))
           throw Error('scene file not found: ' + target);
-        const opts = { samples, warmup, hookTimeoutMs: 15000,
+        const opts = { samples, warmup, soakSeconds, control, hookTimeoutMs: 15000,
           sampleTimeoutMs: 60000 };
         const report = await run(browser, control, {
           url: isUrl ? target : pathToFileURL(resolve(target)).href,
           expression: '(' + sceneProbe.toString() + ')('
             + JSON.stringify(opts) + ')',
-          timeoutMs: 120000 });
+          timeoutMs: 120000 + soakSeconds * 1000 });
         const judged = sceneGpuVerdict(report,
           { targetP95Ms, control });
+        const lifecycle = soakSeconds ? soakVerdict(report.soak, soakSeconds)
+          : report.resources ? resourceLifecycleVerdict(report.resources.lifecycle ?? report.resources) : null;
+        const requireSoak = soakSeconds && judged.verdict !== 'BLOCKED'
+          && judged.verdict !== 'FAIL' && lifecycle.verdict !== 'PASS';
         return { file: target, ...report, ...judged, control,
+          ...(soakSeconds ? { timingVerdict: judged.verdict, soakSeconds } : {}),
+          ...(requireSoak ? { verdict: lifecycle.verdict, reason: lifecycle.reason } : {}),
           ...(report.stageTimings
             ? { stageSummary: summarizeRenderStages(report.stageTimings) }
             : {}),
-          ...(report.resources
-            ? { resourceLifecycle: resourceLifecycleVerdict(
-                report.resources.lifecycle ?? report.resources) }
-            : {}) };
+          ...(lifecycle ? { resourceLifecycle: lifecycle } : {}) };
       };
       const a = await measure(scene);
       result = { mode: 'scene', a, verdict: a.verdict };

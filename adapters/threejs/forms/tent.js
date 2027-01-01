@@ -220,6 +220,24 @@ export function tent(THREE,o={}){
   guyMesh.name='guys';guyMesh.castShadow=false;g.add(guyMesh);
   const stakes=mesh(THREE,merge(THREE,stakeGeos),stdMat(THREE,0x6b5138,.9));
   stakes.name='stakes';g.add(stakes);
+  // 合并前的实际组成件，避免把一整批风绳当一根。
+  for(const [m,n] of [[fly,flyGeos.length],[ends,2],[poles,woodGeos.length],
+    [seamMesh,seamGeos.length],[guyMesh,guyGeos.length],[stakes,stakeGeos.length]])
+    m.userData.partCount=n;
+  // 宿主注入 materials/material-router.bindSurface。灰模阶段不调用。
+  if(o.bindSurface){
+    const slope=Math.hypot(plan.width/2,plan.height);
+    for(const [m,kind,meters] of [[fly,'fabric',[slope,plan.length]],
+      [ends,'fabric',[plan.width,plan.height]],[sheet,'fabric',[plan.width+.18,plan.length+.2]],
+      [poles,'wood',[.12,plan.height]],[seamMesh,'fabric',[.07,slope]],
+      [guyMesh,'fabric',[.03,plan.height]],[stakes,'metal',[.1,.3]],
+      [g.getObjectByName('doorFlap'),'fabric',[plan.width/2,plan.height]]]){
+      if(!m)continue;
+      const old=m.material;
+      o.bindSurface(THREE,m,kind,meters,{seed:o.seed,size:o.mapSize??128,color:old.color.getHex()});
+      if(m.material!==old)old.dispose();
+    }
+  }
   g.userData.plan=plan;
   return g;}
 

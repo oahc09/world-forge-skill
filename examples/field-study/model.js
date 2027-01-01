@@ -1,9 +1,10 @@
-import { buildAssembly, updateAssembly, auditAssembly } from '../../adapters/threejs/detail/assembly-frames.js';
+import { sampleDynamics } from '../../adapters/threejs/detail/motion-factory.js';
+import { compileSceneIR, updateAssembly, auditAssembly } from '../../adapters/threejs/detail/assembly-frames.js';
 import { createEnvironmentField } from '../../adapters/threejs/systems/environment-field.js';
 import { materialResponse } from '../../adapters/threejs/materials/material-router.js';
 import { createMotionSampler, windField } from '../../adapters/threejs/systems/motion-system.js';
 import {
-  multiSpeciesDistribution, multiSpeciesAudit,
+  buildHabitat, multiSpeciesDistribution, multiSpeciesAudit,
   windVelocityAt, windForceAt,
 } from '../../adapters/threejs/detail/distribution-runtime.js';
 import {
@@ -19,7 +20,7 @@ import {
 // 草的风响应系数由共享风场在该株位置的采样决定。runtime 选项可
 // 逐机制关闭做 bypass 对照, 关闭后产物必须真的变样。
 export const study = {
-  seed: 41, blades: 9, hubHeight: 2.45, radius: 1.52,
+  season: 0, moisture: .68, seed: 41, blades: 9, hubHeight: 2.45, radius: 1.52,
   budget: {primary:1,secondary:1,tertiary:12},
   wind: {dir:[1,.23],baseSpeed:2.8,gustAmp:2.6,wavelength:6,gustSpeed:2.1},
   channels: [{id:'wheel',mass:1.5,damping:1.6},{id:'reed',mass:.14,damping:1,stiffness:6}],
@@ -74,7 +75,13 @@ export function makeStudy(ir = study) {
     id:'blade'+j,parentId:'wheel',at:'center',anchor:'-Y',
     size:[.45,radius,.065],angle:2*Math.PI*j/blades,
   });
-  const assembly = buildAssembly(parts,{budget});
+  const {ir:sceneIR,assembly}=compileSceneIR({
+    seed, budget, structure:parts,
+    materials:{grass:{dry:0xe6a44b, fresh:0x629039}},
+    motion:{clock:'renderAt',channels:ir.channels},
+    environment:{wind:ir.wind??study.wind,season:ir.season??0,moisture:ir.moisture??.68},
+    diagnostics:{targets:['wheel','blade0']},
+  });
   if (!auditAssembly(assembly).ok) throw new Error('assembly constraints failed');
   const field = createEnvironmentField({seed,waterLevel:-.12,distWaterFn:(x,z)=>2.1-z+.23*x});
 
@@ -104,7 +111,18 @@ export function makeStudy(ir = study) {
       finalMinPairDistance = Math.min(finalMinPairDistance,
         Math.hypot(placed[i].x - placed[j].x, placed[i].z - placed[j].z));
 
-  const wind = {...ir.wind, seed};
+  const {season,moisture}=sceneIR.environment;
+  const wind = {...sceneIR.environment.wind, seed};
+  const near = buildHabitat({seed,season,moisture,bounds:[-4,4,-2.4,2.1],
+    sites:placed.filter(p=>p.species==='tuft')});
+  // Behind the specimen the dunes rise out of the flat sandy apron.
+  const heightAt = (x,z) => {
+    const d = Math.max(0,-z-2.4);
+    return (1-Math.exp(-d*.32))*(.67+.38*Math.sin(x*.58+z*.46)+.24*Math.cos(x*.95-z*.76));
+  };
+  const far = buildHabitat({seed:seed+7,season,moisture,heightAt,
+    bounds:[-12,8,-11,-2.5],count:360,rain:moisture*.5});
+  const habitat = {near:near.plants,far:far.plants,heightAt};
   const cam = runtimeOpts.material.camera;
   const items = placed.map((p, index) => {
     const s = field.sample(p.x, p.z);
@@ -189,7 +207,7 @@ export function makeStudy(ir = study) {
   const centroid = [mean(tufts.map(p => p.x)), .3, mean(tufts.map(p => p.z))];
   const reedForceAt = windForceAt(
     {coupling: runtimeOpts.wind.coupling, windOpts: wind});
-  const sample = createMotionSampler(ir.channels, t => {
+  const sample = createMotionSampler(sceneIR.motion.channels, t => {
     const flow = windField(0, 0, t, wind);
     const reedForce = reedForceAt(centroid, t, {mass: .14});
     return {wheel: -.56 * flow.x, reed: 2.2 * reedForce[0]};
@@ -197,7 +215,8 @@ export function makeStudy(ir = study) {
   function at(t) {
     const state = sample(t);
     const plan = updateAssembly(assembly,[{id:'wheel',angle:state.channels.wheel.position}]);
-    return {...state, plan, audit: auditAssembly(plan),
+    const dynamics=sampleDynamics({seed,time:t,wind:(wind.baseSpeed??study.wind.baseSpeed)/2.8,period:30});
+    return {...state, dynamics, plan, audit: auditAssembly(plan),
       runtime: {wind: {
         centroid: [...centroid],
         velocity: windVelocityAt(centroid[0], centroid[2], t, wind),
@@ -244,5 +263,5 @@ export function makeStudy(ir = study) {
       meanTuftWindResponse: mean(tufts.map(p => p.windResponse)),
     },
   };
-  return {items, diagnostics, at, runtime};
+  return {items, diagnostics, at, runtime, sceneIR, habitat};
 }

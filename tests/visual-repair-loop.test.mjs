@@ -43,7 +43,7 @@ test('视觉闭环: 只改目标参数, 指标改善, 保护通过并保留', as
   // 参数 diff 只动 subject.position.y, 其余注册参数逐一不变
   assert.equal(report.parameterDiff.objectId, 'subject');
   assert.equal(report.parameterDiff.before.y, 1.4);
-  assert.equal(report.parameterDiff.after.y, 0.8);
+  assert.equal(report.parameterDiff.after.y, 0.85);
   assert.equal(report.parameterDiff.before.x,
     report.parameterDiff.after.x);
   for (const path of Object.keys(report.initialParams)) {
@@ -51,10 +51,9 @@ test('视觉闭环: 只改目标参数, 指标改善, 保护通过并保留', as
     assert.equal(report.finalParams[path], report.initialParams[path],
       path + ' 不应被改动');
   }
-  assert.equal(report.finalParams['subject.position.y'], 0.8);
+  assert.equal(report.finalParams['subject.position.y'], 0.85);
   // 机械指标改善: 间隙消除, 质心下移回构图区
-  assert.ok(report.metricsAfter.contactGapPx <= 0,
-    '修复后间隙应消除, 实测 ' + report.metricsAfter.contactGapPx);
+  assert.equal(report.metricsAfter.contactGapWorld, 0);
   assert.ok(report.metricsDiff.contactGapPx < -30);
   assert.ok(report.metricsDiff.subjectCentroidY > 0.08);
   assert.ok(Number.isFinite(report.metricsBefore.whole.meanLuminance));
@@ -94,6 +93,10 @@ test('视觉闭环: 保护失败时回退, 最终参数回到缺陷状态', asyn
     .some(r => r.metric === 'composition'));
   // 回退后场景参数与初始一致, 没有偷偷保留修复
   assert.deepEqual(report.finalParams, report.initialParams);
+  assert.equal(report.parameterDiff, null);
+  assert.deepEqual(report.metricsAfter, report.metricsBefore);
+  assert.deepEqual(await readFile(join(dir, 'after.png')),
+    await readFile(join(dir, 'before-defect.png')));
 });
 
 test('视觉闭环: 同种子确定性复现, 无缺陷时不误报', async () => {
@@ -112,6 +115,18 @@ test('视觉闭环: 同种子确定性复现, 无缺陷时不误报', async () =
   assert.equal(clean.detection.defectDetected, false);
 });
 
+test('平底箱体穿入需上移，修复后投影负间隙不误判', async () => {
+  const r = await runVisualRepairLoop({shape: 'box', defect: 'penetrating',
+    width: 320, height: 200, writeFiles: false});
+  assert.equal(r.detection.contact, 'penetration');
+  assert.equal(r.structure.verdict, 'POSITION_OFF');
+  assert.equal(r.metricsBefore.contactGapWorld, -0.25);
+  assert.equal(r.verdict, 'REPAIRED');
+  assert.equal(r.metricsAfter.contactGapWorld, 0);
+  assert.ok(r.metricsAfter.contactGapPx < 0);
+  assert.ok(r.parameterDiff.after.y > r.parameterDiff.before.y);
+});
+
 test('软件渲染: 参数真的驱动像素 (粗糙度/位置改变帧)', () => {
   const scene = buildRepairScene({seed: 23});
   const base = renderScene(scene, {width: 320, height: 200});
@@ -127,4 +142,16 @@ test('软件渲染: 参数真的驱动像素 (粗糙度/位置改变帧)', () =>
   const groundedFrame = renderScene(grounded, {width: 320, height: 200});
   assert.ok(base.stats.contactGapPx > 20);
   assert.ok(groundedFrame.stats.contactGapPx <= 0);
+});
+
+test('复合缺陷按接触、构图、曝光、材质复验，保留真实竞争和回退记录', async () => {
+  const report = await runVisualRepairLoop({defect:'compound',width:320,height:200,writeFiles:false});
+  assert.equal(report.verdict,'REPAIRED');
+  assert.deepEqual(report.history.map(h=>h.id),['contact','framing','exposure','surface']);
+  assert.ok(report.history.every(h=>h.final<=h.tolerance));
+  const framing=report.history[1].ledger;
+  assert.ok(framing.experience.some(e=>e.variable==='scene.fov'&&e.outcome.startsWith('ROLLED_BACK')));
+  assert.ok(framing.experience.some(e=>e.variable==='scene.cameraDistance'&&e.outcome==='KEPT'));
+  assert.equal(report.frames['reference.png'].sha256, report.frames['after.png'].sha256);
+  assert.equal(report.frames['reference-side.png'].sha256, report.frames['after-side.png'].sha256);
 });

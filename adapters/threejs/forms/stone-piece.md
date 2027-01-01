@@ -11,3 +11,7 @@
 - 单测 tests/stone-piece.test.mjs；实渲拼图与数值 check 在包外 validation/geolo-20261217/（未随包）。
 - 边界：径向半径场表达不了悬挑/凹腔/真节理张开缝（走 forms/sdf-form 或 rock cliff）；flatShading 在 transport≥.55 关闭但法线仍为分面近似，近景卵石须叠 pbr-texture；无贴图三图；匹配破裂为单块直 seam 环，非任意标量场雕刻。2026-12-18 盲评新 2.2<旧 rock 2.8 回修:次级斜节理切割(boulder/pebble 12 面,切割随 transport 变浅)+低频负向 dent 凹陷(只挖不凸)+刻面中心糙度降幅保平面+灰褐色板/逐面色差/腔体压暗+bbox 归一到 size+boulder 底面压平+`groundOffset` 贴地摆放;三 seed 配对盲评复验新均分 3.13>旧 2.8、刻面 3.67>3.0,判据过,boulder 默认档保留(单评审自评,PARTIAL 不摘)。
 - 2026-12-18 全仓复查增量（GeoloJS v0.4.0 MIT 只读源码、原创实现）：`channelRng` 通道隔离流、kind 扩 menhir/field/talus+toolMarks、`safeEdgeRound` 安全圆化、`visibleIndices` 埋面剔除、`cleavageHull` 质量门控凸包、`openingField` 开运算去薄片、`detachPartition` 三材料脱落分区（母岩交界开边如实审计）、`laminaData`/`poreData` 周期数据。单测 62 pass；扩 seed 盲评 8 seed 新 3.20>旧 2.80、8/8（单评审盲性不完全，PARTIAL 不摘）。
+
+### 可选自适应实体
+
+传入 `surface: {pixelsPerUnit: 150, maxTriangles: 2200, errorPx: 1.5, maxEdgePx: 24}` 启用共享顶点网格与平滑法线。尺寸仍归一到 `size`，保留层理、风化与接地偏移。可叠加 `profile`、`bend`、`twist`，参数见 `spec/structure-generation.md`。石块只生成实心体。生成后检查归一化的 Float32 顶点，失败抛错，读数见 `geometry.userData.surface`。省略 `surface` 仍走原二十面体细分与底部压平。岩石示例用 `?shape=0` 切回原路径。

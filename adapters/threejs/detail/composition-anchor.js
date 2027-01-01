@@ -40,3 +40,31 @@ export function compositionVerdict({cx,cy,share,horizonY,bbox,system='thirds',al
              h?.verdict==='SPLIT_HALF',m?.verdict==='CROPPED'].filter(Boolean).length;
   return{anchor:a,share:s,horizon:h,margin:m,verdict:bad?'FAIL':'PASS'};}
 export {clamp};
+
+// T46–49. 规划球形主体的保守投影。宽屏保留负空间，窄屏先保主体。
+// share 为直径在短轴上的比例，最终可见面积仍需用实帧核验。
+export function frameSubject({aspect,radius,anchor=[.5,.5],fov=34,fill=.62,margin=.06}){
+  if(![aspect,radius,fov,fill,margin].every(Number.isFinite)||aspect<=0||radius<=0
+    ||fov<=0||fov>=179||fill<=0||fill>1||margin<0||margin>=.5
+    ||!Array.isArray(anchor)||anchor.length!==2
+    ||anchor.some(v=>!Number.isFinite(v)||v<0||v>1))throw new RangeError('invalid framing');
+  const diameter=Math.min(fill,1-2*margin);
+  const w=diameter/Math.max(1,aspect),h=diameter*Math.min(1,aspect);
+  const cx=clamp(anchor[0],margin+w/2,1-margin-w/2);
+  const cy=clamp(anchor[1],margin+h/2,1-margin-h/2);
+  const distance=radius*Math.hypot(1,1/(h*Math.tan(fov*Math.PI/360)));
+  if(!Number.isFinite(distance))throw new RangeError('unrepresentable focus distance');
+  const bbox={x0:cx-w/2,x1:cx+w/2,y0:cy-h/2,y1:cy+h/2};
+  return {cx,cy,distance,fov,bbox,margin:marginVerdict(bbox)};
+}
+
+// 换色或改名不构成独立提案。按视觉设计 §1 每对至少三维。标签差异只作预检，仍须核画面。
+export function compareDirections(ideas){
+  const axes=['scale','view','layout','count','style','technique'];
+  if(!Array.isArray(ideas)||ideas.length<2||new Set(ideas.map(i=>i.id)).size!==ideas.length
+    ||ideas.some(i=>['id',...axes].some(k=>typeof i[k]!=='string'||!i[k].trim())))
+    throw new RangeError('incomplete or duplicate direction');
+  const pairs=ideas.flatMap((a,i)=>ideas.slice(i+1).map(b=>({
+    ids:[a.id,b.id],changed:axes.filter(k=>a[k].trim()!==b[k].trim())})));
+  return {distinct:pairs.every(p=>p.changed.length>=3),pairs};
+}

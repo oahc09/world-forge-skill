@@ -410,3 +410,22 @@ export function resourceLifecycleVerdict({
     reason: `dispose 后计数回落到基线容差 ${tolerance} 内`
       + (window.length >= 2 ? ', 长运行窗口无持续增长' : '') };
 }
+
+// 显式耐久测试必须同时覆盖运行期、释放后与冷启动基线。
+export function soakVerdict(soak, seconds) {
+  const window = soak?.windowSamples;
+  const valid = o => ['geometries', 'textures', 'programs']
+    .every(k => Number.isSafeInteger(o?.[k]) && o[k] >= 0);
+  if (!Number.isSafeInteger(seconds) || seconds <= 0
+      || !isNum(soak?.elapsedMs) || soak.elapsedMs < seconds * 1000
+      || !Number.isSafeInteger(soak.frames) || soak.frames < seconds
+      || !Array.isArray(window) || window.length < seconds + 1
+      || !window.every(valid) || !valid(soak.baseline) || !valid(soak.current))
+    return { verdict: 'BLOCKED', reason: '耐久测试时长、采样窗口或释放前后计数不完整' };
+  const lifecycle = resourceLifecycleVerdict({ ...soak, tolerance: 0 });
+  if (lifecycle.verdict === 'PASS'
+      && (!Number.isSafeInteger(soak.disposed) ||
+        !['geometries', 'textures', 'programs'].some(k => window.at(-1)[k] > soak.current[k])))
+    return { ...lifecycle, verdict: 'PARTIAL', reason: '未观测到释放后资源减少，释放未证' };
+  return lifecycle;
+}

@@ -152,6 +152,58 @@ function resolvePart(part,parent){
   return{...part,parentId:parent?.id??null,depth,level,size,frame};
 }
 
+// 场景 IR v1（spec/scene-representation.md）。只携带声明，运行句柄和装配缓存另存。
+const record = value => value !== null && typeof value === 'object'
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+function sceneData(value, stack = new Set()) {
+  if (value === null || ['string','boolean'].includes(typeof value) || Number.isFinite(value)) return;
+  if (!Array.isArray(value) && !record(value)) throw new TypeError('场景 IR 须为有限 JSON 数据');
+  if (stack.has(value)) throw new TypeError('场景 IR 循环引用');
+  stack.add(value);
+  for (const entry of Array.isArray(value) ? value : Object.values(value)) sceneData(entry, stack);
+  stack.delete(value);
+}
+
+export function compileSceneIR(input) {
+  if (!record(input)) throw new TypeError('场景 IR 须为对象');
+  sceneData(input);
+  const ir = {schemaVersion:1, seed:0, budget:{}, materials:{},
+    environment:{}, diagnostics:{}, motion:{}, ...structuredClone(input)};
+  if (ir.schemaVersion !== 1 || !Number.isSafeInteger(ir.seed))
+    throw new RangeError('场景 IR 版本或种子错误');
+  for (const key of ['budget','materials','environment','diagnostics','motion'])
+    if (!record(ir[key])) throw new TypeError(key+' 须为对象');
+  const assembly = buildAssembly(ir.structure, {budget:ir.budget});
+  const ids = new Set(assembly.nodes.map(n=>n.id));
+  for (const [id, material] of Object.entries(ir.materials))
+    if (!id.trim() || !record(material)) throw new RangeError('材质记录非法:'+id);
+  for (const {id,materialId} of ir.structure)
+    if (materialId !== undefined && (typeof materialId !== 'string' || !Object.hasOwn(ir.materials, materialId)))
+      throw new RangeError('部件材质不存在:'+id);
+  ir.motion = {clock:'static', channels:[], ...ir.motion};
+  const {clock, channels, stepSeconds} = ir.motion;
+  if (!['static','renderAt','fixedStep'].includes(clock) || !Array.isArray(channels)
+      || (clock==='static' && channels.length)
+      || (clock==='fixedStep' && !(Number.isFinite(stepSeconds) && stepSeconds>0)))
+    throw new RangeError('运动时钟与采样参数不一致');
+  const seen = new Set();
+  for (const {id,targetId} of channels) {
+    if (typeof id !== 'string' || !id.trim() || seen.has(id))
+      throw new RangeError('运动通道 id 非法或重复:'+id);
+    seen.add(id);
+    if (targetId !== undefined && !ids.has(targetId)) throw new RangeError('运动对象不存在:'+targetId);
+  }
+  ir.diagnostics = {targets:[], ...ir.diagnostics};
+  const {targets} = ir.diagnostics;
+  if (!Array.isArray(targets) || targets.some(id=>!ids.has(id)) || new Set(targets).size !== targets.length)
+    throw new RangeError('诊断对象不存在或重复');
+  return {ir, assembly};
+}
+
+export function createSceneIR(input) {
+  return compileSceneIR(input).ir;
+}
+
 export function buildAssembly(parts,{budget={}}={}){
   if(!Array.isArray(parts)||!parts.length)throw new RangeError('装配为空');
   const children=new Map(),queue=[],byId=new Map(),nodes=[];

@@ -15,8 +15,8 @@
 import {NATURE} from './nature.js';
 import {BUILT} from './built.js';
 import {ORGANIC} from './organic.js';
-import {EXTENDED} from './extended.js';
-import {pbrSet,heightField,roughRGBA} from '../systems/pbr-texture.js';
+import {EXTENDED,SSS_PRESETS,layeredWeathering,weatherMaskFields} from './extended.js';
+import {pbrSet,heightField,roughRGBA,pnoise,cavity,normalRGBA} from '../systems/pbr-texture.js';
 export {EXTENDED,SSS_PRESETS,SSS_APPROXIMATION,layeredWeathering,
   weatherMaskFields,translucencyTerm} from './extended.js';
 
@@ -515,6 +515,60 @@ function injectTranslucency(THREE,mat,name,tl){
   mat.customProgramCacheKey=()=>'wf-translucency:'+name;
 }
 
+// 独立涂层路线。底漆色和露底色为 sRGB，混合在线性空间进行。
+// 三张周期贴图共用 UV、凹陷和磨损场。物理图 R/G/B 分别存清漆、粗糙度、金属度。
+export function makeLayeredMaterial(T,name,{size=128,seed=0,repeat=[1,1],
+    color=CATALOG[name]?.color,substrate=0xb58e60,roughness=CATALOG[name]?.roughness??.65,
+    metalness=CATALOG[name]?.metalness??0,substrateMetalness=1,coat=0,
+    wear=0,dust=0,wet=0,oxidation=0,snow=0,upFacing=1,strength=1}={}){
+  const e=CATALOG[name];
+  if(!e?.height||e.physical?.transmission)throw new Error('layered surface requires opaque height preset');
+  if(!T.MeshPhysicalMaterial||!T.DataTexture)throw new Error('layered surface requires physical maps');
+  if(!Number.isInteger(size)||size<16||!Number.isFinite(seed)||!Number.isFinite(strength)||strength<0
+    ||!Array.isArray(repeat)||repeat.length!==2||!repeat.every(v=>Number.isFinite(v)&&v>0))
+    throw new RangeError('invalid surface sampling');
+  const drivers={roughness,metalness,substrateMetalness,coat,wear,dust,wet,oxidation,snow,upFacing};
+  for(const [key,x] of Object.entries(drivers))
+    if(!Number.isFinite(x)||x<0||x>1)throw new RangeError('invalid surface '+key);
+  const base=parseSrgbColor(color).map(srgbToLinear),metal=parseSrgbColor(substrate).map(srgbToLinear);
+  const h=heightField(size,e.height,seed),pits=cavity(h,size),fields=weatherMaskFields(seed);
+  const albedo=new Uint8Array(4*h.length),physical=new Uint8Array(albedo.length);
+  for(let i=0;i<h.length;i++){
+    const u=(i%size)/size,v=Math.floor(i/size)/size;
+    const patch=pnoise(u,v,3,seed+73)-.5,grain=pnoise(u,v,Math.floor(size/4),seed+97)-.5;
+    const valley=clamp01(pits[i]*5);
+    const chip=clamp01((wear+patch*.75+grain*.32+(h[i]-.5)*.24-.77)*5)*Math.min(1,wear*4)*(1-valley);
+    const tint=base.map((c,k)=>(c+(metal[k]-c)*chip)*(1+patch*.32+grain*.13));
+    const layer=layeredWeathering({colorScale:tint,roughness:roughness+grain*.15-patch*.1+.09*chip,
+      metalness:metalness+(substrateMetalness-metalness)*chip,clearcoat:coat*(1-chip)},{
+      dust:dust*(.55*fields.dust(u,v)+.45*valley),wet:wet*fields.wet(u,v),
+      snow:snow*fields.snow(u,v),upFacing,oxidation:oxidation*fields.oxidation(u,v)});
+    const j=i*4;
+    for(let k=0;k<3;k++)albedo[j+k]=Math.round(linearToSrgb(clamp01(layer.colorScale[k]))*255);
+    physical[j]=Math.round(layer.clearcoat*255);
+    physical[j+1]=Math.round(layer.roughness*255);
+    physical[j+2]=Math.round(layer.metalness*255);
+    albedo[j+3]=physical[j+3]=255;
+    h[i]+=.06*grain*layer.normalScale-.055*chip;
+  }
+  function texture(bytes){
+    const t=new T.DataTexture(bytes,size,size,T.RGBAFormat);
+    t.flipY=true;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(...repeat);
+    t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;
+    t.anisotropy=4;t.needsUpdate=true;
+    return t;
+  }
+  const mat=makeMaterial(T,name,{noMaps:true,color:0xffffff,metalness:1});
+  mat.map=texture(albedo);mat.map.colorSpace=T.SRGBColorSpace;
+  mat.normalMap=texture(new Uint8Array(normalRGBA(h,size,strength)));
+  mat.roughness=1;mat.metalnessMap=mat.roughnessMap=texture(physical);
+  mat.clearcoat=coat||wet?1:0;
+  if(mat.clearcoat)mat.clearcoatMap=mat.roughnessMap;
+  mat.userData.repeat=repeat.slice();
+  mat.userData.surface={...drivers,color,substrate,size,seed,strength};
+  return mat;
+}
+
 // 建材质:opts{seed,size,surfaceMeters:[w,h](按tileMeters反推repeat,优先于猜),repeat(显式覆盖),
 //   color(线性染色乘子,非目标色),targetColor(sRGB目标albedo均值,反推乘子,与color互斥),
 //   desaturate(0..1线性压饱和,配角用),variant,flatShading,transparent,opacity,emissive,emissiveIntensity,
@@ -545,6 +599,22 @@ export function makeMaterial(THREE,name,opts={}){
   const repeat=opts.repeat??(opts.surfaceMeters?repeatFor(name,opts.surfaceMeters,opts):undefined);
   const response=responseFor(name,opts);
   const physical={...(e.physical||{})};
+  const medium=opts.medium;
+  const preset=medium?.sss&&Object.hasOwn(SSS_PRESETS,medium.sss)?SSS_PRESETS[medium.sss]:null;
+  if(medium){
+    if(medium.sss&&!preset)throw new Error('unknown SSS preset');
+    const limits={ior:[1,2.42],thickness:[0,Infinity],transmission:[0,1],attenuationDistance:[Number.MIN_VALUE,Infinity]};
+    for(const [key,[lo,hi]] of Object.entries(limits)){
+      const value=medium[key]??preset?.[key];
+      if(value===undefined)continue;
+      if(!Number.isFinite(value)||value<lo||value>hi)throw new RangeError('invalid medium '+key);
+      physical[key]=value;
+    }
+    if((medium.attenuationColor??preset?.attenuationColor)!==undefined)
+      physical.attenuationColor=medium.attenuationColor??preset.attenuationColor;
+    if(physical.transmission>0&&(opts.metalness??e.metalness)>0)
+      throw new Error('transmission requires dielectric surface');
+  }
   if(response&&(response.clearcoat||physical.clearcoat)){
     physical.clearcoat=response.clearcoat;
     physical.clearcoatRoughness??=.12;
@@ -642,7 +712,8 @@ export function makeMaterial(THREE,name,opts={}){
   mat.userData.surfaceMeters=opts.surfaceMeters??null;
   mat.userData.translucency=e.translucency??null; // 宿主 wrap/SSS 着色契约
   // 背光透射执行:translucency>0 注入 onBeforeCompile(锚点缺失回调内明报 false)
-  const tl=translucencyOf(e);
+  const tl=preset?{amount:preset.wrap,color:preset.subsurfaceColor,thickness:physical.thickness}:translucencyOf(e);
+  if(preset){mat.userData.translucency=tl;mat.userData.sss=medium.sss;}
   mat.userData.translucencyInjected=false;
   if(tl?.amount>0&&opts.translucencyInjection!==false)
     injectTranslucency(THREE,mat,name,tl);
@@ -686,4 +757,43 @@ export function applyToScene(THREE,root,map='auto',opts={}){
       ...(o.material.userData.materialResponse?{materialResponse:o.material.userData.materialResponse}:{})});
   });
   return report;
+}
+
+// 在已有网格上保留顶点色与双面绘制。调用方负责释放旧材质和新贴图。
+// 读取当前绑定而非生成意图，换材质或丢贴图后须重新取证。
+export function bindSurface(T, mesh, materialClass, surfaceMeters, options={}) {
+  if (!mesh.geometry?.attributes?.uv || Array.isArray(mesh.material))
+    throw Error('bindSurface requires UVs and one material');
+  if (!Array.isArray(surfaceMeters) || surfaceMeters.length!==2 ||
+      !surfaceMeters.every(x=>Number.isFinite(x)&&x>0)) throw Error('invalid surfaceMeters');
+  const old=mesh.material;
+  const mat=makeMaterial(T,materialClass,{...options,surfaceMeters,noMaps:false});
+  if (!mat.map || !mat.normalMap || !mat.roughnessMap) {
+    for(const t of [mat.map,mat.normalMap,mat.roughnessMap,mat.aoMap])t?.dispose();
+    mat.dispose();
+    throw Error('preset lacks physical maps');
+  }
+  mat.side=old.side;
+  mat.vertexColors=old.vertexColors;
+  mat.userData.calibration={materialClass,surfaceMeters:[...surfaceMeters],
+    variant:options.variant,calibrationRef:'adapters/threejs/materials/material-router.js#'+materialClass};
+  mesh.material=mat;
+  return mat;
+}
+
+export function surfaceEvidence(mesh,{id=mesh.name,role='hero',screenShare}={}) {
+  const m=mesh.material,c=m?.userData?.calibration;
+  if (!id || !c || !CATALOG[c.materialClass]) throw Error('unbound material '+id);
+  const bound=t=>!!(mesh.geometry.attributes.uv && t?.isTexture && t.image?.width>0 && t.image.height>0);
+  const maps={baseColor:bound(m.map),normal:bound(m.normalMap),
+    roughness:bound(m.roughnessMap),ao:bound(m.aoMap)};
+  const params={metalness:m.metalness,envMapIntensity:m.envMapIntensity,normalScale:m.normalScale?.x};
+  if (maps.roughness) {
+    const canvas=m.roughnessMap.image;
+    const bytes=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    let sum=0;
+    for(let i=1;i<bytes.length;i+=4)sum+=bytes[i];
+    params.roughness=m.roughness*sum/(255*canvas.width*canvas.height);
+  }
+  return {id,role,screenShare,...c,source:'procedural',maps,params,repeat:m.map?.repeat.toArray()};
 }

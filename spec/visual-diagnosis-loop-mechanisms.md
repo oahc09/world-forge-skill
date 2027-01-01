@@ -353,6 +353,42 @@ addObject 补件、removeObject 删件、moveObject 移件，同样
 生成方案，防乱试。根因未定论时只生成探针案，这是 11 与
 12 之间不靠自觉的机械闸。
 
+#### 实测驱动的修复（T27–30）
+
+**接触**。结构意见不指定参数路径时可给 `contactSamples`。每项
+`{point, surface, normal}` 依次是物体采样点、对应支撑点、向外法线，
+均为世界空间三元数组。位置也要用世界坐标，挂在父节点的物体须先换算。
+`solveSupportContact({samples, axis})` 默认沿归一化法线和移动，亦可在意见中
+用 `contactAxis` 指定轴线。对每个切面求满足不穿入的最小位移，取其中最大者。
+没有共同朝外方向、法线退化或输入缺失时拒绝。执行 `supportContact`
+只做一次刚性平移，保留未量化位移、各点余隙和触点索引。
+多点约束容许部分点留有空隙，不能据此声称每个脚都落地、支撑稳定或
+整张曲面无穿插。下一轮必须重新取点，动态碰撞与自由旋转另验。
+
+**旋钮选择**。意见 `defect` 限定下表的旋钮。仍须取得根因证据，
+限制在当前对象、全局或显式 `affects: [objectId]` 的已登记参数。
+若同名旋钮有多处登记须写明 `paramPath`。按注册表步长对齐，
+建议值 `suggestedValue` 优先，缺少建议值时按下表反推或读取名义值。
+每案只改一项，之后重渲验证。对照帧的 `roughnessMap` 异常可在
+基础色正常时定位材质问题，`framing` 异常可在主体形体正确时
+定位取景问题，仍需范围、深度等独立观察。不能用缺陷码充当探针。
+
+| defect | 首选参数 | 证据与目标 |
+| --- | --- | --- |
+| plastic | roughness | 给定目标或名义值。两者都缺时可用 materialClass 查材质标定起始带中点，须另验 |
+| reflection / missingReflection | envIntensity | 对象反射异常归材质，光源环境缺失归照明。只调整已注册的环境强度，不生成缺失的反射贴图 |
+| textureScale | textureScale | UV 重复次数乘 tilePeriod.observed / tilePeriod.desired，周期须同单位 |
+| black / shadow | fill / shadowStrength | 用目标强度或名义值，另可单独试主光强度或阴影半径 |
+| clippedHighlights | exposureEV | 用线性亮度的 log₂(target / measured) 作为 EV 增量。已截断的像素不能代替 HDR 读数 |
+| crop | cameraDistance | 根据未裁切的投影框 bbox（x0、y0、x1、y1）退至安全边距，显式 bleed 时不反推 |
+| smallSubject | cameraDistance | 同机位距离乘 √(measured / target)，输入为当前与目标面积占比。也可单独调透视视场角 fov（度） |
+| occlusion | cameraYaw | 声明可见机位角度或根据多视图证据与允许移动量移开遮挡者 |
+| focusConflict | focusDistance | 以主体正深度 subjectDepth 为对焦距离，前提是宿主已接入景深 |
+
+构图沿用 geometry 根因。占幅近似不考虑强透视、遮挡或机位改变造成的投影变化，
+须在同一验证视角核对。除亮度和面积比等反推项外，`target` 为首选参数的
+目标值。其他候选读各自名义值，禁止跨参数套用一个剂量。
+
 ### 10.5 13 局部保护与自动回退
 
 `protectionCheck` 逐项查修改前后的焦点、构图、色彩、主体
@@ -393,3 +429,26 @@ addObject 补件、removeObject 删件、moveObject 移件，同样
 评审样本对阈值与增益先验的标定都未验；名义值须由场景作者
 声明，没有名义值又没有方向声明时执行器不猜剂量；注入的
 evaluate 若本身是自评，封顶声明按无独立评审处理。
+
+## 水平支撑面的接触复验
+
+`tools/visual-repair-loop.mjs` 的示例用确定性 CPU 光栅器渲染椭球和箱体。
+场景以米为单位，支撑面为 y=0。以最终主体三角网格的最低顶点高度作为
+有符号间隙，正值表示悬浮，负值表示穿入。默认两侧各容许 0.02 m。
+多视角记录同时保留最大和最小值。对有意嵌入的对象可在结构期望里
+单列 `maxPenetration`，未声明时沿用 `maxContactGap`。像素投影的
+`contactGapPx` 只作观察，透视下平底箱的前缘即使正确贴地也会越过中心接触行。
+曲面支撑、动态扫掠与实体互撞需要另测。
+
+在仓库根目录运行，输出目录按实际工作路径替换。
+
+```sh
+node tools/visual-repair-loop.mjs --shape ellipsoid --defect floating --out ../repair-float
+node tools/visual-repair-loop.mjs --shape box --defect penetrating --out ../repair-depth
+node tools/visual-repair-loop.mjs --shape box --defect penetrating --rollback-demo --out ../repair-rollback
+```
+
+候选必须回到接触容差内并通过保护检查才能保留。`after.png` 和
+`metricsAfter` 均对应最终状态。全部回退时，二者回到原帧和原读数，
+`parameterDiff` 为空，各候选的图和参数差异仍在 `attempts` 中可查。
+这些测量只验证位置与保护机制，未衡量独立视觉偏好。

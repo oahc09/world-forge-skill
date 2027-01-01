@@ -1,5 +1,5 @@
 import{test}from'node:test';import assert from'node:assert/strict';
-import{buildAssembly,updateAssembly,auditAssembly,makeFrame,framePoint,frameLocal,bboxAnchor,atKeep,makeJoint,poseJoint,coupledPose,auditJointSweep,labelSurvival,mergeLabels,layOnSurface,snapNearest,fillLedger,stepContract,mediumDeclare}from'../adapters/threejs/detail/assembly-frames.js';
+import{compileSceneIR,createSceneIR,buildAssembly,updateAssembly,auditAssembly,makeFrame,framePoint,frameLocal,bboxAnchor,atKeep,makeJoint,poseJoint,coupledPose,auditJointSweep,labelSurvival,mergeLabels,layOnSurface,snapNearest,fillLedger,stepContract,mediumDeclare}from'../adapters/threejs/detail/assembly-frames.js';
 test('frame 往返',()=>{const f=makeFrame([1,2,3],[0,1,0],[0,0,1]);
   const w=framePoint(f,[1,0,0]);assert.deepEqual(w,[1,3,3]);
   assert.deepEqual(frameLocal(f,w),[1,0,0]);});
@@ -60,4 +60,20 @@ test('装配拒绝孤儿、环、重复件及退化尺寸，超预算保留件�
   assert.equal(audit.ok,false);
   assert.deepEqual(audit.overBudget,{secondary:1});
   assert.equal(audit.connections.length,1);
+});
+
+test('场景 IR 复测同一装配并拒绝失效引用',()=>{
+  const input={structure:[{id:'arm',materialId:'metal',size:[1,2,3]}],
+    materials:{metal:{roughness:0.3}},environment:{wind:[1,0,0]},
+    motion:{clock:'renderAt',channels:[{id:'swing',targetId:'arm'}]},
+    diagnostics:{targets:['arm']}};
+  const {ir,assembly}=compileSceneIR(input);
+  input.structure[0].size[0]=9;
+  assert.equal(ir.structure[0].size[0],1);
+  assert.deepEqual(compileSceneIR(JSON.parse(JSON.stringify(ir))).assembly,assembly);
+  assert.throws(()=>createSceneIR({...ir,materials:{}}),/材质不存在/);
+  assert.throws(()=>createSceneIR({...ir,diagnostics:{targets:['gone']}}),/诊断对象/);
+  assert.throws(()=>createSceneIR({...ir,motion:{clock:'renderAt',channels:[{id:'x',targetId:'gone'}]}}),/运动对象/);
+  assert.throws(()=>createSceneIR({...ir,motion:{clock:'fixedStep',stepSeconds:0}}),/运动时钟/);
+  assert.throws(()=>createSceneIR({...ir,environment:{wind:NaN}}),/有限 JSON/);
 });

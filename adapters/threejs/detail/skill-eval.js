@@ -8,6 +8,26 @@ const isStr = v => typeof v === 'string' && v.trim().length > 0;
 const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'is',
   'spec', 'md', 'detail', 'partial', 'mechanisms']);
 
+// 仅统计从示例、工具和测试入口静态可达的文件。外部宿主按需调用不在图中。
+export function usageAudit(modules, imports, roots) {
+  const closure = entries => {
+    const seen = new Set(entries);
+    for (const id of seen)
+      for (const dep of imports.get(id) ?? []) seen.add(dep);
+    return seen;
+  };
+  const examples = closure(roots.examples), tools = closure(roots.tools);
+  const tests = closure(roots.tests);
+  const rows = [...new Set(modules)].sort().map(id => ({
+    id, example: examples.has(id), tool: tools.has(id), test: tests.has(id)
+  }));
+  const count = pred => rows.filter(pred).length;
+  return { total: rows.length, example: count(r => r.example), tool: count(r => r.tool),
+    both: count(r => r.example && r.tool),
+    testsOnly: count(r => r.test && !r.example && !r.tool),
+    unreached: count(r => !r.test && !r.example && !r.tool), rows };
+}
+
 // 分词: 拉丁词 + 中文二元组 (零依赖 TF-IDF 的词面近似, 非语义 embedding)
 export function tokenize(text) {
   const s = String(text ?? '').toLowerCase(), out = [];

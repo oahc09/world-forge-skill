@@ -1,4 +1,5 @@
 // ssr-system.js @approx — 屏幕空间反射 + IBL 回退链(回退是本体, 不是附属)
+import { fresnelSchlick as schlick } from '../detail/render-kernels.js';
 // 来源: GAMES202 屏幕空间家族(spec/graphics-foundations.md §8)。
 // 原理: 沿反射方向在深度缓冲步进求交, 命中采样当前帧颜色(粗糙度调 mip 模糊);
 //   miss/屏边缘/背面信息不存在, 必须由原色(含 IBL 反射)平滑接管——
@@ -15,8 +16,7 @@
 // ---- 纯函数核 ----
 // Schlick Fresnel: cosTheta=入射余弦(0 掠射..1 正入射), F0 正入射反射率。
 export function fresnelSchlick(cosTheta, f0 = 0.04) {
-  const c = Math.min(1, Math.max(0, cosTheta));
-  return f0 + (1 - f0) * (1 - c) ** 5;
+  return schlick(cosTheta, f0);
 }
 const smoothstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

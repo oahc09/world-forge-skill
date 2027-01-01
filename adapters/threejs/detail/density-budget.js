@@ -32,3 +32,35 @@ export function densityVerdict(actual,part){
   const ratioP=actual.parts/Math.max(1,part.parts),ratioS=(actual.smallParts??0)/Math.max(1,part.smallParts);
   const r=Math.min(ratioP,ratioS||ratioP);
   return{ratio:+r.toFixed(2),verdict:r<0.7?'SPARSE':r>2.5?'NOISY':'PASS'};}
+
+import {seamTriangles} from './uv-pole.js';
+import {gradientRatio} from './instance-gradient.js';
+
+// 对已渲染场景采集，预算来自预先声明。无散布/UV 样本保留缺项。
+export function collectDensity({groups,renderer,trisCap,scatter}) {
+  let bad=0,total=0;
+  const parts=groups.map(({root,name,tier,budgetParts,budgetSmall,isSmall})=>{
+    if(typeof isSmall!=='function')throw Error('isSmall classifier required');
+    let count=0,small=0;
+    root.traverseVisible(o=>{
+      if(!o.isMesh || o.material?.visible===false)return;
+      const n=o.isInstancedMesh?o.count:1;
+      const components=o.userData?.partCount??1;
+      if(!Number.isSafeInteger(components)||components<1)throw Error('invalid partCount');
+      count+=n*components;
+      if(isSmall(o))small+=n*components;
+      if(o.geometry?.attributes?.uv){
+        const s=seamTriangles(o.geometry);
+        bad+=n*s.bad;total+=n*s.total;
+      }
+    });
+    return {name,tier,parts:count,smallParts:small,budgetParts,budgetSmall};
+  });
+  const result={parts,tris:renderer.info.render.triangles,trisCap};
+  if(total)result.seamRatio=bad/total;
+  if(scatter?.points?.length && scatter.rect?.length===2 &&
+      scatter.rect.every(v=>Number.isFinite(v)&&v>0) &&
+      scatter.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.z)))
+    result.gradientRatio=gradientRatio(scatter.points,scatter.rect,scatter.focus).ratio;
+  return result;
+}

@@ -43,8 +43,8 @@ export const MEDIA_PRESETS = {
 
 // ---- 纯函数核: 界面 ----
 export const f0FromIOR = (n, n1 = 1) => ((n - n1) / (n + n1)) ** 2;
-export const fresnelSchlick = (cosTheta, f0) =>
-  f0 + (1 - f0) * Math.pow(1 - clamp01(cosTheta), 5);
+import { fresnelSchlick as schlick } from '../detail/render-kernels.js';
+export const fresnelSchlick = (cosTheta, f0) => schlick(cosTheta, f0);
 // 精确 Fresnel(非偏振): cosI 入射角余弦, n1→n2; TIR 时返回 1
 export function fresnelExact(cosI, n1, n2) {
   const sin2T = (n1 / n2) ** 2 * (1 - cosI * cosI);

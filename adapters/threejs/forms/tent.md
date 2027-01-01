@@ -8,3 +8,5 @@
 - 纯函数核 `tentPlan/roofPoint/doorContains/guyPoints/seamStations` 单测 tests/forms.test.mjs(与 rock/grass-clump 共用)。
 - 实测(默认 2.2×3×1.6m):约 5.6k 三角/9 draw call,detail .25 约 3.5k;含风绳占地约 4.1×5.3m。
 - 边界:篷布无织纹/法线图,近景(<1.5m)靠缝线与垂度读形,织物感须场景层叠 pbr-texture;门帘单侧折开,无拉链齿/系带;内暗面是单平面非内帐,门大开近看无内里结构。独立评审待定。
+
+- 正式材质阶段可注入 `tent(THREE,{bindSurface,mapSize:128})`，其中 `bindSurface` 从 materials/material-router.js 导入。灰模不传。篷布、端面、帘、地布、缝条、风绳、杆和钉按尺寸取图；内暗面只用于遮挡。合并件通过 userData.partCount 记录实际原件数。

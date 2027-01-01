@@ -8,12 +8,12 @@ import { PARTS, completeness, openingRatio, roofPitch, streetVariation }
 import { causticValue, causticAt, causticRGBA, CAUSTIC_GLSL,
   injectCaustics, setCausticTime }
   from '../adapters/threejs/detail/caustics.js';
-import { ANCHORS, anchorError, horizonVerdict, subjectShareVerdict,
+import { compareDirections, frameSubject, ANCHORS, anchorError, horizonVerdict, subjectShareVerdict,
   marginVerdict, balanceVerdict, compositionVerdict, clamp }
   from '../adapters/threejs/detail/composition-anchor.js';
 import { contactGap, contactShadow, supportCheck, groundBand }
   from '../adapters/threejs/detail/contact-realism.js';
-import { detailTier, TIER_BUDGET, partBudget, allocateBudget, densityVerdict }
+import { detailTier, TIER_BUDGET, partBudget, allocateBudget, densityVerdict, collectDensity }
   from '../adapters/threejs/detail/density-budget.js';
 import { featherLayout, bodyFeathers, featherGeometry, overlapRatio }
   from '../adapters/threejs/detail/feather-layer.js';
@@ -192,6 +192,18 @@ const THREE = {
 
 // ================= composition-anchor =================
 {
+  const a={id:'a',scale:'medium',view:'wide',layout:'line',count:'single',style:'PBR',technique:'sun'};
+  const b={...a,id:'b',palette:'blue'};
+  ok('换色不算新方向',!compareDirections([a,b]).distinct);
+  const c={...b,view:'low',layout:'ring'};
+  ok('仅两轴仍同质',!compareDirections([a,c]).distinct);
+  ok('三轴差异',compareDirections([a,{...c,count:'group'}]).distinct);
+  for(const aspect of [390/844,1,1.6]){
+    const p=frameSubject({aspect,radius:1.6,anchor:[.15,.42]});
+    ok('保守球投影不裁切 '+aspect,p.margin.margin>=.06&&p.distance>1.6);
+  }
+}
+{
   ok('ANCHORS counts', ANCHORS.thirds.length === 4
     && ANCHORS.golden.length === 4 && ANCHORS.center.length === 1);
   const on = anchorError(1 / 3, 2 / 3);
@@ -350,6 +362,11 @@ const THREE = {
   ok('allocate empty PASS zero', allocateBudget([], 100).totalTris === 0
     && allocateBudget([], 100).verdict === 'PASS');
   // 密度自查边界
+  const measured=collectDensity({renderer:{info:{render:{triangles:42}}},trisCap:100,
+    groups:[{root:{traverseVisible:visit=>visit({isMesh:true,isInstancedMesh:true,count:3,
+      userData:{partCount:2}})},name:'fixture',isSmall:()=>true,budgetParts:6,budgetSmall:6}]});
+  ok('merged instance counts; no fake UV or scatter',measured.parts[0].smallParts===6
+    && measured.tris===42 && !('gradientRatio' in measured) && !('seamRatio' in measured));
   const budget = { parts: 10, smallParts: 10 };
   ok('density boundaries', densityVerdict({ parts: 7, smallParts: 7 }, budget)
       .verdict === 'PASS'

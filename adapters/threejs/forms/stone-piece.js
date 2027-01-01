@@ -19,6 +19,7 @@
 // THREE 由调用方注入;纯函数核(piecePlan/jointPlanes/radiusAt/
 // matchingBreak/settlePiece/twoContactAngle/classifyFines/
 // gravelCoverage/talusRunout/auditPiece/growthFaces)确定性可单测。
+import { adaptiveSolid, auditRadialSolid } from '../detail/structure-runtime.js';
 import { rng, clamp, lerp, stdMat, mesh } from './kit.js';
 import { fbm3, strataBand } from './rock.js';
 
@@ -419,11 +420,16 @@ export function growthFaces(positions, indices, o = {}) {
 }
 
 // ---- THREE 件 ----
-const LOD_DETAIL = { near: 3, mid: 2, far: 1 };  // 1280/320/80 三角
+const LOD_DETAIL = { near: 3, mid: 2, far: 1 };  // Three.js r160: 320/180/80 三角
 export function stonePieceGeometry(THREE, o = {}) {
   const plan = piecePlan(o), planes = jointPlanes(plan);
-  const base = new THREE.IcosahedronGeometry(1, LOD_DETAIL[plan.lod]);
-  const bp = base.attributes.position;
+  if (o.surface?.wallProfile != null) throw new Error('stone-piece: solid stones only');
+  const solid = o.surface && adaptiveSolid({
+    ...o.surface, minCore: 0, radiusAt: d => radiusAt(d, plan, planes).r,
+  });
+  const base = solid ? null : new THREE.IcosahedronGeometry(1, LOD_DETAIL[plan.lod]);
+  const bp = base?.attributes.position;
+  const vertexCount = solid ? solid.points.length : bp.count;
   const pos = [], col = [], src = [], fresh = [], idx = [];
   const srcC = plan.source || [0, 0, 0];
   // 灰褐色板(旧暖棕读陶土;灰褐+暖带才读石,2026-12-18 回修)
@@ -434,11 +440,12 @@ export function stonePieceGeometry(THREE, o = {}) {
   // size 契约=size 即包围盒,宿主按 size 摆放/碰撞才成立)
   const raw = [], meta = [];
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < bp.count; i++) {
-    const d = new THREE.Vector3(bp.getX(i), bp.getY(i), bp.getZ(i)).normalize();
+  for (let i = 0; i < vertexCount; i++) {
+    const d = solid ? new THREE.Vector3(...solid.directions[i])
+      : new THREE.Vector3(bp.getX(i), bp.getY(i), bp.getZ(i)).normalize();
     const m = radiusAt([d.x, d.y, d.z], plan, planes);
-    const p = [d.x * m.r, d.y * m.r, d.z * m.r];
-    if (plan.kind === 'boulder') {
+    const p = solid ? solid.points[i] : [d.x * m.r, d.y * m.r, d.z * m.r];
+    if (!solid && plan.kind === 'boulder') {
       const floorY = -plan.size[1] * .28;
       if (p[1] < floorY) p[1] = floorY + (p[1] - floorY) * .42;
     }
@@ -448,11 +455,11 @@ export function stonePieceGeometry(THREE, o = {}) {
   const scl = plan.size.map((v, k) => v / Math.max(mx[k] - mn[k], 1e-6));
   const ctr = mn.map((v, k) => (v + mx[k]) / 2);
   let minY = Infinity;
-  for (let i = 0; i < bp.count; i++) {
+  for (let i = 0; i < vertexCount; i++) {
     const { d, fresh: fr, dent, planeSet } = meta[i];
     const p = raw[i].map((v, k) => (v - ctr[k]) * scl[k]);
     minY = Math.min(minY, p[1]);
-    pos.push(...p); idx.push(i);
+    pos.push(...p); if (!solid) idx.push(i);
     const s = [srcC[0] + p[0], srcC[1] + p[1], srcC[2] + p[2]];
     src.push(...s); fresh.push(fr);
     // 层理色按 source 坐标:搬运/旋转后带纹仍是原来的带。对比拉开
@@ -490,18 +497,25 @@ export function stonePieceGeometry(THREE, o = {}) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setAttribute('aSource', new THREE.Float32BufferAttribute(src, 3));
   geo.setAttribute('aFresh', new THREE.Float32BufferAttribute(fresh, 1));
-  geo.setIndex(idx);
+  geo.setIndex(solid ? solid.indices : idx);
+  base?.dispose();
   geo.computeVertexNormals();
   // groundOffset:石心到最低点的距离,宿主 position.y=groundOffset-embed
   // 即贴地(原点石心契约不变;旧盲评按 size/2 摆放致底尖悬空)
   geo.userData = { plan, planes, groundOffset: -minY };
+  if (solid) {
+    const audit = auditRadialSolid(raw.map((_, i) => pos.slice(3*i, 3*i+3).map(Math.fround)),
+      solid.indices, {center: ctr.map((x,k) => -x*scl[k]), minCore: o.surface.minCore});
+    if (!audit.pass) throw new Error('stone-piece: invalid radial surface ' + JSON.stringify(audit));
+    geo.userData.surface = {...audit, budgetLimited: solid.budgetLimited, triangles: solid.indices.length/3};
+  }
   return geo;
 }
 export function makeStonePiece(THREE, o = {}) {
   const geo = stonePieceGeometry(THREE, o);
   const plan = geo.userData.plan;
   const m = mesh(THREE, geo, stdMat(THREE, 0xffffff, .95,
-    { vertexColors: true, flatShading: plan.transport < .55 }));
+    { vertexColors: true, flatShading: !o.surface && plan.transport < .55 }));
   m.name = 'stone-piece-' + plan.kind;
   m.userData.plan = plan;
   m.userData.groundOffset = geo.userData.groundOffset;

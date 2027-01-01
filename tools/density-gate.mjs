@@ -46,7 +46,10 @@ if(numOk(m.seamRatio,0,1))
   row('seamRatio',m.seamRatio>0.02?'WARN':'PASS',`ratio=${m.seamRatio}`);
 else row('seamRatio',m.seamRatio===undefined?'SKIP':'FAIL',m.seamRatio===undefined?'no seam metrics':`invalid seamRatio ${JSON.stringify(m.seamRatio)} (0-1)`);
 const verdict=fails?'FAIL':skips?'PARTIAL':warns?'WARN':'PASS'; // 缺指标不许PASS(分母不缩)
-if(jsonOut)console.log(JSON.stringify({verdict,fails,warns,skips,rows}));
+const missing=rows.filter(r=>r.verdict==='SKIP').map(r=>r.name);
+const invalid=rows.filter(r=>r.verdict==='FAIL'&&r.detail.startsWith('invalid')).map(r=>r.name);
+const defects=rows.filter(r=>r.verdict==='FAIL'&&!r.detail.startsWith('invalid')).map(r=>r.name);
+if(jsonOut)console.log(JSON.stringify({verdict,fails,warns,skips,missing,invalid,defects,rows}));
 else{console.log(`${verdict} density-gate fails=${fails} warns=${warns} skips=${skips}`);
 for(const r of rows)console.log(`  ${r.verdict} ${r.name} ${r.detail}`);}
 process.exit(fails||skips?1:0);

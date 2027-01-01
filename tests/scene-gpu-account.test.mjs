@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { classifyRenderer, nearestRank, summarizeSamples,
   createTimingRing, sceneEvidence, sceneGpuVerdict, abaCompare,
   parseSceneProbeParams, QUALITY_LADDER, nextQualityTier,
-  summarizeRenderStages, resourceLifecycleVerdict }
+  summarizeRenderStages, resourceLifecycleVerdict, soakVerdict }
   from '../adapters/threejs/detail/scene-gpu-account.js';
 
 const HW = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)';
@@ -289,4 +289,19 @@ test('资源生命周期: 回落 PASS, 增长 FAIL, 缺数据 BLOCKED', () => {
   assert.equal(resourceLifecycleVerdict({
     baseline: counts(10, 5, 3), current: counts(10, 5, 3),
     disposed: 0 }).verdict, 'PARTIAL');
+});
+
+test('耐久模式须测足时长、运行期增长、主动释放和冷启动回落', () => {
+  const cold = { geometries: 0, textures: 0, programs: 0 };
+  const live = { geometries: 2, textures: 1, programs: 3 };
+  const run = { baseline: cold, current: cold, elapsedMs: 2000, frames: 120,
+    disposed: 7, windowSamples: [live, live, live] };
+  const check = patch => soakVerdict({ ...run, ...patch }, 2).verdict;
+  assert.equal(check({}), 'PASS');
+  assert.equal(check({ elapsedMs: 1999 }), 'BLOCKED');
+  assert.equal(check({ baseline: null }), 'BLOCKED');
+  assert.equal(check({ windowSamples: [live, live, { ...live, textures: 2 }] }), 'FAIL');
+  assert.equal(check({ current: { ...cold, programs: 1 } }), 'FAIL');
+  assert.equal(check({ disposed: 0 }), 'PARTIAL');
+  assert.equal(check({ windowSamples: [cold, cold, cold] }), 'PARTIAL');
 });

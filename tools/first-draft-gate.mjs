@@ -418,9 +418,11 @@ function lintText(text, file) {
           || /^\s*\*/.test(line)) continue; // inside a comment
       if (!isGlslFile) {
         const off = lineStarts[idx] + m.index;
-        const inLiteral = literals.some(l =>
+        const literal = literals.find(l =>
           off >= l.offset && off < l.offset + l.content.length);
-        if (!inLiteral && masked[off] === ' ') continue; // regex literal
+        if (!literal && masked[off] === ' ') continue; // regex literal
+        // JS replacement chains can contain semicolons in earlier arguments.
+        if (literal && /^\s*$/.test(text.slice(literal.offset, off))) continue;
       }
       if (/^\s*$/.test(prefix)) continue;   // line start (indent ok)
       if (/\\n\s*$/.test(prefix)) continue; // after \n escape in string
@@ -1065,6 +1067,7 @@ try {
         '// note: value; see spec section 3',
         'const x=1; // lint-ok example: y++;',
         'const x = 1; // x=1 说明\nplace(); // place() 负责放置\ngi += step; // 累计 gi += step',
+        "s=s.replace('#include <a>', '#include <a>\\nfloat x;').replace('#include <b>', '#include <b>');",
         "shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\\n#define WF_X 1');",
         'const frag = `\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n`;',
         'const frag = `uniform float sampleCount; vec3 patchColor; void main(){ gl_FragColor = vec4(patchColor, sampleCount); }`;',

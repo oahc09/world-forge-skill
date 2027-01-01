@@ -642,3 +642,44 @@ export function materialLightRuntimePlan({ distance = null, environment = null, 
     lighting: lighting ? lightingHierarchyRuntime(lighting) : null,
   };
 }
+
+// Projected distant disk, four equal-area quadrants. Preserve total light budget.
+export function diskLightSamples(position, intensity, angularDiameter = 0.2) {
+  req(Array.isArray(position) && position.length === 3 && position.every(finite)
+    && Math.hypot(...position) > 0, 'nonzero light vector required');
+  req(finite(intensity) && intensity >= 0 && finite(angularDiameter)
+    && angularDiameter >= 0 && angularDiameter < Math.PI, 'invalid disk light');
+  if (!angularDiameter) return [{position: [...position], intensity}];
+  const d = Math.hypot(...position);
+  const n = position.map(v => v / d);
+  const cross = ([x,y,z], [a,b,c]) => [y*c-z*b, z*a-x*c, x*b-y*a];
+  const axis = cross(n, Math.abs(n[1]) < 0.95 ? [0,1,0] : [1,0,0]);
+  const u = axis.map(v => v / Math.hypot(...axis)), v = cross(n, u);
+  const radius = d * Math.tan(angularDiameter / 2) / 2;
+  return [[1,1],[1,-1],[-1,1],[-1,-1]].map(([a,b]) => ({
+    position: position.map((x,i) => x + radius * (a*u[i] + b*v[i])),
+    intensity: intensity / 4,
+  }));
+}
+
+// Linear HDR samples, before tone mapping. Meter a subject and its local surround.
+export function meterLight({subject, surround, targetSeparation = 0.18, key = 0.18,
+  maxStops = 0.6, highlightLimit = 2} = {}) {
+  for (const samples of [subject, surround])
+    req(Array.isArray(samples) && samples.length && samples.every(x => finite(x) && x >= 0),
+      'expected linear luminance samples');
+  req(finite(key) && key > 0 && finite(maxStops) && maxStops >= 0
+    && finite(highlightLimit) && highlightLimit > 0, 'invalid metering bounds');
+  const mean = xs => xs.reduce((a,b) => a+b,0) / xs.length;
+  const samples = [...subject, ...surround].sort((a,b) => a-b);
+  const p98 = samples[Math.ceil(0.98 * samples.length) - 1];
+  const logMean = Math.exp(mean(samples.map(x => Math.log(Math.max(1e-5, x)))));
+  const stops = clamp(Math.log2(Math.min(key / logMean,
+    highlightLimit / Math.max(1e-5,p98))), -maxStops, maxStops);
+  const subjectLuminance = mean(subject), backgroundLuminance = mean(surround);
+  const plan = lightingHierarchyRuntime({subjectLuminance, backgroundLuminance,
+    targetSeparation, maxFillGain: 0.25, maxBackgroundDimFraction: 0.18,
+    darkFractionBefore: samples.filter(x => x < 0.02).length / samples.length});
+  return {subjectLuminance, backgroundLuminance, p98, logMean, stops,
+    exposure: 2 ** stops, ...plan.appliedDoses};
+}

@@ -3,6 +3,7 @@
 本文件是 catalog/asset-index.md 的标注清单：无直引单测的生成件逐件登记在此，
 asset-index 头部指针指到本文件；drift-check check 5/10 机械保证每个 adapters
 .js 都在 asset-index 清单内（本文件不另设清单条目，避免重复计数），覆盖数如下。
+- 2026-12-29 沿用 eval-runner、four-arm-eval、visual-repair-loop、diagnosis-executor 和 scene-gpu-account 测试，增加产物失配、非盲评、穿入与回退、长时资源计数负对照。硬件复验见 spec/evidence-ledger.md「示例回归」。
 - 2026-12-28 联动回归沿用 assembly-frames、morphology、ground-contact、material-router、motion-system 等测试。风场示例经 model.js 传递调用，未新增生成件。纯核验证和浏览器实渲分开报告。
 - 2026-12-29 机械重导（PR #2 第三轮针对性修复批）：分母 281 件、直引覆盖 281 件、无直引 0 件（281/281；本轮无新增生成件，新增 tests/example-runtime-integration 与 tests/visual-repair-loop 两份测试，测试文件 220→222、工具 11→12）。
 - 2026-12-29 机械重导（PR #2 第二轮运行时接入批）：分母 281 件、直引覆盖 281 件、无直引 0 件（281/281；新增 structure-runtime/material-light-runtime/distribution-runtime/diagnosis-executor/eval-runner 五运行时均带直引单测，scene-gpu-account 负对照扩至 20 例）。

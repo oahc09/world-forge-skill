@@ -726,3 +726,126 @@ export function makeDiagnosticViews(THREE, options = {}) {
   };
   return controller;
 }
+
+// T25. Share the standard vertex path (including skinning and instancing)
+// and alpha test. Read linear channels before lights and output conversion.
+function evidenceMaterial(T, source, first, channel, camera) {
+  if (!source.isMeshStandardMaterial || source.transmissionMap)
+    throw new TypeError('captureEvidence needs standard/physical material without transmissionMap');
+  const mat = new T.MeshStandardMaterial();
+  for (const field of ['side','visible','flatShading','map','alphaMap','alphaTest','opacity',
+    'displacementMap','displacementScale','displacementBias','roughness','metalness',
+    'roughnessMap','metalnessMap','vertexColors','wireframe']) mat[field] = source[field];
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, {
+      diagPass: channel, diagFirst: {value:first}, diagTransmission: {value:source.transmission ?? 0},
+      diagRange: {value:new T.Vector2(camera.near,camera.far)},
+    });
+    shader.vertexShader = 'flat out highp int diagInstance;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `#include <project_vertex>
+        diagInstance = 0;
+        #ifdef USE_INSTANCING
+          diagInstance = gl_InstanceID;
+        #endif`);
+    const marker = '#include <normal_fragment_begin>';
+    if (!shader.fragmentShader.includes(marker)) throw Error('unsupported standard shader');
+    shader.fragmentShader = `flat in highp int diagInstance;
+      uniform highp int diagPass, diagFirst;
+      uniform vec2 diagRange;
+      uniform float diagTransmission;
+      ` + shader.fragmentShader.split(marker)[0] + marker + `
+      if (diagPass == 0) {
+        float d = clamp((vViewPosition.z - diagRange.x) / (diagRange.y - diagRange.x), 0., 1.);
+        gl_FragColor = vec4(vec3(d),1.);
+      } else if (diagPass == 1) {
+        gl_FragColor = vec4(normal * .5 + .5,1.);
+      } else if (diagPass == 2) {
+        gl_FragColor = vec4(roughnessFactor,metalnessFactor,diagTransmission,1.);
+      } else {
+        highp int code = diagFirst + diagInstance;
+        gl_FragColor = vec4(float(code & 255),float((code >> 8) & 255),float(code >> 16),255.) / 255.;
+      }
+    }`;
+  };
+  return mat;
+}
+
+// Stable identities, not generated UUIDs. Keep instance order fixed or
+// supply persistent names for each instance.
+export function captureEvidence(T, {renderer, scene, camera, frameRef, viewId}) {
+  const gl = renderer.getContext();
+  if (!renderer.capabilities.isWebGL2 || renderer.getRenderTarget() || renderer.getScissorTest()
+    || renderer.xr.isPresenting || !renderer.autoClear || !(camera.far > camera.near))
+    throw Error('captureEvidence requires a full WebGL2 screen frame');
+  const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+  if (!width || !height || gl.isContextLost()) throw Error('unavailable drawing buffer');
+  const objects = [null], names = new Set(), meshes = [];
+  scene.traverseVisible(mesh => {
+    if (!mesh.layers.test(camera.layers)) return;
+    if (mesh.isLine || mesh.isPoints || mesh.isSprite) throw Error('unsupported non-mesh primitive');
+    if (!mesh.isMesh) return;
+    const id = mesh.userData.diagnosticId ?? mesh.name;
+    const count = mesh.isInstancedMesh ? mesh.count : 1;
+    if (typeof id !== 'string' || !id.trim() || !Number.isInteger(count) || count < 0
+      || objects.length + count > 0x1000000) throw Error('missing diagnosticId or invalid count');
+    meshes.push({mesh, original:mesh.material, first:objects.length});
+    for (let i=0;i<count;i++) {
+      const name = mesh.isInstancedMesh ? mesh.userData.diagnosticIds?.[i] ?? id+'#'+i : id;
+      if (typeof name !== 'string' || !name.trim() || names.has(name))
+        throw Error('invalid or duplicate diagnosticId: '+name);
+      objects.push(name);
+      names.add(name);
+    }
+  });
+  const result = {width,height,frameRef,viewId,objects,near:camera.near,far:camera.far};
+  function read(target) {
+    const bytes = new Uint8Array(width*height*4);
+    if (target) renderer.readRenderTargetPixels(target,0,0,width,height,bytes);
+    else gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('evidence readback failed');
+    const stride = width*4, row = new Uint8Array(stride);
+    for (let y=0;y<Math.floor(height/2);y++) {
+      const a=y*stride, b=(height-y-1)*stride;
+      row.set(bytes.subarray(a,a+stride));
+      bytes.copyWithin(a,b,b+stride);
+      bytes.set(row,b);
+    }
+    return bytes;
+  }
+  renderer.render(scene,camera);
+  result.rgb = read(null);
+  const background = scene.background, shadow = renderer.shadowMap.enabled;
+  const clear = renderer.getClearColor(new T.Color()), alpha = renderer.getClearAlpha();
+  const override = scene.overrideMaterial, materials = [], pass = {value:0};
+  const target = new T.WebGLRenderTarget(width,height);
+  try {
+    renderer.shadowMap.enabled = false;
+    scene.background = null;
+    scene.overrideMaterial = null;
+    renderer.setClearColor(0,0);
+    for (const {mesh,original,first} of meshes) {
+      const replace = mat => {
+        const aux = evidenceMaterial(T,override ?? mat,first,pass,camera);
+        materials.push(aux);
+        return aux;
+      };
+      mesh.material = Array.isArray(original) ? original.map(replace) : replace(original);
+    }
+    renderer.setRenderTarget(target);
+    for (const name of ['depth','normal','material','objectId']) {
+      renderer.render(scene,camera);
+      result[name] = read(target);
+      pass.value++;
+    }
+    return result;
+  } finally {
+    for (const {mesh,original} of meshes) mesh.material = original;
+    scene.background = background;
+    scene.overrideMaterial = override;
+    renderer.shadowMap.enabled = shadow;
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(clear,alpha);
+    for (const mat of materials) mat.dispose();
+    target.dispose();
+  }
+}

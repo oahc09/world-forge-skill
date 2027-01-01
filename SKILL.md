@@ -1,14 +1,24 @@
 ---
-name: worldforge
-description: 把稀疏意图编译成可运行世界/影片/交互系统的生产流程。适用于 3D 场景、游戏/关卡、风格影片/动画、动态壁纸、主题视觉、静态场景/产品棚拍、系统模拟、音视频分析、交互系统类生成任务；先落规格与中间表示，再程序化生成，用可观察反馈收敛。提炼自 50 个 Astra 代码仓检验与后续案例深挖（外部知识库不随包分发）。
+name: world-forge
+description: 适用任务先走入口追踪（含纯方案），再交付。把稀疏意图编译成可运行世界/影片/交互系统的生产流程。适用于 3D 场景、游戏/关卡、风格影片/动画、动态壁纸、主题视觉、静态场景/产品棚拍、系统模拟、音视频分析、交互系统类生成任务；先落规格与中间表示，再程序化生成，用可观察反馈收敛。提炼自 50 个 Astra 代码仓检验与后续案例深挖（外部知识库不随包分发）。
 license: MIT
 metadata:
-  author: MAGE Engine Team
+  author: "https://github.com/oahc09"
   version: "0.1.0"
   tags: [3d, world-generation, procedural, rendering, game, animation, validation]
 ---
 
-# WorldForge 世界锻造
+# world-forge 世界锻造
+
+## 入口追踪
+
+**定档后必须执行一次入口命令，纯文字方案也要记录。** 在任务目录运行，下面用实际技能路径替换 T（技能目录下的 `adapters/trace.mjs`）。用户点名用 explicit，自然匹配用 natural，不确定用 unknown。
+
+- 只给方案、构图、镜头或操控建议，回复前运行 `node T design natural interactive Standard`，一次记录入口、路线、档位及方案完成。按实际原型和档位替换参数。
+- Three.js 静态场景先运行 `node T launch natural static Standard --engine threejs`。其他生成任务按实际原型和引擎替换参数。默认 Standard，只有用户要求预览或明确预算限制才用 Lite，追加 `--tier-reason 原因码`。单张图或本地制作不自动降档。
+- 静态 Standard 先读 `examples/stone-study/produce.mjs`，使用 `adapters/production.mjs` 的 produceStatic，将上一步目录 D 传入 out，提供 render(phase) 回调。gray 只出灰模，门通过后才渲染 candidate。其他 Three.js 场景用 produce。实际调用与灰模修复由入口记录。其他引擎或无法接入时说明原因，独立验图传 `--trace D --trace-stage gray` 或 `candidate`，修改后同阶段复验追加 `--repair-code 改动码`。
+- 运行 `node T report D` 查证据。完整交付运行 `node T end D DONE delivered`，跳层用 PARTIAL，Three.js 缺生产证据用 BLOCKED，灰模失败先修复，预算用尽用 FAIL，禁止将预览当成片。其他引擎确需绕过时用 `node T end D PARTIAL local-review --bypass 原因码`。失败或受阻用 FAIL 或 BLOCKED。原因码用英文短标识。
+- 回复附追踪编号。用户禁止写入或没有 Node 时只在回复说明来源、路由和结果。不要保存用户原文。详见 spec/verification-pipeline.md「入口追踪」。
 
 在路由时确定原型和执行档位，默认 Standard。只对启用阶段强制顺序。所有任务保留规格与 IR。适用阶段跳过须说明理由，结论降为 PARTIAL。不适用阶段不降级。
 
@@ -41,6 +51,10 @@ Node.js（工具/测试零外部依赖）；Three.js 由宿主注入（adapters 
 
 trigger 预检 FAIL：查 specLoad 字节声明与必读缺失；drift FAIL：查引用存在/计数/孤儿；帧门 FAIL：回生成段修画面不调阈值；宿主截断入口：本入口已瘦身，细节按索引读 spec/residen3d-mechanisms.md、spec/routing-index.md。
 
+## 逐题生产
+
+Three.js 主体场景用 `adapters/production.mjs` 的 produce 包住候选生成（接入见 spec/verification-pipeline.md）。每题先登记触发来源、读取清单和调用记录。灰模 frame、form、separation、perf 任一失败或缺证据，必须回结构修复并重新渲染灰模。预算耗尽就停，不产候选。材质实接用 bindSurface / surfaceEvidence，密度实测用 collectDensity。缺指标单列，不能当作画面合格。
+
 ## 全流程链总览
 
 启用段顺序不可跳，完整输入/输出/约束/判据/FAIL 处置表见 spec/routing-index.md「全流程链总览」，开工先读该表对应行。阶段：1 路由（档位+原型+启用表+trigger 预检）→1.5 视觉设计→1.6 主体结构研究→2 declare 数值靶/保真清单→3 灰模形体门→4 多候选→5 生成组装→6 渲染质量链→7 机械门禁→8 像素/帧门→9 独立评审→10 只修 FAIL→11 停机/报告。研究型/工具型按 spec/routing.md 启用表裁剪，不适用非跳过；适用段跳过声明并降 PARTIAL。机械门判错、亲眼判画面、独立评审判优劣，三者不混。
@@ -52,6 +66,8 @@ trigger 预检 FAIL：查 specLoad 字节声明与必读缺失；drift FAIL：�
 ## 1. 规格 WorldSpec
 
 动手前落盘规格（实体/空间/时间/规则/风格/镜头/声音/验收，模板 spec/spec-templates.md）；生产规格含测量工具+gate+失败判据+成本；StyleRecipe 锁骨架；对象规格与 declare 数值靶先行，常量带单位与来源分级。细节见 spec/routing-index.md「规格」。
+
+画面类按档位出概念时，按 spec/visual-design.md §1、§9 逐对检查六维差异。先用不同画幅验证主体留白，再用去掉叙事线索的对照帧检验记忆点。复用外部件时按 spec/asset-library-mechanisms.md「资产需求与场景复用」记录来源、验收、融合和回退结果。
 
 ## 2. 中间表示 IR
 
@@ -103,16 +119,16 @@ spec/absorb-parallel-upstream-mechanisms.md、spec/animating-worlds-mechanisms.m
 | tools/drift-check.mjs | 文档-代码漂移检查 |
 | tools/first-draft-gate.mjs | 一稿门禁 target/form/lint/perf/candidates |
 | tools/frame-gate.mjs | 像素帧门 |
-| tools/gpu-verify.mjs | 独立 WebGL2 硬件验证，Shader 编译、像素回读与 GPU 计时；--scene 完整场景帧时测量（合作式钩子），软件渲染不得计硬件通过 |
+| tools/gpu-verify.mjs | 独立 WebGL2 硬件验证，Shader 编译、像素回读与 GPU 计时；--scene 完整场景帧时测量（合作式钩子），软件渲染不得计硬件通过，按需用 `--soak-seconds` 复核渲染资源释放 |
 | tools/material-floor-gate.mjs | 材质地板门 |
 | tools/pixel-assert.mjs | 像素断言 |
 | tools/prompt-fidelity-gate.mjs | prompt 保真门 |
 | tools/score-calibration-gate.mjs | 自评校准门 |
 | tools/subject-separation-gate.mjs | 主体分离门 |
 | tools/verify.mjs | 验证通路单一入口 trigger/聚合门；four-arm 最终验收内嵌开发集污染检查（--exclusion 包外清单与冻结承诺对账）与盲评证据核对 |
-| tools/visual-repair-loop.mjs | 真实视觉修复闭环（确定性软件渲染→诊断定位→根因→修复→重渲染→保护检查/回退，机械指标不冒充独立评审） |
+| tools/visual-repair-loop.mjs | 真实视觉修复闭环（确定性软件渲染→诊断定位→根因→修复→重渲染→保护检查/回退，平面接触查悬浮与穿入，`--defect compound` 复验接触、构图、曝光与材质，回退后以最终帧为准，机械指标不冒充独立评审） |
 
-示例：`node tools/verify.mjs trigger <trigger-plan.json>` 预检；`node tools/drift-check.mjs --strict` 漂移检查；`node tools/verify.mjs --level smoke` 冒烟验证。
+示例：`node tools/verify.mjs trigger <trigger-plan.json>` 预检；`node tools/drift-check.mjs --strict` 漂移检查（维护时追加 `--usage --json` 查模块接入与规格重复）；`node tools/verify.mjs --level smoke` 冒烟验证。
 
 ## 9. 引擎分层
 

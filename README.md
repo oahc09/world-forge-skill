@@ -1,33 +1,38 @@
-# WorldForge 世界锻造
+# world-forge 世界锻造
 
 把稀疏意图编译成可运行世界/影片/交互系统的引擎无关生产技能包。
 
 面向 AI agent 的世界生成技能：先落规格与中间表示，再程序化生成，用可观察反馈（灰模门、机械门、像素门、独立评审、视觉逆向诊断）收敛，而不是一次生成碰运气。规格与引擎无关（可移植 C++/Java/C#/Unity/Unreal），`adapters/threejs/` 为 Three.js 参考实现。入口读 `SKILL.md`，安装与触发见 `spec/install-and-trigger.md`，效果定数与口径警告见 `spec/evidence-ledger.md`。
 
-**安装**时将当前仓库复制到宿主技能目录的 `worldforge/`。上游 [world-forge-skill](https://github.com/oahc09/world-forge-skill) 使用不同的技能名。包内工具和测试以 Node.js 24 为验证基线，无需安装 npm 依赖。各 host 路径与触发验证见 [安装与触发](spec/install-and-trigger.md)。
+**安装**时将 [仓库](https://github.com/oahc09/world-forge-skill) 的完整技能包复制到宿主技能目录的 `world-forge/`。包内工具和测试以 Node.js 24 为验证基线，无需安装 npm 依赖。各 host 路径与触发验证见 [安装与触发](spec/install-and-trigger.md)。
 
 **English**
 
 - **What**: an engine-agnostic skill for AI agents that compiles a sparse intent into a runnable 3D world, film or interactive system.
 - **How**: spec and intermediate representation first, then procedural generation, converged through observable feedback — greybox shape gates, mechanical gates (`drift-check`, `verify`), pixel/frame checks, independent review and visual reverse-engineering diagnosis — instead of one-shot generation.
 - **Portability**: specs are engine-agnostic (C++/Java/C#/Unity/Unreal); `adapters/threejs/` is the reference implementation, with THREE injected by the host. Zero npm dependencies.
-- **Status (as is)**: several mechanisms are PARTIAL pending independent review; full-scene GPU frame times remain UNVERIFIED; on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. A newer 10-case run with seven no-external-asset cases self-estimates 77–83% of the originals after polishing (same-model review, software rendering, not a 90% claim). Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
+- **Status (as is)**: several mechanisms are PARTIAL pending independent review; full-scene timing covers two examples on one Intel GPU; on a 12-prompt benchmark (independent review) *iterated* results reach 88.0% ± ~2pp of the reference score after 10 rounds — the 90% line is not claimed, first-draft results are not stable yet, and materials remain the largest gap. A newer 10-case run with seven no-external-asset cases self-estimates 77–83% of the originals after polishing (same-model review, software rendering, not a 90% claim). Evidence images and case files are not shipped in the pack; denominators and caveats: `spec/evidence-ledger.md`.
 
 在仓库根目录运行包内自检。
 
 ```bash
 node tools/drift-check.mjs --strict   # 文档/引用/计数漂移检查
+node tools/drift-check.mjs --strict --usage --json  # 模块接入清单与规格相似对（维护时按需）
 node tools/verify.mjs self-test       # 包内机械门负对照
 node --test "tests/*.test.mjs"        # 全量单测
 ```
 
 独立硬件验证运行 `node tools/gpu-verify.mjs`，需要 Chrome 或 Edge。输出 JSON 记录实际渲染器、海洋 Shader 编译、泡沫帧像素对账与 GPU 计时。软件渲染和未知设备均不能通过。详见 [GPU 验证](spec/verification-pipeline.md#独立-webgl2-硬件验证)。
 
-运行 `node examples/field-study/serve.mjs` 打开[风场研究](examples/field-study/README.md)，拖动时间轴检查装配连接、风驱运动和湿度材质，支持灰模切换。
+复合故障复验运行 `node tools/visual-repair-loop.mjs --defect compound --width 320 --height 200 --out <输出目录>`。对照正侧视角的参考帧与修复帧，报告逐轮记录保留和回退原因。浏览器实渲另见[风场研究](examples/field-study/README.md)的五通道采集与自动曝光复验。
+
+用 `node tools/visual-repair-loop.mjs --shape box --defect penetrating --out <输出目录>` 检查穿入修复。加 `--rollback-demo` 可验证保护失败后输出恢复为原帧。测试完整场景时，在 `gpu-verify.mjs --scene <探针地址> --target-p95 16.7` 后加 `--soak-seconds 120` 检查资源是否释放。
+
+运行 `node examples/field-study/serve.mjs` 打开[风场研究](examples/field-study/README.md)，拖动时间轴检查装配连接、风驱运动和湿度材质，支持灰模切换。用 `?t=2&season=0.5` 查看季节变化，点「运动诊断」回放碰撞、枝条、浮箱与步态。菜单可切换标本、晨光和月夜三种艺术方向，夜景带静态网格审核和程序化回退。风场与岩石示例共用[场景 IR v1](spec/scene-representation.md)。
 
 运行 [岩石标本示例](examples/stone-study/README.md) 可查看规格和 IR、导出灰模与材质 PNG，并用随包工具验帧。示例使用 Three.js 0.160.1。具备包外案例库时，可用 `node tools/verify.mjs --level smoke --case-lib <path>` 复跑案例，详见 [验证通路](spec/verification-pipeline.md)。
 
-状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，完整场景 GPU 帧时间 UNVERIFIED（独立泡沫 pass 计时只覆盖该项），证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；当前版本 0.1.0（首发 tag 待定）；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
+状态与边界（如实）：多处机制标 PARTIAL 待真独立评审，完整场景 GPU 计时与 120 秒资源采样仅覆盖一台 Intel GPU 上的两个示例，详见[实测范围](spec/evidence-ledger.md#示例回归)，证据图与案例原件不随包分发。许可证为 MIT（见仓库 LICENSE）；当前版本 0.1.0（首发 tag 待定）；包内提及的外部项目均为机制提炼来源、原创实现，各 spec 内有来源与许可证声明。
 
 零依赖口径分两层：**运行零依赖**——包内无 npm 依赖，tools/tests 只用 Node 内置模块，adapters 的 THREE 由宿主注入（宿主引擎本身不在包内）；**证据不随包**——外部知识库、案例原件、校准截图集与多数 validation 场景在包外，文中引用不等于随包分发，包内 0 图（tech-detail 预览图 2 张已移包外 evidence-archive/worldforge-package/，无 provenance 不作验收证据；drift-check 机械查包内图片=0）。
 

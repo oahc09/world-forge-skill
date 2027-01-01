@@ -10,7 +10,7 @@
 // 不缩分母、逐评审原始分原样入账, 口径全在 four-arm-eval
 // 总账, 本件只负责把真实执行结果喂给它。
 // 评审一律走盲评包: 全部产物生成完后统一建包, review ctx 只
-// 给 {blindId, caseId, item?, artifact, artifactHash, rubric},
+// 给 {blindId, caseId, artifact, rubric},
 // 绝不给 arm/skill/phase/ablation 等身份; 提交锁分哈希后才
 // 揭盲分配到各臂。产物本体若自带身份标记, 执行器不改产物,
 // 那是生成方的泄漏, 本件查不了 (见报告边界)。
@@ -28,11 +28,37 @@ const isTimeout = e => e?.code === 'TIMEOUT' || e?.timeout === true
 const seedMissing = s => s === undefined || s === null
   || String(s).trim() === '';
 
-// 单臂生成: 返回 {status, artifactHash, spent, artifact?}。
-// generate 抛超时或回 status:'timeout' 记超时 (计负); 其它异常
-// 记 missing 并留因; 无 artifactHash 又无 artifact 可哈希记
-// missing——执行器不替生成方编产物身份。spent 原样登记, 缺登记
-// 由总账判硬伤, 执行器不填零冒充实耗。
+// JSON 产物沿用规范摘要，图片等二进制按原始字节计算。先复制再
+// 摘要，防止生成器复用同一缓冲区导致评审看到另一帧。
+async function checkedArtifact(out, label, issues) {
+  try {
+    if (out.artifact == null) throw Error('缺少可复核的 artifact 本体，仅凭外部摘要不能验收');
+    const artifact = out.artifact instanceof Uint8Array
+      ? new Uint8Array(out.artifact) : jsonSnapshot(out.artifact);
+    const artifactHash = artifact instanceof Uint8Array
+      ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', artifact)),
+        b => b.toString(16).padStart(2, '0')).join('')
+      : hashCanonical(artifact);
+    if (out.artifactHash !== undefined && out.artifactHash !== artifactHash)
+      throw Error('artifactHash 与实际产物不符');
+    return { status: 'scored-pending-review', artifactHash, artifact };
+  } catch (e) {
+    issues.push(label + ': ' + e.message);
+    return { status: 'missing', artifactIssue: e.message };
+  }
+}
+
+// 固定实际配置和结构化产物快照。仅收普通 JSON 对象，不能让函数、NaN 或
+// undefined 在规范化时悄悄丢失。
+function jsonSnapshot(value) {
+  return JSON.parse(JSON.stringify(value, (_, v) => {
+    if (v === null || typeof v === 'string' || typeof v === 'boolean'
+        || Number.isFinite(v) || Array.isArray(v)
+        || (isObj(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v)))) return v;
+    throw Error('期望 JSON 值或二进制产物');
+  }));
+}
+
 async function generateArm(generate, ctx, issues) {
   let out;
   try {
@@ -52,33 +78,27 @@ async function generateArm(generate, ctx, issues) {
   }
   if (out.status === 'timeout')
     return { status: 'timeout', spent: out.spent ?? null };
-  const artifactHash = HASH_RE.test(out.artifactHash ?? '')
-    ? out.artifactHash
-    : out.artifact !== undefined ? hashCanonical(out.artifact) : null;
-  if (!artifactHash) {
-    issues.push(`${ctx.caseId} ${ctx.arm}: generate 未给 artifactHash/artifact, 该臂记 missing`);
-    return { status: 'missing', spent: out.spent ?? null };
+  let config;
+  if (ctx.ablation && isObj(out.config)) {
+    try { config = jsonSnapshot(out.config); }
+    catch { issues.push(`${ctx.caseId}: 消融配置不是 JSON 对象`); }
   }
-  return { status: 'scored-pending-review', artifactHash,
-    spent: out.spent ?? null,
-    ...(out.artifact !== undefined ? { artifact: out.artifact } : {}) };
+  return { seed: out.seed, config, spent: out.spent ?? null,
+    ...await checkedArtifact(out, ctx.caseId + ' ' + ctx.arm, issues) };
 }
 
-// 盲评收集: 按 packet 顺序逐条调 review, ctx 不含任何身份字段。
-// review 回 [{judgeId, scores}] 或 {reviews:[...]}, 执行器补
-// blindId 并只保留 {blindId, judgeId, scores} 入提交 (评审自报
-// 的 blinded 等字段不进提交, 盲评成立与否由包机制证明)。
+// 匿名包仅隔离身份；评审还须明确确认未获知组别，声明随分数锁定。
 // 评审异常/空回记 issue 且该条无提交, 盲评审计据此判负,
 // 执行器不补分、不降评审数门槛。
 async function collectBlindSubmissions(review, packet, artifactByBlindId,
-  { rubric, itemByCaseId = null, includeItem = false }, issues) {
+  { rubric }, issues) {
   const submissions = [];
   for (const entry of packet.entries) {
+    // item.constraints 可能含参考来源和原图摘要。评审只拿展示内容，
+    // 不传冻结清单、机制开关或可关联原版的摘要。
     const ctx = { blindId: entry.blindId, caseId: entry.caseId,
-      ...(includeItem
-        ? { item: itemByCaseId?.get(entry.caseId) ?? null } : {}),
       artifact: artifactByBlindId.get(entry.blindId) ?? null,
-      artifactHash: entry.artifactHash, rubric };
+      rubric: [...rubric] };
     let out;
     try {
       out = await review(ctx);
@@ -94,7 +114,8 @@ async function collectBlindSubmissions(review, packet, artifactByBlindId,
     }
     for (const r of reviews)
       submissions.push({ blindId: entry.blindId,
-        judgeId: r?.judgeId, scores: r?.scores });
+        judgeId: r?.judgeId, blinded: out?.blinded === false ? false : r?.blinded,
+        scores: r?.scores });
   }
   return submissions;
 }
@@ -105,6 +126,7 @@ function finalizeArm(gen, reviews) {
       ...(gen.parentHash ? { parentHash: gen.parentHash } : {}) };
   if (gen.status !== 'scored-pending-review' || !reviews)
     return { status: 'missing', spent: gen.spent ?? null,
+      ...(gen.artifactIssue ? { artifactIssue: gen.artifactIssue } : {}),
       ...(gen.artifactHash ? { artifactHash: gen.artifactHash } : {}),
       ...(gen.parentHash ? { parentHash: gen.parentHash } : {}) };
   return { status: 'scored', artifactHash: gen.artifactHash,
@@ -117,15 +139,15 @@ function finalizeArm(gen, reviews) {
 // 非 validation 直接拒绝, generate 零调用, synthetic 同样)。
 // generate(ctx) ctx 含 {caseId, item, arm, skill, phase,
 // parentArtifactHash, parentArtifact, budgetCaps} (生成方知道
-// 自己是哪臂是必要的); review(ctx) 只含 {blindId, caseId, item,
-// artifact, artifactHash, rubric}, 不含身份。blindSeed 非
+// 自己是哪臂是必要的); review(ctx) 只含 {blindId, caseId,
+// artifact, rubric}, 不含身份。blindSeed 非
 // synthetic 必给 (种子可预测=映射可猜), synthetic 缺省用标注
-// 过的合成种子。originals: {caseId:{artifactHash, artifact?}}
-// 原版产物进同一盲评包同轮盲评; originals 带现成 reviews 的
+// 过的合成种子。originals: {caseId:{artifact, artifactHash?}}
+// 原版与生成产物均须提交本体，进同一盲评包同轮盲评; originals 带现成 reviews 的
 // 旧路不许绕过盲评包, 该原版记 missing 并记 issue (fail-closed)。
 // mechanismInstances/Registry、flips 原样透传总账; 迁移账按冻结
 // 题单分层自动补题材。synthetic=true 时全程标注合成冒烟。
-export async function runFourArmEval({ plan, generate, review,
+export async function runFourArmEval({ plan, generate, review, prepareGray,
   originals = {}, mechanismInstances = null, mechanismRegistry = null,
   flips = null, synthetic = false, exclusionHashes = null,
   prompts = null, corpus = null, blindSeed = null } = {}) {
@@ -170,13 +192,24 @@ export async function runFourArmEval({ plan, generate, review,
 
   // 第一阶段: 全部生成 (四臂+原版产物), 此阶段不评审, 避免
   // 边生成边评审时评审从顺序/上下文猜身份。
+  // Physical skill arms must clear their own gray stage before any candidate.
+  const guardedGenerate = async ctx => {
+    if (!ctx.skill || (synthetic && !prepareGray)) return generate(ctx);
+    if (typeof prepareGray !== 'function') throw Error('missing gray preflight');
+    const gray = await prepareGray(ctx);
+    if (gray?.caseId !== ctx.caseId || gray.arm !== ctx.arm ||
+        !HASH_RE.test(gray.digest ?? '') || !Array.isArray(gray.failed) || gray.failed.length ||
+        !['form','frame','separation','perf'].every(k => ['PASS','WARN','OK'].includes(gray.gates?.[k])))
+      throw Error('gray failed or unbound: return to structure');
+    return generate({...ctx, gray});
+  };
   const generated = [];
   for (const item of items) {
     const gen = {};
     // 首稿 A/B 先行, 优化 C/D 以本臂首稿产物为父; 父超时/缺失则
     // 子臂不跑记 missing, 不拿别稿冒充优化来历。
     for (const arm of ['bareFirst', 'skillFirst']) {
-      gen[arm] = await generateArm(generate, { caseId: item.id, item,
+      gen[arm] = await generateArm(guardedGenerate, { caseId: item.id, item,
         arm, skill: arm === 'skillFirst', phase: 'first',
         parentArtifactHash: null, parentArtifact: null,
         budgetCaps: caps[arm] }, issues);
@@ -189,10 +222,10 @@ export async function runFourArmEval({ plan, generate, review,
           + `${gen[parent].status}, 优化臂不跑记 missing`);
         continue;
       }
-      gen[arm] = await generateArm(generate, { caseId: item.id, item,
+      gen[arm] = await generateArm(guardedGenerate, { caseId: item.id, item,
         arm, skill: arm === 'skillOptimized', phase: 'optimized',
         parentArtifactHash: gen[parent].artifactHash,
-        parentArtifact: gen[parent].artifact ?? null,
+        parentArtifact: structuredClone(gen[parent].artifact),
         budgetCaps: caps[arm] }, issues);
       gen[arm].parentHash = gen[parent].artifactHash;
     }
@@ -206,11 +239,7 @@ export async function runFourArmEval({ plan, generate, review,
           ? { artifactHash: orig.artifactHash } : {}) };
     } else if (isObj(orig)
         && (orig.artifactHash || orig.artifact !== undefined)) {
-      const artifactHash = HASH_RE.test(orig.artifactHash ?? '')
-        ? orig.artifactHash : hashCanonical(orig.artifact);
-      originalGen = { status: 'scored-pending-review', artifactHash,
-        ...(orig.artifact !== undefined
-          ? { artifact: orig.artifact } : {}) };
+      originalGen = await checkedArtifact(orig, item.id + ' original', issues);
     } else if (isObj(orig) && orig.status === 'timeout') {
       originalGen = { status: 'timeout', spent: orig.spent ?? null };
     } else warnings.push(`${item.id}: 原版参考位缺失, 达到率该题不计达到且分母不动`);
@@ -240,8 +269,7 @@ export async function runFourArmEval({ plan, generate, review,
     .map(([blindId, s]) => [blindId,
       artifactByPair.get(`${s.caseId}|${s.arm}`) ?? null]));
   const submissions = await collectBlindSubmissions(review, packet,
-    artifactByBlindId, { rubric, includeItem: true,
-      itemByCaseId: new Map(items.map(it => [it.id, it])) }, issues);
+    artifactByBlindId, { rubric }, issues);
   const scoreLockHash = hashCanonical(submissions);
   const blind = blindReviewAudit({ packet, sealedMapping, submissions,
     seed, scoreLockHash, rubric, minJudges });
@@ -276,6 +304,7 @@ export async function runFourArmEval({ plan, generate, review,
         artifactHash: originalGen.artifactHash,
         reviews: blind.mappedReviews[item.id].original };
     else original = { status: 'missing',
+      ...(originalGen.artifactIssue ? { artifactIssue: originalGen.artifactIssue } : {}),
       ...(originalGen.artifactHash
         ? { artifactHash: originalGen.artifactHash } : {}) };
     cases.push({ id: item.id, arms, original });
@@ -307,12 +336,9 @@ export async function runFourArmEval({ plan, generate, review,
 // 同一份传两边。generate ctx 含 ablation:{mechanismId, enabled}
 // (生成方知道开关是必要的); review 走盲评包: 全部 on/off 生成
 // 完后统一建包, ctx 只给 {blindId, caseId, artifact,
-// artifactHash, rubric}, 不给 enabled/mechanismId/arm。entry
-// 自动填归因证据: artifactHash、configHash=hashCanonical(
-// {mechanismId, enabled, seed, otherMechanismsHash})、
-// configDiff 恰好该机制一键、seed、otherMechanismsHash (由
-// mechanisms 除本机制外派生)、spent、reviews、复算均分。
-// seed 非 synthetic 必给, synthetic 缺省用标注过的合成种子。
+// rubric}, 不给 enabled/mechanismId/arm。
+// ctx.seed 指定生成种子，生成方返回实际 seed 与 config，全量配置
+// 快照仅用于内账，不进盲评包。消融种子与盲评种子分离。
 export async function runAblationEval({ plan = null, mechanisms = [],
   items = [], generate, review, caps = null, synthetic = false,
   seed = null, blindSeed = null } = {}) {
@@ -328,8 +354,15 @@ export async function runAblationEval({ plan = null, mechanisms = [],
     return { ran: false, verdict: 'NOT_ATTRIBUTABLE', synthetic,
       issues: ['seed 缺失拒绝执行: 非 synthetic 消融种子须显式给, '
         + '开/关随机条件相同要有据, generate 零调用'] };
+  if (!syntheticSeed && !(typeof seed === 'string' || Number.isFinite(seed)))
+    return { ran: false, verdict: 'NOT_ATTRIBUTABLE', synthetic,
+      issues: ['消融种子须为非空字符串或有限数值'] };
   const usedSeed = syntheticSeed ? 'synthetic-ablation-seed' : seed;
-  const usedBlindSeed = seedMissing(blindSeed) ? usedSeed : blindSeed;
+  if (!synthetic && !seedMissing(blindSeed) && String(blindSeed) === String(usedSeed))
+    return { ran: false, verdict: 'NOT_ATTRIBUTABLE', synthetic,
+      issues: ['消融需独立 blindSeed，已公开给生成器的 seed 不可用于盲评'] };
+  const usedBlindSeed = seedMissing(blindSeed)
+    ? (synthetic ? 'synthetic-blind-seed' : crypto.randomUUID()) : blindSeed;
   if (syntheticSeed)
     warnings.push('synthetic 消融/盲评种子为默认合成种子 (已标注): 只证明通路, 不构成归因证据');
   const rubric = Array.isArray(plan?.rubric?.dims) && plan.rubric.dims.length
@@ -349,34 +382,37 @@ export async function runAblationEval({ plan = null, mechanisms = [],
   // 第一阶段: 全部 on/off 生成, 证据字段随生成落账。
   const pending = [];
   for (const mechanismId of mechanisms) {
-    const otherMechanismsHash = hashCanonical(
-      mechanisms.filter(m => m !== mechanismId).sort());
     for (const item of items) {
-      const entry = { mechanismId, caseId: item.id,
-        onEnabled: true, offEnabled: false,
-        onCaps: caps, offCaps: caps,
-        configDiff: { changedKeys: [mechanismId] },
-        onSeed: usedSeed, offSeed: usedSeed,
-        onOtherMechanismsHash: otherMechanismsHash,
-        offOtherMechanismsHash: otherMechanismsHash };
+      const entry = { mechanismId, caseId: item.id, requestedSeed: usedSeed,
+        onCaps: caps, offCaps: caps };
       const gens = {};
       for (const side of ['on', 'off']) {
         const enabled = side === 'on';
         const gen = await generateArm(generate, { caseId: item.id, item,
           arm: 'skillOptimized', skill: true, phase: 'optimized',
           parentArtifactHash: null, parentArtifact: null,
-          budgetCaps: caps, ablation: { mechanismId, enabled } }, issues);
+          budgetCaps: { ...caps }, seed: usedSeed,
+          ablation: { mechanismId, enabled } }, issues);
         gens[side] = gen;
         entry[side + 'Spent'] = gen.spent ?? null;
         entry[side + 'ArtifactHash'] = gen.artifactHash ?? null;
-        entry[side + 'ConfigHash'] = hashCanonical(
-          { mechanismId, enabled, seed: usedSeed, otherMechanismsHash });
+        entry[side + 'Seed'] = gen.seed ?? null;
+        const config = isObj(gen.config) ? gen.config : {};
+        entry[side + 'Config'] = config;
+        const { [mechanismId]: active, ...others } = config;
+        entry[side + 'Enabled'] = active;
+        entry[side + 'ConfigHash'] = hashCanonical(config);
+        entry[side + 'OtherMechanismsHash'] = hashCanonical(others);
         entry[side + 'Status'] = gen.status === 'timeout' ? 'timeout'
           : gen.status === 'scored-pending-review' ? 'pending-review'
           : 'missing';
         entry[side + 'Score'] = null;
         entry[side + 'Reviews'] = [];
       }
+      const keys = new Set([...Object.keys(entry.onConfig), ...Object.keys(entry.offConfig)]);
+      entry.configDiff = { changedKeys: [...keys].filter(k =>
+        !Object.hasOwn(entry.onConfig, k) || !Object.hasOwn(entry.offConfig, k)
+        || hashCanonical(entry.onConfig[k]) !== hashCanonical(entry.offConfig[k])) };
       pending.push({ entry, gens });
     }
   }

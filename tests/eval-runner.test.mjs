@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sha256Hex, planHashOf, quotaTable100, TARGET_100_QUOTAS,
+import { sha256Hex, hashCanonical, planHashOf, quotaTable100, TARGET_100_QUOTAS,
   COMPLEXITY_LEVELS, GENRE_GROUPS, stratumKey, promptFingerprint,
   nearDuplicateScreen, buildFrozenSet, transitionItemState,
   exclusionCommitmentOf,
@@ -177,13 +177,15 @@ function syntheticHarness({ timeoutArm = null } = {}) {
     // 产物只带 caseId 与 quality 数值, 不带 arm/ablation 身份:
     // 盲评评审只能看质量打分, 看不到实验组。
     return { artifact: { caseId: ctx.caseId, quality },
+      ...(ctx.ablation ? { seed: ctx.seed,
+        config: { [ctx.ablation.mechanismId]: ctx.ablation.enabled } } : {}),
       spent: SPENT };
   };
   const review = async ctx => {
     reviewCtxs.push(ctx);
     // 假评审只看产物 quality 打分 (写死的合成质量, 非独立评审)。
     const base = ctx.artifact.quality;
-    return ['syn-judge-1', 'syn-judge-2'].map(judgeId => ({ judgeId,
+    return ['syn-judge-1', 'syn-judge-2'].map(judgeId => ({ judgeId, blinded: true,
       scores: Object.fromEntries(DIMS.map(d => [d, base])) }));
   };
   return { generate, review, reviewCtxs, calls: () => generateCalls };
@@ -230,7 +232,8 @@ test('26 合成四组全流程: 6 题跑通, 分母恒 6, 父链与预算账齐�
     for (const k of ['arm', 'skill', 'phase', 'ablation', 'enabled',
       'mechanismId'])
       assert.ok(!(k in ctx), `review ctx 泄漏 ${k}`);
-    assert.ok(ctx.blindId && ctx.artifactHash && ctx.rubric);
+    assert.deepEqual(Object.keys(ctx).sort(),
+      ['artifact', 'blindId', 'caseId', 'rubric']);
     assert.deepEqual(Object.keys(ctx.artifact).sort(),
       ['caseId', 'quality']);
   }
@@ -317,11 +320,13 @@ function validAblationEntry(mech, caseId, extra = {}) {
     onSpent: SPENT, offSpent: SPENT,
     onArtifactHash: H(mech + caseId + 'on-art'),
     offArtifactHash: H(mech + caseId + 'off-art'),
-    onConfigHash: H(mech + caseId + 'on-cfg'),
-    offConfigHash: H(mech + caseId + 'off-cfg'),
+    requestedSeed: 'seed-1',
+    onConfig: { [mech]: true }, offConfig: { [mech]: false },
+    onConfigHash: hashCanonical({ [mech]: true }),
+    offConfigHash: hashCanonical({ [mech]: false }),
     configDiff: { changedKeys: [mech] },
     onSeed: 'seed-1', offSeed: 'seed-1',
-    onOtherMechanismsHash: H('others'), offOtherMechanismsHash: H('others'),
+    onOtherMechanismsHash: hashCanonical({}), offOtherMechanismsHash: hashCanonical({}),
     onReviews: reviewsOf(4.4), offReviews: reviewsOf(4.0), ...extra };
 }
 
@@ -338,7 +343,8 @@ test('28 消融合成全流程: 配对差与区间; 缺对照/不等预算不可
     for (const k of ['arm', 'skill', 'phase', 'ablation', 'enabled',
       'mechanismId', 'item'])
       assert.ok(!(k in ctx), `消融 review ctx 泄漏 ${k}`);
-    assert.ok(ctx.blindId && ctx.artifactHash && ctx.rubric);
+    assert.deepEqual(Object.keys(ctx).sort(),
+      ['artifact', 'blindId', 'caseId', 'rubric']);
   }
   for (const ctx of r.blindEvidence.packet.entries)
     assert.deepEqual(Object.keys(ctx).sort(),
@@ -479,4 +485,53 @@ test('消融非 synthetic 缺 seed 拒绝执行, generate 零调用', async () =
     items: plan.items, ...h, caps: CAPS, synthetic: false });
   assert.equal(r.ran, false);
   assert.equal(h.calls(), 0);
+});
+
+test('消融按生成器实参和实际像素复核，盲态不由执行器代填', async () => {
+  const run = (alter, blinded = true) => runAblationEval({
+    mechanisms: ['m'], items: [{ id: 'test' }], plan: { rubric: { dims: ['x'] } },
+    caps: CAPS, seed: 41, blindSeed: 'order-only', synthetic: true,
+    generate({ seed, ablation: { enabled } }) {
+      const out = { seed, config: { m: enabled, view: 1 },
+        artifact: Uint8Array.of(enabled ? 97 : 98), spent: SPENT };
+      alter(out, enabled);
+      return out;
+    },
+    review: () => ['a', 'b'].map(judgeId => ({ judgeId, blinded, scores: { x: 4 } })),
+  });
+  const good = await run(() => {});
+  assert.equal(good.ledger.verdict, 'ATTRIBUTABLE', good.issues.join());
+  assert.equal(good.entries[0].onSeed, 41);
+  assert.equal(good.entries[0].onArtifactHash, H('a'));
+  for (const alter of [
+    out => { out.seed = 42; },
+    (out, enabled) => { if (enabled) out.config.view++; },
+    out => { delete out.config; },
+    (out, enabled) => { out.artifact = 'same'; out.artifactHash = H(String(enabled)); },
+    out => { out.artifactHash = H('external'); delete out.artifact; },
+  ]) assert.equal((await run(alter)).ledger.verdict, 'NOT_ATTRIBUTABLE');
+  const flagged = await run(() => {}, false);
+  assert.equal(flagged.ledger.verdict, 'NOT_ATTRIBUTABLE');
+  assert.equal(flagged.blindEvidence.submissions[0].blinded, false);
+});
+
+test('四组执行器同步检查原版摘要与逐条盲态', async () => {
+  const plan = syntheticPlan(1), harness = syntheticHarness();
+  const r = await runFourArmEval({ plan, generate: harness.generate,
+    review: async ctx => (await harness.review(ctx)).map(x => ({ ...x, blinded: false })),
+    originals: { [plan.items[0].id]: { artifact: 'original', artifactHash: H('mismatch') } },
+    exclusionHashes: [], synthetic: true });
+  assert.equal(r.audit.verdict, 'FAIL');
+  assert.ok(r.audit.issues.some(s => s.includes('artifactHash 与实际产物不符')));
+  assert.ok(r.audit.issues.some(s => s.includes('非盲评')));
+});
+
+test('灰模失败阻断技能首稿和后续优化，保留无技能对照', async () => {
+  const h=syntheticHarness(), called=[];
+  const r=await runFourArmEval({plan:syntheticPlan(1),synthetic:true,exclusionHashes:[],
+    review:h.review,generate:ctx=>{called.push(ctx.arm);return h.generate(ctx)},
+    prepareGray:async ({caseId,arm})=>({caseId,arm,digest:'a'.repeat(64),failed:['form'],
+      gates:{frame:'PASS',form:'CHECK',separation:'PASS',perf:'OK'}})});
+  assert.deepEqual(called,['bareFirst','bareOptimized']);
+  assert.ok(r.issues.some(x=>x.includes('return to structure')));
 });

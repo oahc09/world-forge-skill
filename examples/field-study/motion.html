@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运动诊断 · World Forge</title>
+<style>
+body{margin:0 auto;padding:20px;max-width:920px;background:#f3f1e9;color:#163f44;font:14px system-ui}
+header,footer{display:flex;align-items:center;gap:12px}
+h1{font-size:23px;margin:0 auto 0 0}a{color:inherit}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin:16px 0}
+canvas{width:100%;background:#fffef9;border-radius:14px}
+footer{position:sticky;bottom:0;background:#f3f1e9;padding:10px 0}
+button{border:none;border-radius:18px;padding:9px 18px;background:#16464a;color:white}
+input{flex:1;min-width:60px;accent-color:#b55027}output{font-variant-numeric:tabular-nums}
+</style>
+<header><h1>运动诊断</h1><a href="/">返回风场</a></header>
+<main></main>
+<footer><button>播放</button><input type="range" min="0" max="960" value="240" aria-label="时间步"><output></output></footer>
+<script type="module">
+import {movingContact,stepFlexChain,stepFloat,sampleDynamics,sampleStride}
+  from '/adapters/threejs/detail/motion-factory.js';
+
+const dt=1/120, frames=[];
+let points=Array.from({length:6},(_,k)=>[0,k*.3]);
+let links=Array.from({length:5},()=>({length:.3,stiffness:30,limit:.45}));
+let box={position:[0,.3,0],velocity:[0,0,0],flow:[.7,0,0]};
+const hull={mass:50,area:.1,height:1};
+for(let i=0;i<=960;i++){
+  const t=i*dt, {gust}=sampleDynamics({time:t,wind:2,seed:41});
+  const chain=stepFlexChain(links,dt,{wind:gust});
+  const next=stepFloat({...hull,...box,wind:[gust,0,0],dt});
+  frames.push({gust,points,box,wet:next.wet,stride:sampleStride({distance:t})});
+  points=chain.points;links=chain.links;
+  box={position:next.position,velocity:next.velocity,flow:next.flow};
+}
+const collision=movingContact({from:[-5,0,0],to:[5,0,0],radius:1},
+  {from:[5,0,0],to:[-5,0,0],radius:1});
+const ink='#16464a', rust='#c9532d', muted='#92aaa5', sand='#e3bb75';
+const cards=['双球扫掠','关节枝条','浮箱与水流','四足步态'].map(title=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=800;canvas.height=360;canvas.setAttribute('aria-label',title);
+  document.querySelector('main').append(canvas);
+  const c=canvas.getContext('2d');c.scale(2,2);c.lineCap='round';
+  return detail=>{
+    c.clearRect(0,0,400,180);c.fillStyle=ink;c.font='bold 16px system-ui';c.fillText(title,18,26);
+    c.font='13px system-ui';c.fillText(detail,18,165);
+    return c;
+  };
+});
+function line(c,a,b,color=muted,w=1){
+  c.beginPath();c.moveTo(...a);c.lineTo(...b);c.lineWidth=w;c.strokeStyle=color;c.stroke();
+}
+function dot(c,x,y,r,color){
+  c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fillStyle=color;c.fill();
+}
+const input=document.querySelector('input'), play=document.querySelector('button');
+function draw(){
+  const i=+input.value,t=i*dt,{gust,points,box,wet,stride}=frames[i];
+  document.querySelector('output').value=t.toFixed(2)+' / 8 s';
+  const f=Math.min(t/8,collision.t);
+  let c=cards[0]('首撞位于扫掠行程的 '+(collision.t*100).toFixed(0)+'% · 碰后停留');
+  line(c,[20,90],[380,90]);dot(c,50+300*f,90,30,ink);dot(c,350-300*f,90,30,rust);
+  if(f===collision.t)dot(c,200+30*collision.point[0],90,5,sand);
+  c=cards[1]('风载 '+gust.toFixed(2)+' · 五段定长杆');
+  line(c,[20,139],[380,139]);
+  const nodes=points.map(([x,y])=>[176+64*x,139-64*y]);
+  nodes.forEach((p,j)=>{if(j)line(c,nodes[j-1],p,ink,7-j);dot(c,...p,3,rust)});
+  c=cards[2]('浸没 '+(100*wet).toFixed(0)+'% · 水流 '+box.flow[0].toFixed(2)+' m/s');
+  const x=52+296*box.position[0]/frames.at(-1).box.position[0],y=88-65*box.position[1];
+  c.fillStyle=sand;c.fillRect(x-18,y-32.5,36,65);
+  c.fillStyle='#409eaa88';c.fillRect(18,88,364,54);line(c,[18,88],[382,88],ink);
+  c=cards[3]('橙色为着地足 · 金色为重心估计');
+  line(c,[20,132],[380,132]);const X=x=>200+(x-t)*76;
+  for(let j=0;j<12;j++){const x=X(j-1);if(x>20&&x<380)line(c,[x,132],[x,138])}
+  const y0=132-stride.com[1]*76;
+  line(c,[X(t-.6),y0],[X(t+.6),y0],ink,10);
+  stride.legs.forEach(({pose,x,y,contact},k)=>{
+    const hip=[X(t+(k<2 ? .6 : -.6)),y0],color=k%2?ink:muted;
+    const knee=[hip[0]+42.56*Math.cos(pose.a1),y0-42.56*Math.sin(pose.a1)];
+    const foot=[X(x),132-76*y];
+    line(c,hip,knee,color,4);line(c,knee,foot,color,4);dot(c,...foot,4,contact?rust:muted);
+  });
+  dot(c,X(stride.com[0]),y0,5,sand);
+}
+let start,raf;
+function pause(){cancelAnimationFrame(raf);raf=0;play.textContent='播放'}
+function tick(now){
+  input.value=Math.round((now-start)/1000/dt);draw();
+  if(+input.value===960)pause();else raf=requestAnimationFrame(tick);
+}
+play.onclick=()=>{
+  if(raf)return pause();
+  if(+input.value===960)input.value=0;
+  start=performance.now()-input.value*dt*1000;play.textContent='暂停';raf=requestAnimationFrame(tick);
+};
+input.oninput=()=>{pause();draw()};draw();
+</script>
+</html>
